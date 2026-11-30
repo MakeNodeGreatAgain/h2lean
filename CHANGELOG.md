@@ -3,6 +3,21 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.10.2] - 2026-11-22
+
+### Measured
+
+- **The stream-API arm's `finish` event no longer pays a tick of its own** when the same
+  `end()` goes on to schedule the stream's close-delivery tick: the finish work rides at the
+  head of that tick instead (OPTIMIZATION.md item 45, which pins the cost on the
+  per-request `_scheduleFinish` the 0.9.0 `respondWithFD`/finish work added and prices the
+  fuse against a measurement-only bypass). The
+  event order is node's as before — 'finish' before 'end'/'close', `writableFinished` true at
+  the close, the trailers and auto-close shapes untouched. Paired in one session, 3 rounds at
+  saturation, stream showcase arm body=0: **1.46 → 1.43 µs/req** (fused samples 1.43/1.45/1.42
+  against 1.46/1.46/1.46), node's own stream arm in the same session 7.10–7.14 — the ratio
+  moves **~4.9× → ~5.0×**; the compat arm is unchanged (its shape keeps its own tick).
+
 ## [0.10.1] - 2026-11-22
 
 ### Measured

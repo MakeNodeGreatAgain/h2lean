@@ -546,3 +546,51 @@ side.
     the deferred close — which node parity requires; the next candidate layer (the guards
     and the copy) is node's own shape, and closing it would mean diverging, not optimizing.
 
+45. **The stream arm's 0.5.0 regression is 0.9.0's per-request `finish` tick; fusing it
+    into the close-delivery tick the same call already schedules claws back ~0.03 µs/req.**
+    The `h2lean (stream)` showcase arm sat at 1.45–1.48 µs/req against the tree just before
+    the 0.5.0 release (1.36–1.40) — ~8%, ten times the ≤2% item 43 had measured for the
+    Duplex-shim series on the matrix. Attribution, all in one session per probe (absolute
+    cpuPerReq drifts between sessions — the 0.5.0 anchor reads 1.33 in one window and 1.43 in
+    another, so a cross-batch comparison is worth nothing): a five-tree round-robin (0.5.0,
+    the pre-release tree, and three trees of the 0.5.0..0.9.0 span) put the step inside that
+    span, not at its tail; the first pin, the commit that moved PUSH_PROMISE in front of the
+    parent's END_STREAM, then FAILED the only probe that decides — its own parent against
+    itself, paired back-to-back, 4 rounds: 1.47/1.48 vs 1.48/1.47, no step — the earlier
+    "+0.10" was the batch the candidate happened to run in. Continuing the bisection through
+    the span: the midpoint and everything up to the sensitiveHeaders pair measured clean, and
+    the commit that implemented respondWithFD and the writable finish pair was guilty in every
+    round (1.45–1.50 against the same-batch 1.36–1.41 floor), the two commits after it at its
+    level — one commit, the `finish` pair. The mechanism is
+    not the file paths (cold): `_endLocalSide` now calls `_scheduleFinish()` whenever every
+    octet was accepted, and the body=0 GET shape lands exactly there — one extra
+    `process.nextTick` + TickObject per request, since node's Writable semantics demand that
+    'finish' and the `writableFinished` flip ride a tick ahead of the close events. A
+    measurement-only bypass of that call (never shipped) lands at 1.39–1.44 against the
+    floor's 1.35–1.41 and the unpatched 1.45–1.48: the tick is ~0.05 µs/req of the gap.
+    The shipped change removes the tick, not the finish: when the same `_endLocalSide` call
+    goes on to schedule a close-delivery tick — the graceful both-halves close, no trailers
+    asked for, remote half already ended — the finish work rides at the HEAD of that tick
+    (`_finishFuse`) instead of paying one of its own. The position is the same one finishNT
+    had: the same drain, the same callback order (finish → end → close), and it runs before
+    anything that tick flips — the session drop and `_closeDelivered` — so a 'finish'
+    handler still sees the session and the same-turn `pushStream` window node keeps. The two
+    shapes that must keep their own tick keep it: `_waitForTrailers` (node's measured order
+    is 'finish' before 'wantTrailers') and the auto-close (finish's tick must precede
+    `autoCloseNT`'s setImmediate, which is what node defers the RST off). A `_destroy` in
+    the same turn as the fused `end()` replaces the consuming tick, so `_destroy` hands the
+    finish back its own nextTick before scheduling its close ticks — not the hot path, and
+    it preserves both the drain position and the post-destroy session view a finishNT
+    scheduled at end() had. Paired in one session, 6 rotating rounds, floor/pre/fused:
+    floor 1.38–1.43, pre 1.45–1.51, fused 1.41–1.46 — ~0.03 µs/req (≈2%) recovered of the
+    ~0.05 the tick costs. The rest of what is left of the gap is NOT the finish path: the
+    full bypass sits ~0.025 above the floor too, so that part lives in other changes of the
+    0.5.0..0.9.0 span at or below the single-commit probe's noise floor and would need
+    a per-commit re-measurement to name. The compat arm does not change (paired 4 rounds,
+    one session: 5.26–5.50 vs 5.26–5.50 — its shape asks for trailers, so it keeps its own
+    tick). Parity is the suite's, not a new claim: test/event-order.test.js, the both-shape
+    upstream/respond-with-fd-finish.test.js (clean send: finish, then close with
+    writableFinished true; abort: close alone with writableFinished false), test/pipe-parity
+    and the push suites pass unmodified on node 22/24/26, and the fuse is anchored nowhere
+    in tools/mutate-guards.js because it guards nothing — 87 anchors, bad=0.
+
