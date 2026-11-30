@@ -47,6 +47,12 @@ const WINDOW_OVERFLOW_FATAL = NODE_MAJOR >= 24;
 // class as AGENTS.md 10's write-batch race), so the node arm only gets the discard pin at
 // the gate and no pin below it. h2lean frames the HEADERS in the call and always delivers.
 const SAME_TURN_HEADERS_DISCARDED = NODE_MAJOR >= 26;
+// The composed stream of Readable.prototype.compose changed shape at 24: on 22.21.1 the
+// composed object is NOT an instance of the public Duplex and its readable half reports
+// readableObjectMode true; on 24.22.3 and 26.12.1 it is a Duplex instance with the tail's
+// own objectMode (false for a byte tail). Measured on live servers of all three binaries
+// with the same Transform tail. h2lean follows 24/26.
+const COMPOSE_24_SHAPE = NODE_MAJOR >= 24;
 
 module.exports = {
   NODE_MAJOR,
@@ -58,5 +64,6 @@ module.exports = {
   NO_RST_ON_MULTI_DESTROY,
   STREAM_HWM_64K,
   WINDOW_OVERFLOW_FATAL,
-  SAME_TURN_HEADERS_DISCARDED
+  SAME_TURN_HEADERS_DISCARDED,
+  COMPOSE_24_SHAPE
 };

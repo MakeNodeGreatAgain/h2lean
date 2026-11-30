@@ -23,6 +23,8 @@
 //     now carries that pipe -- its own tracked-dest implementation of node's
 //     Readable.prototype.pipe and the EOF-on-destroy rule -- so the dest teardown is
 //     pinned as parity, not residual.
+//   * unpipe(dest) / unpipe(): the tracked-dest list makes selective and blanket
+//     detach behave as node's Readable.prototype.unpipe does -- the fourth arm below.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -223,4 +225,89 @@ test('a source destroyed mid-pipe tears the dest down as node does', async () =>
   // pipe,close it stopped at before.
   assert.deepStrictEqual(ours.sinkEvents, ['pipe', 'finish', 'unpipe', 'close'],
     `h2lean sink events: ${JSON.stringify(ours)}`);
+});
+
+// unpipe(): two destinations, three split-arriving chunks. The handler unpipes the FIRST
+// dest after the first chunk, unpipes a destination that was never piped (must be a
+// silent no-op), and drops the remaining list with the no-argument form after the body
+// has ended. Reports what each sink received and the events each saw, in order.
+function driveUnpipe(impl) {
+  return new Promise((resolve) => {
+    let done = false;
+    const got = { a: [], b: [], c: 0 };
+    const ev = { a: [], b: [], c: [] };
+    const srv = impl.createServer();
+    srv.on('stream', (stream) => {
+      stream.on('error', () => {});
+      const a = new Writable({ write(ch, _e, cb) {
+        got.a.push(ch.length);
+        cb();
+      } });
+      const b = new Writable({ write(ch, _e, cb) {
+        got.b.push(ch.length);
+        cb();
+      } });
+      const never = new Writable({ write(ch, _e, cb) {
+        got.c += ch.length;
+        cb();
+      } });
+      for (const e of ['unpipe', 'finish', 'close']) {
+        a.on(e, () => ev.a.push(e));
+        b.on(e, () => ev.b.push(e));
+        never.on(e, () => ev.c.push(e));
+      }
+      stream.pipe(a);
+      stream.pipe(b);
+      stream.unpipe(never); // not piped: node returns the source and does nothing
+      let n = 0;
+      stream.on('data', () => {
+        n++;
+        if (n === 1) {
+          stream.unpipe(a);
+        }
+      });
+      setTimeout(() => {
+        stream.unpipe(); // the no-argument form, after the body has ended
+        setTimeout(() => {
+          if (done) {
+            return;
+          }
+          done = true;
+          resolve({ got, ev, rst: stream.rstCode });
+          stream.end('ack');
+          client.destroy();
+          closeServer(srv).then(() => {});
+        }, 120);
+      }, 100);
+    });
+    let client;
+    srv.listen(0, '127.0.0.1', () => {
+      client = nodeHttp2.connect(`http://127.0.0.1:${srv.address().port}`);
+      client.on('error', () => {});
+      const r = client.request({ ':method': 'POST', ':path': '/' });
+      r.on('error', () => {});
+      r.resume();
+      r.write(Buffer.from('aaa'));
+      setTimeout(() => r.write(Buffer.from('bbb')), 30);
+      setTimeout(() => r.end(Buffer.from('ccc')), 60);
+    });
+    setTimeout(() => {
+      if (!done) {
+        done = true;
+        resolve({ note: 'deadline', got, ev });
+      }
+    }, 900);
+  });
+}
+
+test('unpipe(dest) stops that dest, unpipe() drops the list, and an un-piped dest is a no-op', async () => {
+  const node = await driveUnpipe(nodeHttp2);
+  const ours = await driveUnpipe(h2lean);
+  assert.deepStrictEqual(ours, node, `h2lean vs node: ${JSON.stringify(node)} vs ${JSON.stringify(ours)}`);
+  // Pinned from the node arm as read here: the unpiped dest stops at the one chunk it
+  // already received; the kept dest sees the whole body; the never-piped one sees nothing.
+  assert.deepStrictEqual(node.got.a, [3], `node dest A: ${JSON.stringify(node.got)}`);
+  assert.deepStrictEqual(node.got.b, [3, 3, 3], `node dest B: ${JSON.stringify(node.got)}`);
+  assert.strictEqual(node.got.c, 0, `node never-piped dest: ${JSON.stringify(node.got)}`);
+  assert.ok(node.ev.a.includes('unpipe'), `node A saw unpipe: ${JSON.stringify(node.ev)}`);
 });

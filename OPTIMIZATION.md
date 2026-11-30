@@ -477,3 +477,33 @@ side.
     back (the read/pipe/await prices above). So the route is closed, not merely gated: the
     server took the cheap win (item 41: bare base, now `pipe()` via `Stream`); the client has
     no equivalent free win, and the expensive one is worth ~0–1%. The client stays a Duplex.
+
+43. **The Duplex-shim series costs untouched flows ≤2% (one case 3.4%) and made the upload
+    matrix cases 3–14× faster — the item-41 decision holds end-to-end, not just in the micro.**
+    The gate AGENTS.md §7 demands: the paired `GC=1 sh bench/matrix.sh` run against a detached
+    worktree of the pre-shim tree (`1efa213`'s parent), ABBA layout (B/A/A/B per round, plus a
+    repeat of each), 3 rounds = 6 samples per arm per case, both arms in one session. Medians
+    `cpuPerReq` pre → post: GET/`stream` 1.21 → 1.23 µs (+1.7%), GET/compat 5.50 → 5.58 (+1.4%),
+    TLS/`stream` 1.33 → 1.35 (+1.1%), down32k 7.00 → 7.24 (+3.4% — the sample ranges 6.96–7.13 vs
+    7.14–7.29 do not overlap, so it is a real cost of ~0.24 µs, the series' one measured loss),
+    down256k 35.75 → 35.36 (−1.1%). The native arms drifted −0.1…−0.6% across the whole sequence,
+    so the session was clean. Uploads: up32k 20.09 → 6.25 (×3.2), up128k 90.55 → 6.27 (×14.4),
+    TLS up32k 46.92 → 5.17 (×9.1), every A sample and B sample clustering tight around those
+    medians. The win was verified to be the same work (§7's READBODY rule) two ways: a fixed-count
+    h2load run (20 000 × 131 072 B, the bench's `resume()` shape with `'end'` as the witness)
+    fired `end` 20 000/20 000 on BOTH trees — `end` only becomes observable after every octet has
+    been consumed and credited — and the single-stream wire is at parity (2 vs 3 stream
+    WINDOW_UPDATEs, 2 vs 2 connection-level per 128 KiB upload). Attribution stays at the level
+    the evidence supports: it is NOT a frame-count change on one stream; under 2 048 concurrent
+    bodies the pre-shim arm's residual CPU sits in the socket-write path (same-process CPU
+    profile: `writeBuffer` ~a third of busy time vs negligible after) while the post-shim arm
+    is 6× faster at the identical fixed load — i.e. the consumption pacing under concurrency
+    changed, and the only path the series touched there is the read()/push() rebuild's flowing
+    discard with origin-aware credit. `bench/micro/duplex-surface-cost.js` prices the surface at
+    the granularity where it acts (300 B upload, same-process loopback, 3 rounds, µs/req wall):
+    h2lean 36.1–40.2 across all five consumer shapes — `'data'`, pull, `for await`,
+    `iterator()`, `toArray()` — against node's 53.7–59.3; the iterator-family shapes sit within
+    ~2 µs of the event shape. Item 42's 13–22 µs `for await` price is per chunk pushed, not per
+    request, which is why a one-chunk body does not show it. So the shim surface is free when
+    untouched (within 1–2% on GET/compat/TLS), priced at ~0.24 µs on the 32 KB download case,
+    and the async-iteration operators cost per chunk delivered.

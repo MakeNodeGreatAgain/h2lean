@@ -3,6 +3,66 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.10.0] - 2026-11-22
+
+### Added
+
+- **The Duplex state getters on the server `stream`-API `Http2Stream`** — `readable`,
+  `writable`, `bufferSize`, `writableBuffer`, `writableEnded`, `writableFinished`,
+  `writableLength`, `writableNeedDrain`, `writableObjectMode`, `readableBuffer`,
+  `readableAborted`, `readableDidRead`, `readableEncoding`, `readableEnded`,
+  `readableFlowing`, `readableHighWaterMark`, `readableLength`, `readableObjectMode`,
+  `errored` — and the `headRequest` getter (the value h2lean kept internal as
+  `state.headRequest`). Each reports the state the hand-rolled machinery already
+  maintains, measured against a live node v26.12.1 server per shape; the stream stays
+  on its `stream.Stream` base, so the intrinsic Duplex price of OPTIMIZATION.md item
+  41 is not paid by applications that never touch these.
+- **`read([n])` and `push(chunk[, encoding])`** on the same stream — a mini-Readable
+  over the existing pending queue reproducing node's `howMuchToRead` clamping and the
+  EOF error matrix, with origin-aware credit: octets that came off the wire release
+  flow-control credit, pushed octets never do (crediting them would advertise a window
+  the peer never spent). The flowing-start rules are node's, read out of the bundled
+  `readable.js`: a `data` attach resumes on the scheduled-resume tick, and the EOF
+  becomes known to the application when `END_STREAM` is processed.
+- **`setEncoding()` and `setDefaultEncoding()`** on the read half: the queue merges
+  into one string entry at the door, and a wire entry split across the merge keeps its
+  credit accounted per slice in the encoding's own lengths.
+- **`pipe()` destination tracking with `unpipe(dest)` and `unpipe()`**, behaving as
+  node's `Readable.prototype.unpipe` does — a never-piped destination is a silent
+  no-op, the blanket form drops the whole list — and a source destroyed mid-pipe now
+  tears the dest down as node's Duplex pipe does (`pipe, finish, unpipe, close` on the
+  destination), closing the residual that 0.6.0 pinned as a divergence.
+- **The async-iteration surface**: `[Symbol.asyncIterator]`, `iterator(options)`,
+  `toArray()`, `forEach`, `map`, `filter`, `flatMap`, `reduce`, `some`, `every`,
+  `find`, `drop`, `take`, `compose()` and `wrap()`, ported member-by-member from node
+  v26.12.1's `createAsyncIterator`, `operators.js` and `compose.js`. The destroy
+  semantics are node's as measured identically on majors 22, 24 and 26: a `break` or
+  still-active `return()` aborts the stream (`AbortError`, `rstCode` 8 — the
+  `autoDestroy:false` rule of core.js:2132), a natural end or
+  `destroyOnReturn: false` only detaches. Validation codes are node's
+  (`ERR_INVALID_ARG_TYPE` where `pipeline`'s body check fires, e.g. `compose(42)`).
+  Two written-up differences: `compose()` refuses a web-stream tail that node composes
+  (KNOWN DIVERGENCE, `test/duplex-surface.test.js`), and `writev()` is absent because
+  node itself throws `TypeError` for it on this surface. `test/pipe-parity.test.js`
+  gained the unpipe spec; `test/duplex-surface.test.js` is new and differential for
+  the whole surface.
+
+### Measured
+
+- **The shim series pre/post, paired `GC=1 sh bench/matrix.sh`, ABBA layout, 3 rounds,
+  6 samples per arm** (OPTIMIZATION.md item 43): untouched paths cost +1.1…+1.7%
+  (`cpuPerReq` 1.21→1.23 stream-GET, 5.50→5.58 compat-GET, 1.33→1.35 TLS-GET), the
+  32 KiB download case +3.4% (7.00→7.24 µs, non-overlapping — the series' one real
+  cost), the 256 KiB download −1.1%; the upload cases **improved ×3.2–×14.4**
+  (32 KiB 20.09→6.25, 128 KiB 90.55→6.27, TLS 32 KiB 46.92→5.17 µs/req) with both
+  arms verified to consume every body (20 000/20 000 `end` events on a fixed-load
+  h2load run, wire WINDOW_UPDATE parity). Native arms drifted −0.1…−0.6%.
+- **The five consumer shapes at their own granularity**
+  (`bench/micro/duplex-surface-cost.js`, 300 B upload, same-process loopback): h2lean
+  36–40 µs wall/req against node's 54–59 across `'data'`, pull, `for await`,
+  `iterator()` and `toArray()`; the iterator family sits within ~2 µs of the event
+  shape because its price (item 42) is per chunk pushed, not per request.
+
 ## [0.9.1] - 2026-11-21
 
 ### Fixed
