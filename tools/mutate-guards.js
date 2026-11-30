@@ -25,8 +25,15 @@ const anchors = [
     file: 'lib/stream.js',
     what: 'the owed EOF is delivered before close when the local side finishes a stream '
         + 'nobody read',
-    from: '    if (this._endPending) {',
+    from: '    if (this._endPending || this._eofSeen === true) {',
     to: '    if (false && this._endPending) {'
+  },
+  {
+    file: 'lib/stream.js',
+    what: 'node\'s onStreamClose pushes null on the destroy path: an EOF owed to an '
+        + 'attached reader is delivered before the reset close (event-order reset)',
+    from: '    } else if (this._endPending && this._isConsuming()) {',
+    to: '    } else if (false && this._endPending) {'
   },
   {
     file: 'lib/server.js',

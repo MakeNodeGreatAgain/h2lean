@@ -193,6 +193,10 @@ test('pause() before the body replays intact bytes', async (t) => {
       stream.on('end', () => {
         replayed = Buffer.concat(chunks); stream.end();
       });
+      // measured on node: attaching a 'data' listener to an explicitly paused
+      // stream delivers nothing (Readable.prototype.on resumes only when the
+      // stream was not paused); starting the flow is the application's resume()
+      stream.resume();
     }, 100);
   });
   t.after(() => srv.close());
