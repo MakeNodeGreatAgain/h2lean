@@ -415,6 +415,24 @@ side.
     in its *API*, the honest route to the parity is a method/getter shim over the existing
     stream, or a lazy wrap only when a Duplex-only entry point is first touched — not
     `extends Duplex`.
+    The lazy-wrap route is recorded here as **plan B**, not rejected: `duplex-cost.js`'s
+    `dormant`/`activated` arms measure it, and its delivery correctness over all five arms
+    (content, order, end-after-data) was probed clean. The dormant path is exactly today's
+    EventEmitter flow — the shim and plan B therefore cost the same per untouched stream,
+    which is the number that matters for the server — while the activated path pays node's
+    own Duplex machinery, i.e. parity by construction. Three obligations make it a fallback
+    rather than the first choice: (1) listeners attached *before* activation live on the
+    EventEmitter and go silent the moment delivery starts routing into the wrapped object —
+    the fix is listener migration inside the activation call, and an `on('data')` attach
+    must NOT be the activation trigger or the dormant path dies for every flowing consumer;
+    (2) the writable half stays hand-rolled (respond-auto-start, write-after-end, cork,
+    needDrain all live in `lib/stream.js`), so the wrapped object is really a lazy
+    *Readable*, with its writable state overridden by the shim getters anyway; (3) the
+    transition must hand over the buffered queue and the EOF bookkeeping — the same
+    single-state-source property the getter shim keeps by construction. The right moment to
+    switch is if measured fidelity of the shimmed read/push/encoding surface starts losing
+    to node's own semantics: delegating that half to a real `Readable` then buys correctness
+    for one object per activated stream.
 
 42. **The client response-read delivery mechanism costs the same intrinsic Duplex price item 41
     measured on the server (~1.1–5.8 µs/req), but a hand-rolled readable cannot replace the
