@@ -507,3 +507,42 @@ side.
     request, which is why a one-chunk body does not show it. So the shim surface is free when
     untouched (within 1–2% on GET/compat/TLS), priced at ~0.24 µs on the 32 KB download case,
     and the async-iteration operators cost per chunk delivered.
+
+44. **The compat `wantTrailers` machinery was the whole 0.5.0 regression; staging the
+    empty-response END_STREAM inside the read batch claws back ~10% of the arm.** When the
+    (req,res) layer grew node's always-on trailer machinery (every response asks for
+    trailers and answers with what it recorded), the compat showcase arm fell from ~2.85 to
+    ~5.94 µs/req. Attribution by difference on measurement-only patches (never shipped):
+    bypassing the whole machinery (`_waitForTrailers = false` at end) lands at 2.94–2.96 —
+    the pre-machinery floor, so the machinery IS the regression, not a side effect of the
+    release's other changes; the profiles show how it dominates — the tick defers the
+    END_STREAM frame past the socket-read drain, the deferred close then lands in the next
+    turn, and at showcase concurrency the loop goes CPU-bound (86–88% busy against ~44% for
+    the pre-machinery tree), inflating GC and writeBuffer across the board. The layer split
+    at the granularity the patches act: the empty-map `hdr.block()` call plus the per-finish
+    closure ~0.25 µs (removed in place: sendTrailers() skips `block()` for an empty map —
+    nothing in it can fail validation — and `_scheduleFinish` ticks a named function);
+    the guards plus node's `Object.assign` trailer copy ~0.55 µs (kept — node checks and
+    records the same way); the deferred wire ~2.35 µs (the frame staged from the tick
+    drain instead of the read batch, plus the microtask flush and the deferred close).
+    The shipped change takes only the deferred wire: compat `end()` with no trailers
+    recorded stages DATA/END_STREAM synchronously (`endWithStagedEnd`) while keeping
+    `_waitForTrailers` set, so the tick still fires 'wantTrailers' and the close machinery
+    still runs from it — only which socket batch the frame leaves in changes. sendTrailers
+    sees `_esStaged` and skips the second staging; a trailer added in the same turn as
+    `end()` recalls the staged frame (`_cutStagedES`, the stage-form cut of the pushStream
+    mechanism) — node withholds END_STREAM until the tick and its `setTrailer` has no
+    end() guard, so that shape must keep working. Excluded from the fast path: a body
+    parked on window credit (the staged frame would outrun the queued DATA), a refused
+    block, and any recorded trailer. Paired ABBA against the pre-change tree, 3 rounds, one
+    session: compat 5.94/5.96/5.99 → 5.31/5.33/5.34 µs/req (medians 5.96 → 5.33), stream
+    1.49–1.54 → 1.49–1.54 (neutral); node's arms in the same session: compat 10.45, stream
+    7.41 — the compat ratio moves 0.57× → 0.51×. Parity is pinned, not asserted: the wire
+    probes (empty, body, trailers, 100-continue) are frame-identical to node v26.12.1, the
+    same-turn and later-turn `addTrailers` shapes are differential tests now
+    (test/compat.test.js), and the peer-reset 'aborted' rule survives because
+    `endWithStagedEnd` sets `_ending` the way `end()` does. What remains over the
+    no-events floor (~2.4 µs) buys the event path itself — the wantTrailers tick, 'finish',
+    the deferred close — which node parity requires; the next candidate layer (the guards
+    and the copy) is node's own shape, and closing it would mean diverging, not optimizing.
+

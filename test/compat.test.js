@@ -134,6 +134,52 @@ test('trailers arrive as a separate block, like node sends them', async () => {
   assert.strictEqual(ours.result.body, 'body');
 });
 
+// node's setTrailer has no end() guard (internal/http2/compat.js): a trailer added in
+// the same turn as end() is still on the record when the 'wantTrailers' tick runs and
+// goes out; a trailer added after that tick ran records into the map and is lost
+// silently. The fast end() path stages END_STREAM in the call, so the same-turn shape
+// must recall it -- and the later-turn shape must stay lost on both stacks.
+test('addTrailers after end() in the same turn still sends, like node', async () => {
+  const handler = (req, res) => {
+    res.setHeader('content-type', 'text/plain');
+    res.writeHead(200);
+    res.end('body');
+    res.addTrailers({ 'x-tail': 'after-end' });
+  };
+  const script = async (client) => settle(await request(client, GET));
+
+  const native = await probe(nodeHttp2, handler, script);
+  const ours = await probe(h2lean, handler, script);
+  assert.strictEqual(ours.result.trailers['x-tail'], 'after-end');
+  assert.deepStrictEqual(ours.result.trailers, native.result.trailers);
+  assert.strictEqual(ours.result.body, 'body');
+});
+
+test('addTrailers after the wantTrailers turn is lost, like node', async () => {
+  const handler = (req, res, log) => {
+    res.setHeader('content-type', 'text/plain');
+    res.writeHead(200);
+    res.end('body');
+    // setImmediate runs in the check phase, after the nextTick queue that carries
+    // 'finish' and 'wantTrailers' has drained -- so this is the later-turn shape
+    // on both stacks, deterministically ahead of the client seeing the response.
+    setImmediate(() => {
+      res.addTrailers({ 'x-tail': 'late' });
+      log.push('added-after-turn');
+    });
+  };
+  const script = async (client) => settle(await request(client, GET));
+
+  const native = await probe(nodeHttp2, handler, script);
+  const ours = await probe(h2lean, handler, script);
+  assert.deepStrictEqual(ours.log, native.log);
+  assert.deepStrictEqual(ours.log, ['added-after-turn'],
+    'the later addTrailers ran while the probe was still up');
+  assert.deepStrictEqual(ours.result.trailers, native.result.trailers);
+  assert.ok(!ours.result.trailers || ours.result.trailers['x-tail'] === undefined,
+    'the late trailer must not reach the peer');
+});
+
 test('Expect: 100-continue produces an informational response', async () => {
   const handler = (req, res, log) => {
     log.push(req.headers.expect);

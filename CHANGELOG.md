@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.10.1] - 2026-11-22
+
+### Measured
+
+- **Trailer-less compat responses stage their END_STREAM inside the read batch** instead
+  of from the deferred 'wantTrailers' tick (OPTIMIZATION.md item 44). The event path is
+  unchanged — 'wantTrailers' still fires, and `addTrailers()` after `end()` in the same
+  turn still reaches the wire (pinned against node's unguarded `setTrailer` by two new
+  differential tests); only the socket batch the frame leaves in changes. Paired ABBA
+  against the pre-change tree, 3 rounds, one session, compat showcase arm at saturation:
+  **5.96 → 5.33 µs/req** (samples 5.94/5.96/5.99 → 5.31/5.33/5.34), the stream-API arm
+  neutral (1.49–1.54 both); against node's arms measured in the same session (compat
+  10.45, stream 7.41) the compat ratio moves **0.57× → 0.51×**.
+
 ## [0.10.0] - 2026-11-22
 
 ### Added
