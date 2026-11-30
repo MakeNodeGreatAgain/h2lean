@@ -594,3 +594,66 @@ side.
     and the push suites pass unmodified on node 22/24/26, and the fuse is anchored nowhere
     in tools/mutate-guards.js because it guards nothing — 87 anchors, bad=0.
 
+46. **The compat `finish` fuse was measured and rejected; `bench/micro/tick-cost.js`
+   prices what one tick is.** The stream-side fuse of item 45 cannot be repeated for
+   the compat shape: its `end()` schedules the wantTrailers tick (compat always asks
+   for trailers), so the finish work could in principle ride at that tick's head
+   instead of paying a tick of its own. Implemented with the same head-consumption
+   discipline (flag set in `_endLocalSide`, consumed before `_trailersReady` and the
+   `wantTrailers` emit so node's measured order -- 'finish' precedes 'wantTrailers' --
+   holds), parity green, but paired ABBA never paid for it. The first reading --
+   +0.15 to +0.26 µs/req in 11 of 11 rounds -- was machine-load contamination: the
+   server reported ~110% busy through those sessions, the oversubscription inflating
+   the fused arm's cost far past what one TickObject could explain. On a machine
+   serving nothing else, the same paired session reads pre 5.36--5.65 vs fused
+   5.42--5.61 over 10 rounds with the arm order alternated both ways: +0.04 µs/req on
+   average, 8 of 10 rounds in favor of the unfused tree, against the -0.03..-0.05 the
+   removed TickObject should have bought. `--cpu-prof` on both trees shows no
+   localized cost: the tick machinery itself shrinks exactly as predicted
+   (pushAsyncContext+popAsyncContext ~73 -> ~53 ns/req) while the rest of the compat
+   table wiggles a few ns/req with no sign -- a V8 optimization-state effect the
+   profiler cannot attribute, not a mechanism. Verdict: the separate finish tick
+   stays; the diff is recorded as the negative arm of item 45. The microbench written
+   for the question prices the parts in isolation, 2 rounds on a quiet machine: a
+   plain call 1--5 ns; one `process.nextTick` entry (schedule + TickObject + async
+   context + drain slot) 88--113 ns; one entry whose body calls the work N times
+   amortizes to ~2 ns/op -- the batch-many-callbacks-into-one-tick idea works
+   mechanically and is exactly what the fuses do; `queueMicrotask` is 51--68 ns but
+   fires in the wrong phase for event parity; `setImmediate` is 144--221 ns and also
+   the wrong phase, so the standard advice against `nextTick` does not apply where
+   event order is the contract. The isolated ~0.1 µs entry and the server-paired
+   ~0.03--0.05 µs per fused tick measure different drain contexts; both are reported
+   rather than reconciled.
+
+47. **The batched tick pump (`lib/fast-tick.js`, `batchNextTick: true`) removes the
+   per-request scheduler entry on the stream path; the default stays node's own
+   `process.nextTick`.** The pump is one module instance for the whole process: every
+   deferred callback a session schedules lands in a flat stride-2 `[fn, arg]` array and
+   ONE real `process.nextTick` -- the pump -- drains the generation, so a busy server pays
+   the scheduler entry (item 46's 88--113 ns isolated, ~0.03--0.05 µs server-paired
+   marginal) once per event-loop turn instead of once per deferred callback. The double
+   buffer reproduces node's tail-of-the-queue semantics: a callback scheduled while the
+   pump drains lands in the next generation, and the next pump is queued at the FIRST
+   re-entrant push -- which is why test/event-order.test.js and the whole suite pass
+   under the pump (`H2LEAN_BATCH_TICKS=1` fills in for an undefined option, so the gate
+   runs the tree either way). What the pump cannot reproduce, and the option documents,
+   is the position of a FOREIGN tick (the application's own `process.nextTick` from
+   inside an event handler) between two of ours -- node interleaves per entry, a pump
+   generation runs as one queue entry -- and async-context propagation into the deferred
+   callbacks (they run in the pump's context, not the schedule-time context, so an
+   application reading AsyncLocalStorage there needs the default mode). An exception
+   inside the pump drops the failed pair and carries the callbacks after it into the next
+   generation; measured on the running binary, an exception escaping a tick aborts that
+   turn's drain and the leftover ticks run at the next tick phase only if the event loop
+   gets there (a pending tick queue alone does not start a turn, and without an
+   uncaughtException handler the process dies), so the pump reproduces exactly that
+   shape. Paired ABBA, same tree, showcase arms, cpuPerReq, both arm orders: stream arm
+   body=0 native 1.20--1.24 vs pump 1.15--1.20 µs/req over 8 rounds -- -0.046 µs/req
+   (-3.8%), 8 of 8 rounds; stream upload 32 KiB native 6.03--6.22 vs pump 5.96--6.10 over
+   6 rounds -- -0.06 µs/req (~1%), 6 of 6 rounds; compat arm body=0 -- no gain: at the
+   saturated shape (server busy 111--115%) native 5.49--5.64 vs pump 5.54--5.70 over 8
+   rounds and a re-run at reduced client concurrency native 5.68--5.75 vs pump
+   5.70--5.76, both spreads straddling zero (rps moves ~+2% toward the pump without a
+   cpuPerReq counterpart). The stream arm pays one tick per request and recovers the
+   item-46 marginal; the compat arm pays several, but at its saturation the saving is
+   inside the noise band, so the pump ships as an option, not as a default.

@@ -53,8 +53,8 @@ const anchors = [
   {
     file: 'lib/session.js',
     what: 'session.settings() answers nothing, the way node does',
-    from: '    this._sendSettings();\n    if (cb) {\n      process.nextTick(cb);\n    }\n  }',
-    to: '    this._sendSettings();\n    if (cb) {\n      process.nextTick(cb);\n    }\n    return this;\n  }'
+    from: '    this._sendSettings();\n    if (cb) {\n      this._tick(cb);\n    }\n  }',
+    to: '    this._sendSettings();\n    if (cb) {\n      this._tick(cb);\n    }\n    return this;\n  }'
   },
   {
     file: 'lib/session.js',
@@ -118,7 +118,7 @@ const anchors = [
   {
     file: 'lib/session.js',
     what: 'the application is told WHY the session was destroyed',
-    from: "    if (appError !== undefined) {\n      process.nextTick(emitNT, this, 'error', appError);\n    }",
+    from: "    if (appError !== undefined) {\n      this._tick(() => this.emit('error', appError));\n    }",
     to: ''
   },
   {

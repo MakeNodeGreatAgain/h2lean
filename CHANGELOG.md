@@ -3,6 +3,32 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.11.0] - 2026-11-23
+
+### Added
+
+- **`batchNextTick`**, an opt-in option on `createServer`, `createSecureServer` and
+  `connect` (default `false` = node's own `process.nextTick`; the environment variable
+  `H2LEAN_BATCH_TICKS=1` turns the pump on wherever the option is left undefined). With
+  it, every deferred callback the session schedules — `'finish'`, `'close'`, `'drain'`,
+  the `'wantTrailers'` grant, write callbacks — lands in the shared pump of
+  `lib/fast-tick.js` instead of paying one tick-queue entry each, so a busy server pays
+  the scheduler entry once per event-loop turn rather than once per deferred callback.
+  FIFO order and node's tail-of-the-queue semantics for re-entrant schedules are
+  reproduced (the whole suite pins its event orders under the pump); what the pump
+  cannot reproduce — the position of the application's own `process.nextTick` between
+  two deferred callbacks, and async-context propagation into them — is documented in the
+  `lib/fast-tick.js` header and pinned by `test/fast-tick.test.js`.
+
+### Measured
+
+- The pump's paired numbers (OPTIMIZATION.md item 47; same tree, alternating arm order,
+  cpuPerReq read inside the server): stream showcase arm, headers only,
+  **1.20–1.24 → 1.15–1.20 µs/req, −0.046 µs/req (−3.8%), 8 of 8 rounds**; stream upload
+  32 KiB −0.06 µs/req (~1%), 6 of 6 rounds; the compat arm at saturation shows no gain —
+  both re-measured shapes straddle zero — so the option is opt-in and the default is
+  unchanged.
+
 ## [0.10.2] - 2026-11-22
 
 ### Measured
