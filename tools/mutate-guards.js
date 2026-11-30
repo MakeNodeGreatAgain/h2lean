@@ -30,10 +30,11 @@ const anchors = [
   },
   {
     file: 'lib/stream.js',
-    what: 'node\'s onStreamClose pushes null on the destroy path: an EOF owed to an '
-        + 'attached reader is delivered before the reset close (event-order reset)',
-    from: '    } else if (this._endPending && this._isConsuming()) {',
-    to: '    } else if (false && this._endPending) {'
+    what: 'node\'s _destroy pushes null on the destroy path: an EOF owed to an '
+        + 'attached reader is delivered before the close (event-order reset, pipe-parity)',
+    from: '    } else if (this._isConsuming() &&\n'
+        + '               (this._endPending || code === NO_ERROR || code === frames.CANCEL)) {',
+    to: '    } else if (false && this._isConsuming()) {'
   },
   {
     file: 'lib/server.js',

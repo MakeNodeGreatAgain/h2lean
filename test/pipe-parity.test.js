@@ -13,15 +13,16 @@
 //   * DEST side (`source.pipe(stream)`): pipe() is read off the SOURCE and drives the dest through
 //     write()/end/'drain' -- already present. A body past the send window (102400 octets over the
 //     65535 initial window) is delivered IN FULL and ends cleanly on BOTH stacks. Not a gap.
-//   * SOURCE side (`stream.pipe(sink)`): this is what `extends Stream` fixes. The legacy
-//     Stream.prototype.pipe forwards the readable half to a dest, so the request body arrives in
-//     full and the sink finishes -- parity with node, where the EventEmitter base used to throw
+//   * SOURCE side (`stream.pipe(sink)`): this is what `extends Stream` fixes. The readable
+//     half forwards to a dest, so the request body arrives in full and the sink finishes --
+//     parity with node, where the EventEmitter base used to throw
 //     `stream.pipe is not a function`.
-//   * SOURCE destroyed mid-pipe: the residual, and the reason a bare base is not the whole Duplex.
-//     node's Duplex pipe tears the pipe down as pipe,finish,unpipe,close on the dest (it ends the
-//     dest and unpipes it as the source dies). The legacy Stream.prototype.pipe only reads the
-//     source 'end' to call dest.end(), so a destroy that never emits 'end' leaves the dest at
-//     pipe,close -- no 'finish', no 'unpipe'. The delivered bytes and rstCode still agree.
+//   * SOURCE destroyed mid-pipe: node's Duplex pipe tears the pipe down as
+//     pipe,finish,unpipe,close on the dest (its _destroy pushes null unconditionally,
+//     core.js:2527, and the pipe turns that EOF into dest.end() plus unpipe). lib/stream.js
+//     now carries that pipe -- its own tracked-dest implementation of node's
+//     Readable.prototype.pipe and the EOF-on-destroy rule -- so the dest teardown is
+//     pinned as parity, not residual.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -207,7 +208,7 @@ test('pipe as a SOURCE delivers the request body on both stacks', async () => {
   assert.strictEqual(ours.finish, true, `h2lean sink finished: ${JSON.stringify(ours)}`);
 });
 
-test('KNOWN DIVERGENCE: a source destroyed mid-pipe leaves the dest at pipe,close here', async () => {
+test('a source destroyed mid-pipe tears the dest down as node does', async () => {
   const node = await driveSourceError(nodeHttp2);
   assert.strictEqual(node.threw, null, `node threw: ${JSON.stringify(node)}`);
   assert.deepStrictEqual(node.sinkEvents, ['pipe', 'finish', 'unpipe', 'close'],
@@ -215,11 +216,11 @@ test('KNOWN DIVERGENCE: a source destroyed mid-pipe leaves the dest at pipe,clos
   const ours = await driveSourceError(h2lean);
   assert.strictEqual(ours.threw, null, `h2lean: ${JSON.stringify(ours)}`);
   assert.strictEqual(ours.rst, node.rst, `h2lean rst: ${JSON.stringify(ours)}`);
-  // The residual of the bare base: legacy Stream.prototype.pipe ends the dest only on the source
-  // 'end'. A destroy() never emits 'end' and legacy pipe has no unpipe-on-dest-close, so the dest
-  // sees pipe,close -- node's Duplex pipe additionally ends it (finish) and unpipes it. The bytes
-  // already delivered and rstCode agree; only the dest teardown differs. Closing it needs the
-  // Duplex pipe, i.e. option B, which item 41 measured as a per-request cost this base avoids.
-  assert.deepStrictEqual(ours.sinkEvents, ['pipe', 'close'],
+  // node's _destroy pushes null unconditionally (core.js:2527) and its Duplex pipe
+  // turns that EOF into dest.end() and unpipe: the dest sees pipe,finish,unpipe,close.
+  // lib/stream.js carries that pipe itself -- the tracked dest list and the EOF-on-
+  // destroy rule -- so the teardown is now the same sequence, not the legacy base's
+  // pipe,close it stopped at before.
+  assert.deepStrictEqual(ours.sinkEvents, ['pipe', 'finish', 'unpipe', 'close'],
     `h2lean sink events: ${JSON.stringify(ours)}`);
 });
