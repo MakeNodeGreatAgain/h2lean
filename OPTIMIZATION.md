@@ -657,3 +657,24 @@ side.
    cpuPerReq counterpart). The stream arm pays one tick per request and recovers the
    item-46 marginal; the compat arm pays several, but at its saturation the saving is
    inside the noise band, so the pump ships as an option, not as a default.
+   The queue and call shape of the schedule path is its own microbench
+   (bench/micro/tick-queue-shape.js): the trim-after-drain array the pump first
+   shipped (`length = 0`, item 38's re-grow trap) measured 27 ns/schedule against 12
+   for a cursor write into a preallocated store at the 2-entries-per-turn size a quiet
+   connection produces (re-run across sessions: 23 against 10), the class method layer
+   over the flat cursor is free, and the literal FlatList API (one push() per item) is
+   slower than the pair write at every size while its setImmediate shrink would rebuild
+   a store that can already hold the next generation's entries -- so the pump keeps the
+   cursor technique in its own class rather than requiring lib/flat-list.js. A raw
+   call-shape probe prices a bound scheduler wrapper at ~7 ns/call against ~5 for a
+   constructor closure (one call frame instead of two), so the scheduler is the
+   closure. Server-level the shape change is within noise: paired rounds of the class
+   tree against the shipped flat pump, both under the pump, one session, both arm
+   orders -- stream body=0 mean -0.009 µs/req (median 0.00), upload 32 KiB mean 0.00
+   (median -0.02), compat mean -0.06 µs/req at the saturated shape (median -0.03, one
+   outlier round -0.34) -- the micro gain acts at the schedule path and does not
+   surface at server busy 74%+. The pump's own paired win re-measured on the class
+   tree against native, clean arms, one session: stream body=0 native 1.36--1.44 vs
+   pump 1.29--1.33 µs/req, -0.095, 8 of 8 rounds; upload 32 KiB native 6.58--6.72 vs
+   pump 6.45--6.55, -0.13, 8 of 8; compat at the saturated shape mean -0.018 median
+   -0.035, straddling zero as before.
