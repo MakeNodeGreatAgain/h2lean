@@ -330,7 +330,7 @@ const anchors = [
     file: 'lib/session.js',
     what: 'a content-length promise on a HEADERS that ends the stream is refused before the '
         + 'application sees the stream',
-    from: "    if (end && headers['content-length'] !== undefined && +headers['content-length'] > 0) {",
+    from: '    if (end && promised !== undefined && +promised > 0) {',
     to: '    if (false) {'
   },
   {

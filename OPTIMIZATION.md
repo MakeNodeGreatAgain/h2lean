@@ -710,3 +710,39 @@ side.
    than the bound because the lazy path still copies the field slice on a shape miss
    and pays the listener checks; the relative share shrinks with body size as the
    memcpy work grows around it.
+
+49. **The compat request object is built at the first read, not at frame decode**
+   (`lib/compat.js` `_materialize` over the field list the stream carries; node has
+   nothing to port here on the stream path -- its request object is built
+   unconditionally in `onSessionHeaders`, internal/http2/core.js:382, before the accept
+   branch runs -- the lazy surface is h2lean's own compat instantiations). The accept
+   path stops at the field list when no 'stream' listener exists: the stable slice
+   travels on the stream (`_reqFields`; the shape cache's scratch backing array is
+   cleared in place by the next decode, so the slice is the copy that survives), one
+   walk collects `:method`, `:path` and `content-length` -- first copy of a repeated
+   field, the way the single-value field lands in the object -- and `Http2ServerRequest`
+   stores the list plus those three values. The object comes into being at the first
+   `headers`/`rawHeaders`/getter/setter access and is then cached on the stream
+   (build-once identity, as the eager path gave). `method`/`url` read the scanned
+   values before the object exists and the object after, so a `set method`/`set url`
+   write shows through every getter exactly as when the object was already there;
+   `rawHeaders` slices an own memoized copy, because the list is also the build's
+   source and an application mutation of `rawHeaders` must not corrupt it. Delivery
+   turns on who is listening, not on whether an object was built -- shareHeaders builds
+   the frozen shared object for a listenerless session too, and emitting into a
+   listenerless session would drop the request the compat callback was meant to get.
+   A session with 'stream' listeners keeps the eager object for the emit, and compat
+   rides the server's 'stream' event behind the bridge -- the listener order node has,
+   since node subscribes `onServerStream` on the server (core.js setupCompat) -- and
+   arming the first 'stream' listener moves the sessions that were in direct delivery
+   onto that chain, so the order is node's however the two registrations interleave.
+   The arming itself is node's own mechanism: a `newListener` hook, which also makes
+   `once()` count where the wrapped-`on` shape did not. End to end, paired ABBA of the
+   showcase compat arm (the handler reads nothing from the request), head tree against
+   this one, cpuPerReq inside the server, both arm orders, 4+4 rounds: body=0
+   5.38--5.46 vs 5.21--5.25 µs/req, mean -0.195, 4 of 4 pairs; 16 KiB 8.30--8.65 vs
+   8.17--8.44, mean -0.25, 4 of 4 pairs. The stream arm is the guard: its object is
+   still built for the emit, and the scanned values become property reads off the
+   object it was going to build anyway -- 1.37 vs 1.38 µs/req, inside each arm's own
+   spread. shareHeaders keeps its eager frozen shared object (hits cost no build; the
+   frozen contract is the point of the option).

@@ -3,6 +3,29 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.11.3] - 2026-11-23
+
+### Measured
+
+- **Server compat request headers are built lazily, at the first read**
+  (OPTIMIZATION.md item 49). On the (req, res) API the session no longer builds the
+  request headers object for every request: the stable field list travels on the
+  stream and `req.headers`/`req.rawHeaders` materialize at the first access, cached
+  build-once as before. A handler that only consumes the body and routes on
+  `req.url`/`req.method` pays no per-request object -- the allocation node makes
+  unconditionally (internal/http2/core.js:382) and h2lean used to make for every
+  compat request. Paired ABBA of the showcase compat arm (the handler reads nothing
+  from the request), head tree against this one, cpuPerReq inside the server, both
+  arm orders, 4+4 rounds: body=0 **−0.195 µs/req, 4 of 4 pairs** (5.38–5.46 →
+  5.21–5.25 µs/req); 16 KiB mean −0.25, 4 of 4 pairs (8.30–8.65 → 8.17–8.44). The
+  stream API is unchanged -- the object is still built for the `'stream'` emit --
+  and the stream arm measures inside the head arm's own spread. Behavior on the
+  compat path: `req.headers` materializes on first access; the getters and the
+  `method`/`url` setters keep node's semantics (a setter write shows through every
+  getter, `rawHeaders` is an own array per request). The compat arming moved onto a
+  `newListener` hook, node's own setupCompat mechanism, so `server.once('request',
+  ...)` and `server.once('stream', ...)` now arm what they arm on node too.
+
 ## [0.11.2] - 2026-11-23
 
 ### Fixed
