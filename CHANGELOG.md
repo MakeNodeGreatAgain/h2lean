@@ -3,6 +3,26 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.11.1] - 2026-11-23
+
+### Measured
+
+- **Client response and trailer objects are built lazily, at the first read**
+  (OPTIMIZATION.md item 48). `stream.responseHeaders` and `stream.trailers` are now
+  prototype getters over the stored field list: the object comes into being when a
+  `'response'`/`'push'`/`'trailers'` listener receives it as an argument or the getter
+  is read, whichever first, and is then cached on the stream (build-once identity as
+  before). A body-only client — no listener, no getter read — no longer pays a
+  per-response object at all, the allocation node never makes either (its objects pass
+  through the events only). Paired ABBA of the client harness, cpuPerReq inside the
+  client, both arm orders, 4+4 rounds: body=0 **−0.195 µs/req, 8 of 8 pairs**
+  (3.58–3.79 → 3.44–3.51 µs/req); 16 KiB bodies mean −0.356, median −0.272, 7 of 8
+  pairs (one pair inside the head arm's own spread). Behavior change: with no
+  `'response'` listener the object no longer exists eagerly — read
+  `stream.responseHeaders` instead; `'response'`-argument consumers see no difference.
+  `responseHeaders`/`trailers` are prototype accessors now, so they no longer appear
+  in `Object.keys(stream)`.
+
 ## [0.11.0] - 2026-11-23
 
 ### Added

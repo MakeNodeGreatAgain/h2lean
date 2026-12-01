@@ -678,3 +678,35 @@ side.
    pump 1.29--1.33 µs/req, -0.095, 8 of 8 rounds; upload 32 KiB native 6.58--6.72 vs
    pump 6.45--6.55, -0.13, 8 of 8; compat at the saturated shape mean -0.018 median
    -0.035, straddling zero as before.
+
+48. **The client's response and trailer objects are built at the first read, not at
+   frame decode** (`lib/client-stream.js` getters over stored field lists; node keeps no
+   response object on the stream at all -- core.js `emitStreamEvent` passes it through
+   the events only -- so this closes the one per-response allocation h2lean had that
+   node does not). The decode path stops at the field list: `_refuseHeaders` has vouched
+   for it, `:status` is scanned off it for the 421 bookkeeping, and
+   `ClientHttp2Stream` stores `_respFields`/`_trailerFields` beside a count and the
+   sensitive flag. The object comes into being when a listener argument is emitted or
+   the getter is read, whichever first, and is then cached on the stream -- identity is
+   build-once, exactly what the eager path gave. A `listenerCount === 0` check gates
+   the emit, the same called-not-subscribed rule the compat layer runs on; the 'push'
+   argument on the session is built only when a `'stream'` listener exists, and a 1xx
+   stays eager because `additionalHeaders` holds objects by contract. The field list
+   the stream stores must outlive the decode -- the shape cache's scratch backing
+   array is cleared in place by the next one -- so the cache-miss path copies the
+   slice for the stream; on a shape hit the cache's own stable slice serves it and no
+   extra copy is made. The getter also takes `responseHeaders`/`trailers` off
+   `Object.keys(stream)` (prototype accessors now), which is closer to node, where they
+   are not properties at all. Cost of the eager build, isolated
+   (bench/micro/hdr-object-cost.js, `_toObject` + `neverNames` over a 6-field response
+   list): 152 ns, of which the shape-hit lookup (hash + Map.get + block equals) is
+   40 and `neverNames` 5. End to end, a constant-object probe (a monkeypatched
+   `_toObject` returning a frozen singleton) bounds the win: -0.44 µs/req at body=0,
+   6 of 6 paired rounds of the client harness. The shipped change, paired ABBA of the
+   head tree against this one, cpuPerReq inside the client, both arm orders, 4+4:
+   body=0 head 3.58--3.79 vs lazy 3.44--3.51 µs/req, mean -0.195, 8 of 8 pairs; 16 KiB
+   head 11.45--12.11 vs lazy 11.21--11.81, mean -0.356, median -0.272, 7 of 8 pairs
+   (one pair +0.15, inside the head arm's own spread). The real change recovers less
+   than the bound because the lazy path still copies the field slice on a shape miss
+   and pays the listener checks; the relative share shrinks with body size as the
+   memcpy work grows around it.
