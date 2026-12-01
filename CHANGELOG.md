@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.11.2] - 2026-11-23
+
+### Fixed
+
+- **`stream.sentInfoHeaders` reads `undefined` until an informational block is sent**,
+  matching node's getter — it was an own property initialized to `[]` in every stream
+  constructor (node creates `kInfoHeaders` with the first `additionalHeaders()` call,
+  internal/http2/core.js:3285). The array now comes into being at that first call, and
+  each entry is the null-proto copy of the block node stores (core.js:3265) rather than
+  the caller's object, so a later mutation of the map given to `additionalHeaders()` no
+  longer shows through the snapshot. One array allocation per stream removed.
+
 ## [0.11.1] - 2026-11-23
 
 ### Measured
