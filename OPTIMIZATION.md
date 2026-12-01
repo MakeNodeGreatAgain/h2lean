@@ -787,3 +787,25 @@ side.
    string cannot mask a new bad one, a refused or dropped shape is never remembered, and
    past the entry bound and past the length cap the verdicts are exactly the ones the
    regexes give.
+51. **The shape cache keeps FNV-1a because of the size it actually hashes: 7 octets.**
+   The cache's hash runs on every request's HEADERS block, hit or miss (`_shapeSlot`),
+   and what arrives is the *compressed* block — a repeated shape is HPACK indexed field
+   lines, which measured **7 octets whole** (1999 of 2000 requests, the first request of
+   the shape 43; `tools/probe-shape-sizes.js` wraps `_shapeSlot` on a live session under
+   a `node:http2` client). That is below the size where the alternatives start winning:
+   `bench/micro/hash32.js` measures the incumbent against MurmurHash3 x86 32 and
+   xxHash32 in the two shapes a swap would have to serve — whole (the session's header
+   buffer, offset 0, aligned) and pieces (a read-split block hashed over the views; the
+   whole and pieces hashes must agree for the same octets, or one shape occupies two
+   cache slots). At the acting size, whole: FNV 8.6–8.9 ns, xxh 9.8, murmur 35–36 (its
+   aligned arm builds a `Uint32Array` view per call); ≤4 octets the two leaders tie at
+   6–8 ns. xxh's published advantage appears only at ≥32 octets (20.8 against 34.0) and
+   from 64 doubles it (34.0 against 62.2) — sizes that are the **miss** path, where the
+   hash is noise beside the ~380 ns walk item 50 replaced. On pieces FNV wins at every
+   acting size (7 octets: 17.7–18.7 against murmur 29.6–31.8, xxh 26.3–29.3 — the
+   incremental xxh pays a 16-octet staging buffer, murmur carries a <4-byte tail state
+   across piece boundaries). Correctness is not a factor — the hit branch byte-compares,
+   so any 32-bit hash is equally safe. Re-run the comparison if a workload appears whose
+   repeated shapes hash ≥16 octets (a shape whose block outgrows the HPACK dynamic table
+   re-encodes literals and grows the block): that crossover, not a law, is what this
+   item rests on.
