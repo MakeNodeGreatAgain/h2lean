@@ -434,9 +434,10 @@ side.
     to node's own semantics: delegating that half to a real `Readable` then buys correctness
     for one object per activated stream.
 
-42. **The client response-read delivery mechanism costs the same intrinsic Duplex price item 41
-    measured on the server (~1.1–5.8 µs/req), but a hand-rolled readable cannot replace the
-    client base without losing `read()`/`for await` — measured, so the client stays a Duplex.**
+42. **The client's Duplex base is worth −0.40 µs/req at 0 B (×0.868) end-to-end on a full
+    hand-written replacement that passes the whole client suite — a real but bounded 2–13% win
+    whose surface cost the shipped rewrite then paid instead of skipping (the closing
+    paragraph carries the shipped gate).**
     `bench/micro/client-readable-cost.js` isolates the read-delivery machinery (no socket, HPACK
     or parse) with a `hand` arm (one EventEmitter, synchronous `emit('data')` — the server's
     design, `lib/stream.js` `_recvData`) against `duplex-data` (one `node:stream` Duplex fed by
@@ -453,30 +454,89 @@ side.
     against node's Duplex and a hand-rolled readable: `'data'` works on both; `read()` and
     `for await` FAIL on the hand-rolled one (no `read` method, not async iterable); `.pipe()`
     fails on a bare EventEmitter and works only with `extends Stream` (the server's option A),
-    which still leaves `read()`/`for await` broken. Two facts decide it: (a) the saving is only
-    on the flowing `'data'` mode — the client contract also needs `read()`/`for await`/pipe with
+    which still leaves `read()`/`for await` broken. Two facts decide it: (a) the largest saving
+    is on the flowing `'data'` mode — the client contract also needs `read()`/`for await`/pipe with
     error-forwarding and *consumer* backpressure (the Readable `highWaterMark` buffer, which the
     HTTP/2 wire windows do NOT provide: they gate the peer, not a slow consumer — the same
     limitation `lib/compat.js` documents for `req.pause()`); (b) node's `ClientHttp2Stream` is
-    ALSO a Duplex, so h2lean's client is at PARITY here, not behind — hand-rolling would be a
-    speculative beat-node win on the flowing path, not a regression fix, and the end-to-end
-    client share is item 30 / `bench/client`, of which these ~1–6 µs are a fraction. The gate
-    AGENTS.md §7 demands was then run — a hand-rolled flowing read path (synchronous
-    `emit('data')` when the consumer is already flowing, the server's `_recvData` shape applied
-    to the client readable half), driven through the paired `bench/client` arms against the
-    untouched Duplex client and node in one session (nghttpd, 8×64 slots, ABBA ×3, median
-    `cpuPerReq`, node v26.12.1). The sync fast path was taken on every DATA delivery (670 788 of
-    670 788, zero push fallbacks), so the arm genuinely exercised the optimisation. End-to-end
-    it bought essentially nothing: 16 KiB 11.80 → 11.80 µs/req (−0.004, inside spread),
-    256 KiB 111.3 → 110.2 (+1.10 µs, ~1%). The isolated micro's 1.6–5.8 µs intrinsic delta does
-    NOT survive into the real request — the nextTick flow loop it removes overlaps with the
-    socket-read batch, HPACK decode and framing that item 30 shows actually drive the client
-    `cpuPerReq`; the micro inflates the machinery's share precisely by stripping that context.
-    And even the ~1% is only the bare sync path, which does not reproduce consumer
-    backpressure or mode-switching — the full-surface Readable that contract demands costs more
-    back (the read/pipe/await prices above). So the route is closed, not merely gated: the
-    server took the cheap win (item 41: bare base, now `pipe()` via `Stream`); the client has
-    no equivalent free win, and the expensive one is worth ~0–1%. The client stays a Duplex.
+    ALSO a Duplex, so h2lean's client is at PARITY here, not behind — hand-rolling is a
+    speculative beat-node win on the flowing path, not a regression fix.
+    The first gate AGENTS.md §7 demands was run on the *delivery path only* — a hand-rolled
+    flowing read path (synchronous `emit('data')` when the consumer is already flowing, the
+    server's `_recvData` shape applied to the client readable half) driven through the paired
+    `bench/client` arms against the untouched Duplex client and node in one session (nghttpd,
+    8×64 slots, ABBA ×3, median `cpuPerReq`, v26.12.1). The sync fast path was taken on every
+    DATA delivery (670 788 of 670 788, zero push fallbacks), so the arm genuinely exercised
+    what it changed. End-to-end it bought essentially nothing: 16 KiB 11.80 → 11.80 µs/req
+    (−0.004, inside spread), 256 KiB 111.3 → 110.2 (+1.10 µs, ~1%). That answer is real for
+    what the arm measured — but the arm measured only the delivery mechanism *on top of* the
+    untouched Duplex base, and had no 0 B case: the base-class share item 41 priced on the
+    server was asserted away, not measured. The gate's conclusion was therefore narrower than
+    its wording.
+    The hole is closed with item 41's experiment mirrored on the client:
+    `bench/client/duplex-ee-client-stream.js` is a full ClientHttp2Stream variant —
+    `extends Stream`, every Duplex behaviour re-implemented by hand (flowing delivery,
+    `read()` with the whole-first-chunk fast path and slice splitting, pause/resume,
+    `pipe()` over `Stream.prototype.pipe`, `setEncoding` through `StringDecoder` at the
+    delivery sites, the destroy derivation, `_closeStream`/`_writableDone` teardown with the
+    errored-destroy suppression of 'end' and 'finish', the empty-DATA drop the session's
+    second `_onData(0)` needs, the EMPTY_CB park for a closeStream `end()` with no callback) —
+    shipped as a patch over `lib/client-stream.js` into a copy under `out/` and driven by
+    `bench/client/duplex-ee-ab.js`. Documented vehicle simplifications, each with a bias
+    direction: no `[Symbol.asyncIterator]`/pipeline helpers, no cross-chunk byte merge, no
+    `highWaterMark` arithmetic, `cork()`/`uncork()` counting stubs, writable backpressure by
+    queue length, `once('data')` does not flip flowing, destroy deferred one tick by hand —
+    so the measured ee/lean ratios are the *ceiling* of a real adoption, never its floor.
+    The vehicle passes the entire client suite: `test/client/*.test.js` run against the
+    patched copy report 76/76, zero accepted divergences (item 41's server vehicle needed 8).
+    The gate (one session, conn=8 × streams=64, load 3600 ms, 3 rounds ABCCBA, medians
+    µs/req, nghttpd fixture for the GET arms and an h2lean sink server for the POST arm,
+    fail=0 everywhere, the POST arm verified to do the same work — 1024.0 octets/req served
+    on every arm): GET 0 B — node 9.037±0.185, lean 3.029±0.249, ee 2.629±0.114 (ee/lean
+    ×0.868, node/lean ×2.983); GET 16 KiB — 17.243±0.259 / 9.290±1.388 / 8.834±0.354
+    (×0.951); GET 256 KiB — 104.044±2.779 / 102.322±2.444 / 100.316±2.058 (×0.980);
+    POST 1 KiB up — 9.142±0.332 / 3.539±0.154 / 3.341±0.125 (×0.944). A second full run
+    with the vehicle one revision earlier (before the teardown fixes and `setEncoding`,
+    which touch destroy paths and one branch, nothing on the delivery hot path) measured
+    ×0.861 / ×0.949 / ×0.968 / ×0.935 — every ratio inside the two runs' spreads. So the
+    base-class share the first gate could not see: −0.400 µs/req at 0 B (−13%, ~+15% RPS at
+    the same CPU — not the ~+48% the raw µs arithmetic promised, which priced the whole
+    EventEmitter-vs-Duplex gap as recoverable and converted linearly), −0.46 µs at 16 KiB,
+    −2.0 µs at 256 KiB, −0.20 µs at POST — the win decays with body size as the socket-read
+    batch, HPACK decode and framing that drive `cpuPerReq` (item 30) take over. Every case
+    improved and none regressed, yet the route stays closed for shipping: the vehicle skips
+    exactly the surface the contract prices back (item 42's own micro: `for await` +13–22 µs
+    and `pipe` +3.9–5.9 µs per chunk, plus the consumer backpressure no wire window
+    provides), and a production-grade reimplementation of node's Duplex that re-adds them
+    would give back more than a bounded 2–13% CPU spread on the flowing path justifies. The
+    first gate's "the delivery path buys ~0" was the artifact; the honest statement is that
+    the delivery path buys ~0 and the base class buys 2–13%, and both are smaller than the
+    surface cost.
+    The route was then taken anyway, with the surface cost paid rather than skipped: the
+    vehicle's simplifications were eliminated one by one in a production rewrite of
+    `lib/client-stream.js` onto the server's Stream shape (`extends Stream`, hand-written
+    halves — the server's option A), carrying the whole measured surface: `read()` at node's
+    fromList semantics with the empty-decode-to-null rule, the async iterator and the helper
+    set, `pipe()` over `Stream.prototype.pipe` with unpipe tracking, `setEncoding`/
+    `setDefaultEncoding` at the delivery sites, node's destroy derivation (`destroy()` runs
+    its body inline the way internal/streams/destroy.js's constructed branch does, the
+    error/close pair lands one nextTick behind, and the destroyer's AbortError invention on
+    a not-finished readable turns a break into RST CANCEL with `error:ABORT_ERR`), the eos
+    semantics at iterator start (the tracked error first, then premature close), and
+    node's endReadableNT suppression of a queued 'end' behind an errored teardown
+    (readable.js:2145, the kErrored mask). `test/client/client-stream-surface.test.js` pins
+    the surface differentially — the same scenario on both stacks in one process, node's
+    measured transcripts are the expectations. The shipped gate
+    (`bench/client/shipped-gate.js`, the ee gate's fixtures and child with the ee arm gone,
+    one session, conn=8 × streams=64, load 3600 ms, 3 rounds ABBA, medians µs/req, fail=0
+    everywhere, the POST arm verified at 1023.9 uploaded octets/req on both arms) measures
+    node/lean ×3.430 (0 B: node 9.157±0.132, lean 2.670±0.075), ×1.908 (16 KiB: 17.579±0.231
+    / 9.215±0.341), ×1.018 (256 KiB: 104.168±1.930 / 102.356±3.037), ×2.628 (POST 1 KiB up:
+    9.310±0.551 / 3.542±0.188). Against the vehicle's ceiling the shipped client lands at
+    the ee numbers on 0 B (2.670 vs the vehicle's 2.629 µs/req) and at the Duplex's own
+    numbers on the body cases (9.215 vs 9.290, 102.356 vs 102.322, 3.542 vs 3.539) — the
+    rewrite bought the base-class win where it acts and gave nothing back where the payload
+    work dominates.
 
 43. **The Duplex-shim series costs untouched flows ≤2% (one case 3.4%) and made the upload
     matrix cases 3–14× faster — the item-41 decision holds end-to-end, not just in the micro.**

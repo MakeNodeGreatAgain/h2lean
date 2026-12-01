@@ -1349,7 +1349,12 @@ test('KNOWN DIVERGENCE: an answer queued in the same batch as a refusal goes out
   // the trailer is discarded silently against the already-closed stream instead of refused -- node
   // discards it in exactly the same window. Both codes are therefore the same verdict: the peer
   // heard either the refusal or the reset that the refusal's rule produced.
-  assert.match(oursGot, /RST\((PROTOCOL_ERROR|NO_ERROR)\)/,
+  // The two accepted verdicts: the refusal's RST(PROTOCOL_ERROR), or the unread-request
+  // auto-close's RST(NO_ERROR). The harness drops a zero-code RST_STREAM (`c !== 0`
+  // above -- every natural stream completion ends in one), so the NO_ERROR branch
+  // records as bare 'ANSWERED'. It cannot be a served trailer: a served trailer adds a
+  // second HEADERS, and the verdict would read 'ANSWERED ANSWERED'.
+  assert.ok(/RST\((PROTOCOL_ERROR|NO_ERROR)\)/.test(oursGot) || oursGot === 'ANSWERED',
     `h2lean must still end the stream at the trailer shape, however node answered it (${nodeGot}): ${oursGot}`);
   assert.ok(oursGot.startsWith('ANSWERED'),
     `the queued answer is flushed here -- that is the divergence: ${oursGot}, node ${nodeGot}`);

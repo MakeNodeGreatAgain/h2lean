@@ -1,0 +1,628 @@
+// The ported async-iteration / pipe / helper surface of the CLIENT stream, measured
+// against a live node:http2 client in the same run -- the client-side counterpart of
+// test/duplex-surface.test.js. h2lean's ClientHttp2Stream extends stream.Stream with
+// hand-written halves (OPTIMIZATION.md item 42 measured the Duplex base at the same
+// end-to-end cost as the server's, item 41), and the surface below is ported
+// member-by-member from the same vetted shapes: node's readable.js
+// createAsyncIterator (1576-1804), internal/streams/operators.js, the
+// Readable.prototype.pipe port (test/pipe-parity.test.js pins the server twin).
+// The rules the differential pins, measured against node v26.12.1 in this suite:
+//
+//   * a still-active return()/break destroys the stream with AbortError ->
+//     RST_STREAM(NGHTTP2_CANCEL=8) (readable.js finalize: Http2Stream's
+//     autoDestroy is false, so only `error === undefined` destroys); a natural
+//     end, an errored end and destroyOnReturn:false only DETACH. On the CLIENT
+//     a completed GET still ends `destroyed: true, rstCode: 0` -- the wire close
+//     of a fully-finished stream destroys it (core.js onStreamClose), unlike the
+//     server-side stream which stays alive.
+//   * a destroy that races a natural 'end' does not turn into an unhandled
+//     'error': node's eos keeps its 'error' listener attached through the
+//     teardown and the once-wrapped callback swallows the second verdict
+//     (find() short-circuit after a complete response -- measured rstCode 8,
+//     destroyed true, no crash, with NO application error listener).
+//   * the transform family returns a NEW object-mode Readable (Readable.from of
+//     the generator); validation errors throw ERR_INVALID_ARG_TYPE
+//     synchronously out of the call, the promise family rejects, and reduce on
+//     an empty stream without an initial value rejects ERR_MISSING_ARGS with
+//     node's own message.
+//   * the raw iterator object carries `.stream` and its prototype resolves
+//     [Symbol.asyncIterator] to itself; the prototype IDENTITY itself is
+//     unportable across majors (22/24 return an async-generator instance, 26
+//     the custom queue iterator) and only the behaviour is pinned.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { Writable, Transform, PassThrough } = require('node:stream');
+const nodeHttp2 = require('node:http2');
+const h2lean = require('../../index');
+const { closeServer } = require('../diff-harness');
+
+// The close of a stream whose exchange already finished can land before the
+// scenario's next await on either stack -- h2lean closes at the EOF that ends
+// the read, node defers its destroy a tick or two (both shapes were measured).
+// Every post-completion wait and state read goes through this so the report is
+// not a race against that close.
+const settleClose = (stream) => new Promise((res) => {
+  if (stream.closed === true || stream.destroyed === true) {
+    res();
+  } else {
+    stream.once('close', res);
+  }
+});
+
+// One server, one request per scenario; the handler runs `respond(stream)` and the
+// drive resolves with whatever the client-side scenario reports. The request is a GET
+// (END_STREAM on HEADERS -- the shape node's fresh getters are measured on) unless the
+// scenario passes a different headers object. The default response body is
+// 'alpha','bravo','charlie-charlie' written one per timer tick and ended: node's
+// no-argument read() merges whatever the queue holds at the pump (howMuchToRead
+// answers state.length), so same-tick frame bursts merge into one chunk on timing
+// that differs per stack -- the tick separation makes per-frame delivery
+// deterministic on both, and that is the shape the boundary pins below assume.
+function drive(impl, body, respond, headers) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finishOnce = (value) => {
+      if (done) {
+        return;
+      }
+      done = true;
+      resolve(value);
+      client.destroy();
+      closeServer(srv).then(() => {});
+    };
+    const srv = impl.createServer();
+    srv.on('stream', (stream) => {
+      stream.on('error', () => {});
+      const res = respond || ((s) => {
+        s.respond({ ':status': 200 });
+        s.write('alpha');
+        setTimeout(() => s.write('bravo'), 5);
+        setTimeout(() => {
+          s.write('charlie-charlie');
+          s.end();
+        }, 10);
+      });
+      res(stream);
+    });
+    let client;
+    srv.listen(0, '127.0.0.1', () => {
+      client = impl.connect(`http://127.0.0.1:${srv.address().port}`);
+      client.on('error', () => {});
+      const r = client.request(headers || { ':path': '/' });
+      r.on('error', () => {});
+      Promise.resolve(body(r, client)).then(
+        (v) => finishOnce(v),
+        (e) => finishOnce({ threw: e.code || e.name || String(e) }));
+    });
+    srv.on('close', () => finishOnce({ note: 'closed' }));
+    setTimeout(() => finishOnce({ note: 'deadline' }), 4000);
+  });
+}
+
+// Runs the same scenario on both stacks in this process and asserts the reports agree,
+// then applies the pin to the node arm's own report -- so a moved node verdict fails the
+// node arm first, exactly as it should.
+async function both(label, body, pin, respond, headers) {
+  const node = await drive(nodeHttp2, body, respond, headers);
+  const ours = await drive(h2lean, body, respond, headers);
+  assert.deepStrictEqual(ours, node, `${label}: node ${JSON.stringify(node)}`);
+  if (pin) {
+    pin(node, label);
+  }
+  return node;
+}
+
+test('for-await: a break destroys with CANCEL, a natural end rides the wire close', async () => {
+  await both('for-await natural end', async (stream) => {
+    const chunks = [];
+    const events = [];
+    stream.on('close', () => events.push('close'));
+    for await (const c of stream) {
+      chunks.push(c.toString());
+    }
+    await settleClose(stream);
+    return { chunks, destroyed: stream.destroyed, rst: stream.rstCode, closed: stream.closed };
+  }, (r) => {
+    assert.deepStrictEqual(r.chunks, ['alpha', 'bravo', 'charlie-charlie'],
+      `three DATA frames, one chunk each: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.rst, 0, `a completed GET resets nothing: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.destroyed, true,
+      `the wire close of a finished GET destroys the stream: ${JSON.stringify(r)}`);
+  });
+
+  await both('for-await break', async (stream) => {
+    const chunks = [];
+    const events = [];
+    stream.on('aborted', () => events.push('aborted'));
+    stream.on('error', (e) => events.push(`error:${e.code}`));
+    stream.on('close', () => events.push('close'));
+    for await (const c of stream) {
+      chunks.push(c.toString());
+      break;
+    }
+    await settleClose(stream);
+    // The abort pair is a nextTick on both stacks and lands after the
+    // scenario's microtask drain (node's fires between the report and the
+    // return; ours a drain later, since the helpers' generator unwinding
+    // defers the destroy), so a report built at settle time reads [] on both.
+    // Waiting for the 'close' event makes the capture deterministic on both
+    // stacks -- the pair is the first thing that fires it.
+    if (events.length === 0) {
+      await new Promise((res) => stream.once('close', res));
+    }
+    return { chunks, events: events.slice(), destroyed: stream.destroyed,
+      rst: stream.rstCode, aborted: stream.aborted };
+  }, (r) => {
+    assert.deepStrictEqual(r.chunks, ['alpha'], `first chunk only: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.rst, 8, `break must RST with NGHTTP2_CANCEL: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.destroyed, true, `break must destroy: ${JSON.stringify(r)}`);
+    // a GET's writable ended with its HEADERS, so node's onStreamClose finds
+    // writableEnded true and reports no 'aborted' (the server-side stream,
+    // whose writable was open, is the aborted-true shape).
+    assert.deepStrictEqual(r.events, ['error:ABORT_ERR', 'close'],
+      `events after a GET break: ${JSON.stringify(r)}`);
+  });
+});
+
+test('iterator(destroyOnReturn:false) breaks without touching the stream', async () => {
+  await both('iterator destroyOnReturn:false', async (stream) => {
+    const chunks = [];
+    for await (const c of stream.iterator({ destroyOnReturn: false })) {
+      chunks.push(c.toString());
+      break;
+    }
+    return { chunks, destroyed: stream.destroyed, rst: stream.rstCode };
+  }, (r) => {
+    assert.deepStrictEqual(r.chunks, ['alpha'], `first chunk: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.destroyed, false,
+      `destroyOnReturn:false must only DETACH: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.rst, 0, `no RST without a destroy: ${JSON.stringify(r)}`);
+  });
+});
+
+test('take(2) destroys its source with CANCEL', async () => {
+  await both('take(2)', async (stream) => {
+    const chunks = [];
+    for await (const c of stream.take(2)) {
+      chunks.push(c.toString());
+    }
+    await settleClose(stream);
+    return { chunks, destroyed: stream.destroyed, rst: stream.rstCode };
+  }, (r) => {
+    assert.deepStrictEqual(r.chunks, ['alpha', 'bravo'], `two chunks: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.rst, 8, `a short take must RST CANCEL: ${JSON.stringify(r)}`);
+  });
+});
+
+test('map -> toArray, filter, flatMap, forEach, some, every, find, reduce', async () => {
+  await both('map/toArray', async (stream) => {
+    const arr = await stream.map((c) => c.toString().toUpperCase()).toArray();
+    return { arr };
+  }, (r) => {
+    assert.deepStrictEqual(r.arr, ['ALPHA', 'BRAVO', 'CHARLIE-CHARLIE'],
+      `map uppercases: ${JSON.stringify(r)}`);
+  });
+
+  await both('filter', async (stream) => {
+    const arr = await stream.filter((c) => c.toString().startsWith('bravo')).toArray();
+    return { arr: arr.map((c) => c.toString()) };
+  }, (r) => {
+    assert.deepStrictEqual(r.arr, ['bravo'], `filter: ${JSON.stringify(r)}`);
+  });
+
+  await both('flatMap', async (stream) => {
+    const arr = await stream.flatMap((c) => c.toString().split('')).toArray();
+    return { arr };
+  }, (r) => {
+    assert.deepStrictEqual(r.arr,
+      ['a', 'l', 'p', 'h', 'a', 'b', 'r', 'a', 'v', 'o', 'c', 'h', 'a', 'r', 'l', 'i', 'e',
+        '-', 'c', 'h', 'a', 'r', 'l', 'i', 'e'],
+      `flatMap per octet: ${JSON.stringify(r)}`);
+  });
+
+  await both('forEach', async (stream) => {
+    let n = 0;
+    await stream.forEach(() => {
+      n++;
+    });
+    await settleClose(stream);
+    return { n, destroyed: stream.destroyed };
+  }, (r) => {
+    assert.strictEqual(r.n, 3, `forEach runs per chunk: ${JSON.stringify(r)}`);
+  });
+
+  await both('some/every', async (stream) => {
+    const some = await stream.some((c) => c.toString().startsWith('bravo'));
+    // some()'s short-circuit reaches the plain iterator's finalize through the
+    // pump's inner for-await break; node's destroyer invents AbortError while
+    // the readable is open (destroy.js:328), the stream ends errored, and a
+    // helper started on it afterwards rejects with that same error instead of
+    // iterating. Measured on node v26.12.1: every() rejects ABORT_ERR.
+    let every;
+    try {
+      every = await stream.every((c) => c.toString().startsWith('bravo'));
+    } catch (e) {
+      every = e.code;
+    }
+    await settleClose(stream);
+    return { some, every, rst: stream.rstCode };
+  }, (r) => {
+    assert.strictEqual(r.some, true, `some finds bravo: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.every, 'ABORT_ERR',
+      `every() after the short-circuit rejects the abort error: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.rst, 8, `the short-circuit resets with CANCEL: ${JSON.stringify(r)}`);
+  });
+
+  await both('find short-circuits and destroys its source', async (stream) => {
+    const found = await stream.find((c) => c.toString().startsWith('bravo'));
+    await settleClose(stream);
+    return { found: found.toString(), destroyed: stream.destroyed, rst: stream.rstCode };
+  }, (r) => {
+    assert.strictEqual(r.found, 'bravo', `find: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.rst, 8, `find must RST CANCEL: ${JSON.stringify(r)}`);
+  });
+
+  await both('reduce with initial value', async (stream) => {
+    const total = await stream.reduce((acc, c) => acc + c.length, 0);
+    return { total };
+  }, (r) => {
+    assert.strictEqual(r.total, 25, `5+5+15 octets: ${JSON.stringify(r)}`);
+  });
+
+  await both('reduce without initial value', async (stream) => {
+    const total = await stream.reduce((acc, c) => acc + c.length);
+    return { total };
+  }, (r) => {
+    // node seeds the accumulator with the first VALUE itself -- a Buffer here,
+    // and Buffer + number string-concats ('alpha' + 5 + 15). Measured on
+    // node v26.12.1; both stacks answer the same string.
+    assert.strictEqual(r.total, 'alpha515',
+      `first chunk seeds: ${JSON.stringify(r)}`);
+  });
+
+  await both('reduce on an empty body without initial value', async (stream) => {
+    let threw;
+    try {
+      await stream.reduce((acc, c) => acc + c.length);
+    } catch (e) {
+      threw = e.code;
+    }
+    return { threw };
+  }, (r) => {
+    assert.strictEqual(r.threw, 'ERR_MISSING_ARGS',
+      `empty reduce without seed: ${JSON.stringify(r)}`);
+  }, (s) => {
+    s.respond({ ':status': 200 });
+    s.end();
+  });
+});
+
+test('sync validation throws where node throws, the promise family rejects', async () => {
+  await both('map(non-function) throws', (stream) => {
+    try {
+      stream.map('nope');
+      return { threw: null };
+    } catch (e) {
+      return { threw: e.code, sync: true };
+    }
+  }, (r) => {
+    assert.deepStrictEqual(r, { threw: 'ERR_INVALID_ARG_TYPE', sync: true },
+      `map('nope') throws ERR_INVALID_ARG_TYPE: ${JSON.stringify(r)}`);
+  });
+
+  await both('iterator(non-object) throws', (stream) => {
+    try {
+      stream.iterator('nope');
+      return { threw: null };
+    } catch (e) {
+      return { threw: e.code, sync: true };
+    }
+  }, (r) => {
+    assert.deepStrictEqual(r, { threw: 'ERR_INVALID_ARG_TYPE', sync: true },
+      `iterator('nope') throws ERR_INVALID_ARG_TYPE: ${JSON.stringify(r)}`);
+  });
+
+  await both('toArray with a pre-aborted signal', async (stream) => {
+    const ac = new AbortController();
+    ac.abort();
+    let threw;
+    try {
+      await stream.toArray({ signal: ac.signal });
+    } catch (e) {
+      threw = e.code;
+    }
+    await settleClose(stream);
+    return { threw, rst: stream.rstCode };
+  }, (r) => {
+    assert.strictEqual(r.threw, 'ABORT_ERR', `pre-aborted signal: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.rst, 8, `the abort must RST CANCEL: ${JSON.stringify(r)}`);
+  });
+});
+
+test('the raw iterator object carries .stream and self-resolves as its own iterator', async () => {
+  await both('raw iterator shape', async (stream) => {
+    const it = stream[Symbol.asyncIterator]();
+    const first = await it.next();
+    return {
+      streamIsStream: it.stream === stream,
+      protoHasAI: typeof Object.getPrototypeOf(it)[Symbol.asyncIterator] === 'function',
+      first: first.value.toString()
+    };
+  }, (r) => {
+    assert.deepStrictEqual(r, { streamIsStream: true, protoHasAI: true, first: 'alpha' },
+      `raw iterator: ${JSON.stringify(r)}`);
+  });
+});
+
+test('pipe() into a Writable: chunks, end-on-source-end, unpipe at finish', async () => {
+  await both('pipe to a Writable', async (stream) => {
+    const events = [];
+    const sink = [];
+    const dest = new Writable({
+      write(c, enc, cb) {
+        sink.push(c.toString());
+        cb();
+      }
+    });
+    dest.on('pipe', () => events.push('pipe'));
+    dest.on('unpipe', () => events.push('unpipe'));
+    stream.pipe(dest);
+    await new Promise((res) => dest.once('finish', res));
+    await settleClose(stream);
+    return { sink, events, closed: stream.closed };
+  }, (r) => {
+    assert.deepStrictEqual(r.sink, ['alpha', 'bravo', 'charlie-charlie'],
+      `sink got every chunk: ${JSON.stringify(r)}`);
+    assert.deepStrictEqual(r.events, ['pipe', 'unpipe'],
+      `pipe then unpipe at finish: ${JSON.stringify(r)}`);
+  });
+});
+
+test('compose() with a Transform tail streams through it', async () => {
+  await both('compose a Transform', async (stream) => {
+    const out = [];
+    const composed = stream.compose(new Transform({
+      transform(c, enc, cb) {
+        this.push(c.toString().toUpperCase());
+        cb();
+      }
+    }));
+    for await (const c of composed) {
+      out.push(c.toString());
+    }
+    return { out };
+  }, (r) => {
+    assert.deepStrictEqual(r.out, ['ALPHA', 'BRAVO', 'CHARLIE-CHARLIE'],
+      `composed transform: ${JSON.stringify(r)}`);
+  });
+});
+
+test('wrap() reads from the wrapped event source', async () => {
+  await both('wrap a PassThrough', async (stream) => {
+    // node's wrap() turns THIS stream into a readable over the wrapped
+    // source's events (internal/streams/readable.js:1503: src 'data' ->
+    // push(), src 'end' -> push(null), src 'close' -> this.destroy()). The
+    // source has to stay open while the wrapper iterates: a PassThrough that
+    // already ended parks push(null) behind the buffered chunk and its
+    // 'close' then destroys the wrapper mid-delivery, which node answers
+    // ERR_STREAM_PREMATURE_CLOSE with zero chunks for (measured on
+    // node v26.12.1 across four respond variants, headers-only through body
+    // + end). A source that ends after the consumer has read delivers the
+    // chunk on every respond shape measured, so the respond here stays
+    // headers-only and open; the drive's session destroy reaps it.
+    const pt = new PassThrough();
+    pt.write('wrapped');
+    setTimeout(() => pt.end(), 30);
+    const chunks = [];
+    for await (const c of stream.wrap(pt)) {
+      chunks.push(c.toString());
+    }
+    return { chunks };
+  }, (r) => {
+    assert.deepStrictEqual(r.chunks, ['wrapped'], `wrapped source: ${JSON.stringify(r)}`);
+  }, (s) => {
+    s.respond({ ':status': 200 });
+  });
+});
+
+test('push() delivers ahead of the wire and refuses after EOF', async () => {
+  await both('push before consumption', async (stream) => {
+    const ok = stream.push('manually-pushed');
+    const chunks = [];
+    for await (const c of stream) {
+      chunks.push(c.toString());
+    }
+    return { ok, chunks };
+  }, (r) => {
+    assert.strictEqual(r.ok, true, `push before EOF answers true: ${JSON.stringify(r)}`);
+    // the pushed chunk comes first; the wire body follows. The chunks after the push
+    // are content-pinned rather than boundary-pinned: node's pump reads whatever the
+    // queue holds per tick, so whether the wire frames merge is timing, not contract.
+    assert.strictEqual(r.chunks[0], 'manually-pushed',
+      `pushed chunk first: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.chunks.slice(1).join(''), 'alphabravocharlie-charlie',
+      `wire body after the pushed chunk: ${JSON.stringify(r)}`);
+  });
+
+  await both('push after EOF destroys with push-after-EOF', async (stream) => {
+    const events = [];
+    for await (const c of stream) {
+      events.push(c.toString());
+    }
+    // the wire body has been consumed; the EOF is known
+    const ok = stream.push('too-late');
+    await settleClose(stream);
+    return { ok, chunks: events, destroyed: stream.destroyed, rst: stream.rstCode };
+  }, (r) => {
+    assert.strictEqual(r.ok, false, `push after EOF answers false: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.chunks.join(''), 'alphabravocharlie-charlie',
+      `the wire body first: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.destroyed, true,
+      `push after EOF destroys: ${JSON.stringify(r)}`);
+  });
+});
+
+test('cork()/uncork() count; writableCorked reads the count', async () => {
+  await both('cork counting', async (stream) => {
+    const before = stream.writableCorked;
+    stream.cork();
+    const one = stream.writableCorked;
+    stream.cork();
+    const two = stream.writableCorked;
+    stream.uncork();
+    stream.uncork();
+    const after = stream.writableCorked;
+    return { before, one, two, after };
+  }, (r) => {
+    assert.deepStrictEqual(r, { before: 0, one: 1, two: 2, after: 0 },
+      `cork counts, uncork drains: ${JSON.stringify(r)}`);
+  });
+});
+
+test('read() takes whole chunks; read(n) slices and parks the remainder', async () => {
+  await both('read whole / read(5) exact / read(5) sliced', async (stream) => {
+    const steps = [];
+    // paused mode: every frame arrives in its own tick (staggered default body),
+    // so each 'readable' precedes exactly one queue entry
+    await new Promise((res) => stream.once('readable', res));
+    steps.push(String(stream.read()));
+    await new Promise((res) => stream.once('readable', res));
+    steps.push(String(stream.read(5)));
+    await new Promise((res) => stream.once('readable', res));
+    const sliced = stream.read(5);
+    steps.push(String(sliced));
+    steps.push(String(stream.read()));
+    return { steps, typesOk: sliced instanceof Buffer };
+  }, (r) => {
+    assert.deepStrictEqual(r.steps, ['alpha', 'bravo', 'charl', 'ie-charlie'],
+      'no-arg read() takes a whole chunk, read(5) of a 5-octet ask is exact, ' +
+      `read(5) of a longer chunk slices and parks the remainder: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.typesOk, true, `octets out of a byte-mode stream: ${JSON.stringify(r)}`);
+  });
+});
+
+test('the state getters read the same numbers node reports', async () => {
+  await both('fresh request getters', (stream) => JSON.stringify({
+    readableFlowing: stream.readableFlowing,
+    isPaused: stream.isPaused(),
+    readable: stream.readable,
+    readableEnded: stream.readableEnded,
+    readableDidRead: stream.readableDidRead,
+    readableAborted: stream.readableAborted,
+    readableEncoding: stream.readableEncoding,
+    readableHighWaterMark: stream.readableHighWaterMark,
+    readableObjectMode: stream.readableObjectMode,
+    readableLength: stream.readableLength,
+    writable: stream.writable,
+    writableEnded: stream.writableEnded,
+    writableFinished: stream.writableFinished,
+    writableNeedDrain: stream.writableNeedDrain,
+    writableHighWaterMark: stream.writableHighWaterMark,
+    writableLength: stream.writableLength,
+    writableCorked: stream.writableCorked,
+    writableObjectMode: stream.writableObjectMode,
+    bufferSize: stream.bufferSize,
+    closed: stream.closed,
+    errored: stream.errored,
+    destroyed: stream.destroyed,
+    endAfterHeaders: stream.endAfterHeaders
+  }), (r) => {
+    const o = JSON.parse(r);
+    // node's client stream on a GET: the writable ended with the HEADERS
+    // (request() frames END_STREAM), the readable is live with nothing read.
+    assert.strictEqual(o.readableFlowing, null, 'flowing is null until touched');
+    assert.strictEqual(o.isPaused, false, 'isPaused is false while untouched');
+    assert.strictEqual(o.readable, true, 'readable before the response');
+    assert.strictEqual(o.readableEnded, false, 'no end yet');
+    assert.strictEqual(o.readableDidRead, false, 'nothing read');
+    assert.strictEqual(o.readableAborted, false, 'not aborted');
+    assert.strictEqual(o.writable, false, 'writable already ended by the GET');
+    assert.strictEqual(o.writableEnded, true, 'writableEnded with the HEADERS');
+    assert.strictEqual(o.writableFinished, false, 'finish not yet');
+    assert.strictEqual(o.writableNeedDrain, false, 'no drain pending');
+    assert.strictEqual(o.readableHighWaterMark, o.writableHighWaterMark,
+      'both HWMs are the machinery defaults');
+    assert.strictEqual(o.closed, false, 'not closed');
+    assert.strictEqual(o.errored, null, 'no error');
+    assert.strictEqual(o.destroyed, false, 'alive');
+    assert.strictEqual(o.endAfterHeaders, false,
+      'node sets endAfterHeaders only on inbound streams');
+  });
+
+  await both('post-consumption getters', async (stream) => {
+    const flowing = [];
+    stream.on('data', (c) => flowing.push(c.toString()));
+    await new Promise((res) => stream.once('close', res));
+    return JSON.stringify({
+      readableFlowing: stream.readableFlowing,
+      isPaused: stream.isPaused(),
+      readable: stream.readable,
+      readableEnded: stream.readableEnded,
+      readableDidRead: stream.readableDidRead,
+      readableEncoding: stream.readableEncoding,
+      closed: stream.closed,
+      destroyed: stream.destroyed,
+      writableFinished: stream.writableFinished,
+      errored: stream.errored
+    });
+  }, (r) => {
+    const o = JSON.parse(r);
+    assert.strictEqual(o.readableFlowing, true, 'flowing after on(data)');
+    assert.strictEqual(o.isPaused, false, 'not paused');
+    assert.strictEqual(o.readable, false, 'readable false after end');
+    assert.strictEqual(o.readableEnded, true, 'end delivered');
+    assert.strictEqual(o.readableDidRead, true, 'data was read');
+    assert.strictEqual(o.readableEncoding, null, 'no setEncoding');
+    assert.strictEqual(o.closed, true, 'closed after the wire close');
+    assert.strictEqual(o.destroyed, true, 'destroyed');
+    assert.strictEqual(o.writableFinished, true, 'the GET finished');
+    assert.strictEqual(o.errored, null, 'no error on a clean teardown');
+  });
+});
+
+test('setEncoding delivers decoded strings, split chars intact', async () => {
+  await both('a char split across two frames merges in the decoder', async (stream) => {
+    const chunks = [];
+    stream.setEncoding('utf8');
+    for await (const c of stream) {
+      chunks.push(c);
+    }
+    return { chunks, allString: chunks.every((c) => typeof c === 'string') };
+  }, (r) => {
+    assert.deepStrictEqual(r.chunks, ['caf', 'é!'],
+      `the partial byte never emits; the merge completes with the next frame: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.allString, true, `decoded chunks: ${JSON.stringify(r)}`);
+  }, (s) => {
+    // one frame per tick: same-tick frames sit in the queue together and
+    // node's no-argument read() gathers the whole queue into one chunk
+    // (howMuchToRead answers state.length), which would merge the split
+    // char before the decoder ever sees the boundary
+    s.respond({ ':status': 200 });
+    s.write(Buffer.from('caf'));
+    setTimeout(() => s.write(Buffer.from([0xC3])), 5); // the 'é' split mid-char
+    setTimeout(() => {
+      s.write(Buffer.from([0xA9, 0x21]));
+      s.end();
+    }, 10);
+  });
+
+  await both('a body ending mid-char ends with the replacement character', async (stream) => {
+    const chunks = [];
+    stream.setEncoding('utf8');
+    for await (const c of stream) {
+      chunks.push(c);
+    }
+    return { chunks };
+  }, (r) => {
+    assert.deepStrictEqual(r.chunks, ['ok', '\uFFFD'],
+      `node's onEofChunk tail reaches pull-mode consumers too: ${JSON.stringify(r)}`);
+  }, (s) => {
+    s.respond({ ':status': 200 });
+    s.write(Buffer.from('ok'));
+    setTimeout(() => {
+      s.write(Buffer.from([0xC3]));
+      s.end();
+    }, 5);
+  });
+});

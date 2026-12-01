@@ -3,6 +3,58 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.12.0] - 2026-11-24
+
+### Changed
+
+- **The client stream is rewritten from a custom Duplex onto the server's Stream
+  shape** (`lib/client-stream.js`: `extends Stream` with hand-written readable and
+  writable halves — the option A the server stream took). The surface is carried and
+  implemented rather than inherited: `read(n)` at node's fromList consumption with the
+  empty-decode-to-null rule, the async iterator and the helper set
+  (`map`/`filter`/`flatMap`/`drop`/`take`/`reduce`/`forEach`/`toArray`/`some`/`every`/
+  `find`), `pipe()` over `Stream.prototype.pipe` with unpipe tracking,
+  `setEncoding`/`setDefaultEncoding` at the delivery sites, node's destroy derivation
+  (`destroy()` runs its body inline the way node's constructed branch does, the
+  error/close pair lands one nextTick behind, and a not-finished readable invents node's
+  AbortError and resets with RST CANCEL), eos semantics at iterator start, and h2lean's
+  server-stream `iterator()` arriving on the client. It is pinned differentially by the
+  new `test/client/client-stream-surface.test.js` (14 tests / 26 scenarios; every
+  scenario runs against `node:http2` and h2lean in one process and node's measured
+  transcript, read off node v26.12.1, is the expectation). Observable parity fixes:
+  - `endAfterHeaders` on a request stream is now `false`, like node's — node's flag is
+    inbound-only and never true on a client request; h2lean assigned it for response
+    HEADERS that carried END_STREAM. The internal signal moved to a private field
+    (`lib/client-session.js`).
+  - Breaking out of a `for await` over a request stream tears down in node's order —
+    `aborted`, `error:ABORT_ERR`, `close` — and the reset carries RST CANCEL.
+  - A queued `'end'` is suppressed when a `destroy(err)` lands between the schedule and
+    the delivery tick (node's endReadableNT rule, the kErrored mask in
+    `internal/streams/readable.js`): a helper started mid-teardown (`some()`/`every()`)
+    now answers the error instead of a vacuous result.
+  - `read()` follows node's fromList consumption; the experiment vehicle's documented
+    `read()` divergence (OPTIMIZATION.md item 42) is not carried into the shipped
+    rewrite.
+  The server iterator in `lib/stream.js` carried the same defect node's eos does not
+  have — its verdict handlers detached at the first verdict, so a destroy racing a
+  natural end fell through as an unhandled `'error'` — and is fixed in the same change.
+
+### Measured
+
+- **The shipped rewrite holds the experiment's measured position end to end**
+  (OPTIMIZATION.md item 42). Paired gate `bench/client/shipped-gate.js` — the
+  experiment gate's fixtures and arm child with the hybrid arm gone; one session,
+  conn=8 × streams=64, load 3600 ms, 3 rounds ABBA, median cpuPerReq self-reported
+  inside the child, spread = max−min across the arm's rounds, fail=0 everywhere, the
+  POST arm verified at 1023.9 uploaded octets/req on both arms: **GET 0 B — node
+  9.157±0.132, lean 2.670±0.075 µs/req, ×3.430; GET 16 KiB — 17.579±0.231 /
+  9.215±0.341, ×1.908; GET 256 KiB — 104.168±1.930 / 102.356±3.037, ×1.018; POST 1 KiB
+  up — 9.310±0.551 / 3.542±0.188, ×2.628**. Against item 42's own session (a different
+  one — ratios, not deltas): the shipped client lands at the experiment vehicle's 0 B
+  number (2.670 vs the vehicle's 2.629 µs/req) and at the old Duplex's numbers on the
+  body cases (9.215 vs 9.290, 102.356 vs 102.322, 3.542 vs 3.539) — the base-class win
+  is kept where it acts and nothing is given back where the payload work dominates.
+
 ## [0.11.4] - 2026-11-23
 
 ### Fixed
