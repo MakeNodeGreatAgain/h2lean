@@ -510,3 +510,99 @@ test('wrap() turns a legacy event source into data on the stream, like node', as
     assert.strictEqual(r.copied, 'tagged', `function keys are copied: ${JSON.stringify(r)}`);
   }, (r) => r.end()); // no request body: the data comes only from the wrapped source
 });
+
+test('server stream close(): the callback, the guard and the validation match node', async () => {
+  // node's server-side close() (core.js:2474 -> closeStream:2071) on a stream whose
+  // response writable never ended: the stream aborts (aborted flag, 'aborted' event),
+  // the writable end() takes, and the RST goes out with the code at once -- the
+  // !ending branch of closeStream. The JS teardown pair ('error' for a code past 0
+  // and 8, then 'close') lands on later ticks; the callback rides 'close' with no
+  // arguments (measured: cb(0)).
+  await both('server close(8, cb) on an unresponded stream', async (stream) => {
+    const events = [];
+    let cbArgs = 'not called';
+    stream.on('aborted', () => events.push('aborted'));
+    stream.on('error', (e) => events.push(`error:${e.code}`));
+    stream.on('finish', () => events.push('finish'));
+    stream.on('close', () => events.push('close'));
+    stream.close(8, (...a) => {
+      cbArgs = a.length;
+    });
+    const sameTick = { closed: stream.closed, rst: stream.rstCode };
+    await new Promise((res) => stream.once('close', res));
+    return {
+      events, cbArgs, sameTick, aborted: stream.aborted,
+      writableEnded: stream.writableEnded, closedAfter: stream.closed, rstAfter: stream.rstCode
+    };
+  }, (r) => {
+    assert.deepStrictEqual(r.events, ['aborted', 'finish', 'close'],
+      `an unended writable aborts and finishes: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.cbArgs, 0, `the callback ran with no arguments: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.sameTick.closed, true, 'closed synchronously');
+    assert.strictEqual(r.sameTick.rst, 8, 'rstCode is the code, synchronously');
+    assert.strictEqual(r.aborted, true, 'aborted true');
+    assert.strictEqual(r.writableEnded, true, 'the end() took');
+    assert.strictEqual(r.rstAfter, 8, 'rstCode stands');
+  });
+
+  // A second close() on a closed stream is a silent no-op -- the first code stands,
+  // no second teardown, and a callback hung on the second call never rides.
+  await both('a second server close() is a no-op', async (stream) => {
+    const events = [];
+    stream.on('error', (e) => events.push(`error:${e.code}`));
+    stream.on('close', () => events.push('close'));
+    stream.close(0);
+    stream.close(2);
+    let cbCalls = 0;
+    stream.close(0, () => {
+      cbCalls += 1;
+    });
+    await new Promise((res) => stream.once('close', res));
+    return { events, rst: stream.rstCode, cbCalls };
+  }, (r) => {
+    assert.deepStrictEqual(r.events, ['close'], `one teardown: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.rst, 0, 'the first code stands');
+    assert.strictEqual(r.cbCalls, 0, 'a callback on a closed stream never rides');
+  });
+
+  // The same validateInteger/validateFunction verdicts node's close() runs -- the
+  // throws come out of the handler synchronously and the drive reports the codes
+  // and message texts verbatim, both arms deep-compared first.
+  await both('server close() argument validation', async (stream) => {
+    const out = [];
+    for (const v of ['x', true, null, {}, [], () => {}, function named() {}, 0.5, -1,
+      4294967296]) {
+      try {
+        stream.close(v);
+        out.push(`no-throw:${v}`);
+      } catch (e) {
+        out.push(`${e.code}|${e.message}`);
+      }
+    }
+    for (const cb of ['not-a-fn', null, 5]) {
+      try {
+        stream.close(0, cb);
+        out.push('no-throw:cb');
+      } catch (e) {
+        out.push(`${e.code}|${e.message}`);
+      }
+    }
+    return out;
+  }, (r) => {
+    assert.deepStrictEqual(r, [
+      "ERR_INVALID_ARG_TYPE|The \"code\" argument must be of type number. Received type string ('x')",
+      'ERR_INVALID_ARG_TYPE|The "code" argument must be of type number. Received type boolean (true)',
+      'ERR_INVALID_ARG_TYPE|The "code" argument must be of type number. Received null',
+      'ERR_INVALID_ARG_TYPE|The "code" argument must be of type number. Received an instance of Object',
+      'ERR_INVALID_ARG_TYPE|The "code" argument must be of type number. Received an instance of Array',
+      'ERR_INVALID_ARG_TYPE|The "code" argument must be of type number. Received function ',
+      'ERR_INVALID_ARG_TYPE|The "code" argument must be of type number. Received function named',
+      'ERR_OUT_OF_RANGE|The value of "code" is out of range. It must be an integer. Received 0.5',
+      'ERR_OUT_OF_RANGE|The value of "code" is out of range. It must be >= 0 && <= 4294967295. Received -1',
+      'ERR_OUT_OF_RANGE|The value of "code" is out of range. It must be >= 0 && <= 4294967295. Received 4294967296',
+      "ERR_INVALID_ARG_TYPE|The \"callback\" argument must be of type function. Received type string ('not-a-fn')",
+      'ERR_INVALID_ARG_TYPE|The "callback" argument must be of type function. Received null',
+      'ERR_INVALID_ARG_TYPE|The "callback" argument must be of type function. Received type number (5)'
+    ], `the measured verdicts, verbatim: ${JSON.stringify(r, null, 1)}`);
+  });
+});

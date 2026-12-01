@@ -626,3 +626,247 @@ test('setEncoding delivers decoded strings, split chars intact', async () => {
     }, 5);
   });
 });
+
+test('the state getter reports the same six numbers node reports', async () => {
+  // A request made before the session finished connecting has no wire life yet:
+  // node's pending stream (id undefined) and h2lean's unopened one (the id is
+  // reserved only at _openStream) both read the empty shape -- the divergence is
+  // only what comes after, node's one-turn IDLE shape between the flush and the
+  // first frame, which has no stable differential moment and stays documented.
+  await both('pending request state', (stream) => JSON.stringify({
+    state: stream.state, headRequest: stream.headRequest
+  }), (r) => {
+    const o = JSON.parse(r);
+    assert.deepStrictEqual(o.state, {}, `pending reads {} on both: ${r}`);
+    assert.strictEqual(o.headRequest, false,
+      'headRequest is a server-side-only construction flag');
+  });
+
+  // The stable full shape: a GET is half-closed local the moment its HEADERS
+  // (END_STREAM) went out -- state 5, localClose 1, weight 16, nothing consumed.
+  await both('GET on-response state', (stream) => new Promise((res) => {
+    stream.on('response', () => res(JSON.stringify({
+      state: stream.state, closed: stream.closed, destroyed: stream.destroyed
+    })));
+  }), (r) => {
+    const o = JSON.parse(r);
+    assert.deepStrictEqual(o.state, {
+      state: 5, weight: 16, sumDependencyWeight: 0,
+      localClose: 1, remoteClose: 0, localWindowSize: 65535
+    }, `GET on-response: ${r}`);
+    assert.strictEqual(o.closed, false, 'not closed at response time');
+    assert.strictEqual(o.destroyed, false, 'alive at response time');
+  });
+
+  // An open POST body keeps the writable half alive: state 2 (open), localClose 0.
+  await both('POST open-body state', (stream) => new Promise((res) => {
+    stream.on('response', () => res(JSON.stringify({
+      state: stream.state
+    })));
+  }), (r) => {
+    const o = JSON.parse(r);
+    assert.deepStrictEqual(o.state, {
+      state: 2, weight: 16, sumDependencyWeight: 0,
+      localClose: 0, remoteClose: 0, localWindowSize: 65535
+    }, `POST on-response: ${r}`);
+  }, null, { ':method': 'POST', ':path': '/' });
+
+  // 16 KiB consumed with no credit released on either stack (half-window step is
+  // 32768): the window reads initial minus consumed. The snapshot rides the LAST
+  // data event -- after 'end' the wire close of a finished GET may already have
+  // destroyed the stream, which reads {} and would race.
+  await both('16 KiB window arithmetic', (stream) => new Promise((res) => {
+    let total = 0;
+    let snapshot = null;
+    stream.on('data', (c) => {
+      total += c.length;
+      snapshot = stream.state;
+    });
+    stream.on('end', () => res(JSON.stringify({ total, state: snapshot })));
+  }), (r) => {
+    const o = JSON.parse(r);
+    assert.strictEqual(o.total, 16384, `the whole body arrived: ${r}`);
+    assert.strictEqual(o.state.localWindowSize, 49151,
+      `65535 minus the 16384 consumed octets: ${r}`);
+    assert.strictEqual(o.state.state, 5, 'still half-closed local');
+  }, (s) => {
+    s.respond({ ':status': 200 });
+    s.end(Buffer.alloc(16384));
+  });
+
+  // After the teardown the getter is the empty shape again, node's destroyed rule.
+  await both('state reads {} after the teardown', async (stream) => {
+    for await (const c of stream) {
+      void c;
+    }
+    await settleClose(stream);
+    return JSON.stringify({ state: stream.state });
+  }, (r) => {
+    assert.deepStrictEqual(JSON.parse(r).state, {}, `after teardown: ${r}`);
+  });
+});
+
+test('close() closes with the code, defers the teardown, validates like node', async () => {
+  // CANCEL on a half-closed-local GET: no 'error' (node's _destroy exempts 0 and 8
+  // from ERR_HTTP2_STREAM_ERROR), the RST goes out at once, the JS teardown lands a
+  // turn later, and the same-tick reads still see the full stream -- node's native
+  // close destroys a tick behind closeStream, which is the shape the deferral keeps.
+  // The response-moment state is read inside the handler: an await between the event
+  // and the read lets the alpha DATA frame of the same batch arrive first, and the
+  // unread octets already sit in h2lean's window counter where node consumes only on
+  // delivery (the divergence documented at the state getter).
+  await both('close(8) after response', async (stream) => {
+    const events = [];
+    const before = await new Promise((res) => stream.once('response', () => {
+      res(stream.state);
+    }));
+    stream.on('aborted', () => events.push('aborted'));
+    stream.on('error', (e) => events.push(`error:${e.code}`));
+    stream.on('end', () => events.push('end'));
+    stream.on('close', () => events.push('close'));
+    const closed = new Promise((res) => stream.once('close', res));
+    stream.close(8);
+    const sameTick = {
+      closed: stream.closed, rst: stream.rstCode,
+      stateFull: JSON.stringify(stream.state) !== '{}', destroyed: stream.destroyed
+    };
+    await closed;
+    return {
+      stateOnResponse: JSON.stringify(before), sameTick,
+      events, closed: stream.closed, rst: stream.rstCode
+    };
+  }, (r) => {
+    assert.strictEqual(JSON.parse(r.stateOnResponse).state, 5, 'alive at response time');
+    assert.strictEqual(JSON.parse(r.stateOnResponse).localWindowSize, 65535,
+      'nothing consumed at response time');
+    assert.strictEqual(r.sameTick.closed, true, 'closed synchronously');
+    assert.strictEqual(r.sameTick.rst, 8, 'rstCode is the code, synchronously');
+    assert.strictEqual(r.sameTick.stateFull, true,
+      `the same-tick state read stays full: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.sameTick.destroyed, false,
+      'the destroy is deferred, node\'s closeStream does not tear down inline');
+    assert.deepStrictEqual(r.events, ['close'],
+      `CANCEL earns no error and no aborted on an ended GET: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.rst, 8, 'rstCode stands');
+  });
+
+  // A code past the CANCEL exemption synthesizes ERR_HTTP2_STREAM_ERROR.
+  await both('close(2) after response', async (stream) => {
+    await new Promise((res) => stream.once('response', res));
+    const events = [];
+    stream.on('error', (e) => events.push(`error:${e.code}`));
+    stream.on('close', () => events.push('close'));
+    const closed = new Promise((res) => stream.once('close', res));
+    stream.close(2);
+    await closed;
+    return { events, rst: stream.rstCode, errored: String(stream.errored && stream.errored.code) };
+  }, (r) => {
+    assert.deepStrictEqual(r.events, ['error:ERR_HTTP2_STREAM_ERROR', 'close'],
+      `the teardown pair: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.rst, 2, 'rstCode 2');
+    assert.strictEqual(r.errored, 'ERR_HTTP2_STREAM_ERROR', 'stream.errored carries it');
+  });
+
+  // An open POST body is not ended: closeStream flags aborted, ends the writable
+  // (which finishes -- nothing pending), and the transcript is the pair plus the
+  // unread-body EOF ('end' -- node's push(null) on a JS buffer empty at the close)
+  // and close.
+  await both('close(0) on a POST with an open body', async (stream) => {
+    await new Promise((res) => stream.once('response', res));
+    const events = [];
+    stream.on('aborted', () => events.push('aborted'));
+    stream.on('finish', () => events.push('finish'));
+    stream.on('error', (e) => events.push(`error:${e.code}`));
+    stream.on('end', () => events.push('end'));
+    stream.on('close', () => events.push('close'));
+    const closed = new Promise((res) => stream.once('close', res));
+    stream.close(0);
+    await closed;
+    return {
+      events, rst: stream.rstCode, aborted: stream.aborted,
+      writableFinished: stream.writableFinished
+    };
+  }, (r) => {
+    assert.deepStrictEqual(r.events, ['aborted', 'finish', 'end', 'close'],
+      `an open body aborts, finishes and delivers the unread EOF: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.rst, 0, 'NO_ERROR');
+    assert.strictEqual(r.aborted, true, 'aborted true');
+    assert.strictEqual(r.writableFinished, true, 'the end() took');
+  }, null, { ':method': 'POST', ':path': '/' });
+
+  // The second call is a silent no-op on a closed stream: no second RST, no second
+  // teardown, the first code stands.
+  await both('a second close() is a no-op', async (stream) => {
+    await new Promise((res) => stream.once('response', res));
+    const events = [];
+    stream.on('error', (e) => events.push(`error:${e.code}`));
+    stream.on('close', () => events.push('close'));
+    const closed = new Promise((res) => stream.once('close', res));
+    stream.close(0);
+    stream.close(2);
+    let cbCalls = 0;
+    stream.close(0, () => {
+      cbCalls += 1;
+    });
+    await closed;
+    return { events, rst: stream.rstCode, cbCalls };
+  }, (r) => {
+    assert.deepStrictEqual(r.events, ['close'], `one teardown: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.rst, 0, 'the first code stands');
+    assert.strictEqual(r.cbCalls, 0, 'a callback on a closed stream never rides');
+  });
+
+  // The callback rides 'close' and receives no arguments (measured: cb(0) on node).
+  await both('close(code, callback) rides close with no arguments', async (stream) => {
+    await new Promise((res) => stream.once('response', res));
+    let cbArgs = 'not called';
+    const closed = new Promise((res) => stream.once('close', res));
+    stream.close(8, (...a) => {
+      cbArgs = a.length;
+    });
+    await closed;
+    return { cbArgs, closed: stream.closed };
+  }, (r) => {
+    assert.strictEqual(r.cbArgs, 0, `the callback ran with no arguments: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.closed, true, 'closed by then');
+  });
+
+  // Every verdict and message text, measured against the live node arm in this run.
+  await both('close() argument validation', (stream) => {
+    const out = [];
+    for (const v of ['x', true, null, {}, [], () => {}, function named() {}, 0.5, -1,
+      4294967296]) {
+      try {
+        stream.close(v);
+        out.push(`no-throw:${v}`);
+      } catch (e) {
+        out.push(`${e.code}|${e.message}`);
+      }
+    }
+    for (const cb of ['not-a-fn', null, 5]) {
+      try {
+        stream.close(0, cb);
+        out.push('no-throw:cb');
+      } catch (e) {
+        out.push(`${e.code}|${e.message}`);
+      }
+    }
+    return out;
+  }, (r) => {
+    assert.deepStrictEqual(r, [
+      "ERR_INVALID_ARG_TYPE|The \"code\" argument must be of type number. Received type string ('x')",
+      'ERR_INVALID_ARG_TYPE|The "code" argument must be of type number. Received type boolean (true)',
+      'ERR_INVALID_ARG_TYPE|The "code" argument must be of type number. Received null',
+      'ERR_INVALID_ARG_TYPE|The "code" argument must be of type number. Received an instance of Object',
+      'ERR_INVALID_ARG_TYPE|The "code" argument must be of type number. Received an instance of Array',
+      'ERR_INVALID_ARG_TYPE|The "code" argument must be of type number. Received function ',
+      'ERR_INVALID_ARG_TYPE|The "code" argument must be of type number. Received function named',
+      'ERR_OUT_OF_RANGE|The value of "code" is out of range. It must be an integer. Received 0.5',
+      'ERR_OUT_OF_RANGE|The value of "code" is out of range. It must be >= 0 && <= 4294967295. Received -1',
+      'ERR_OUT_OF_RANGE|The value of "code" is out of range. It must be >= 0 && <= 4294967295. Received 4294967296',
+      "ERR_INVALID_ARG_TYPE|The \"callback\" argument must be of type function. Received type string ('not-a-fn')",
+      'ERR_INVALID_ARG_TYPE|The "callback" argument must be of type function. Received null',
+      'ERR_INVALID_ARG_TYPE|The "callback" argument must be of type function. Received type number (5)'
+    ], `the measured verdicts, verbatim: ${JSON.stringify(r, null, 1)}`);
+  });
+});

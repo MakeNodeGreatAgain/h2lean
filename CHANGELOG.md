@@ -3,6 +3,65 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.13.0] - 2026-11-24
+
+### Added
+
+- **The client stream carries node's remaining `Http2Stream` surface**
+  (`lib/client-stream.js`; every value read off a live node v26.12.1 client and
+  pinned differentially in `test/client/client-stream-surface.test.js`):
+  - `stream.state` — the six-field `getStreamState` shape (`state`, `weight`,
+    `sumDependencyWeight`, `localClose`, `remoteClose`, `localWindowSize`), `{}` while
+    the request is queued behind a still-connecting session (no id yet, node's pending
+    shape) and after the teardown. One divergence documented in the same header list:
+    `localWindowSize` counts DATA at arrival, node consumes it at delivery, so an
+    unread body already counts against the reported number — the reading also stands
+    behind the client's no-partial-credit accounting, the same deliberate shape the
+    server documents in `lib/compat.js`.
+  - `stream.headRequest` — always `false`; the flag naming a HEAD request is a
+    server-side construction only (core.js:416/3046).
+  - `stream.close(code, callback)` — node's shape on the client side: validation, the
+    silent second call, and the callback riding `'close'` with no arguments behave as
+    on the server (below); `close(8)` on a GET earns no `'error'` and no `'aborted'`,
+    the RST goes out at once and the JS teardown lands a turn later with the full
+    state object still readable in the same tick.
+
+### Fixed
+
+- **Server `Http2Stream.close()` follows node's closeStream** (core.js:2071-2101, read
+  in the bundled source and measured against a live arm). The closed flag and
+  `rstCode` are set at entry: `closed` reads `true` synchronously after the call and a
+  second `close()` is a silent no-op even while the teardown waits on `'finish'`. The
+  RST defers onto `'finish'` only when the writable was already ending but not
+  finished and the code is `NO_ERROR` — the shape that lets a body parked on credit
+  flush before the reset. A `NO_ERROR` close on an unread body now delivers the EOF
+  (`'end'`) the way node's `onStreamClose` `push(null)` does; a CANCEL or error code
+  stops at `aborted`+`finish`, as node's direct-destroy branch does.
+- **The server `close()` second argument is the callback, not a reason string.** The
+  old `(code, reason)` shape was h2lean's invention: RST_STREAM carries no reason text
+  (RFC 9113 6.4) and node's second argument rides `'close'` with no arguments
+  (measured: `cb(0)`). Argument validation matches node's
+  `validateInteger`/`validateFunction` verdicts byte for byte — the `Received` tail is
+  determineSpecificType, ported from the bundled internal/errors.js and measured
+  against the live arm (`test/duplex-surface.test.js` pins the twelve verdict texts).
+- **`sendRst` wrote an illegal RST_STREAM frame** when a reason string reached it: the
+  4-octet error code was followed by the reason text, a payload RFC 9113 6.4 does not
+  allow and a strict peer must answer with FRAME_SIZE_ERROR — h2lean's own client
+  refuses it that way. The reason tail is gone; the differential drive in
+  `test/request-validation.test.js` fails any RST frame whose length is not exactly 4.
+- The client books DATA credit before the chunk reaches the application, so a
+  synchronous consumer inside the `'data'` event sees the window already shrunken —
+  node's shape (16 KiB consumed reads 49151 from the state getter at the last data
+  event, before any credit pass could run).
+- A request queued behind a still-connecting session that the application destroys no
+  longer opens at the queue drain: node never reaches a destroyed stream
+  (`requestOnConnect` reads a session slot the stream cleared in its own `_destroy`);
+  h2lean skips the destroyed entry (`test/upstream/client-destroy.test.js`'s
+  destroy-before-connect block).
+- SECURITY.md's guard-coverage paragraph now counts the anchors right: four of the 87
+  have no observable test, each with the reason written next to it in
+  `tools/mutate-guards.js`.
+
 ## [0.12.0] - 2026-11-24
 
 ### Changed

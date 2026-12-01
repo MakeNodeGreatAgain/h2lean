@@ -223,7 +223,12 @@ async function drive(impl, block) {
           continue;
         }
         if (h.type === f.RST_STREAM) {
-          out.push(`rst:${payload.readUInt32BE(0)}`);
+          // RFC 9113 6.4: the RST_STREAM payload is exactly the 4-octet error code.
+          // An oversized frame is the illegal shape a strict peer must answer with
+          // FRAME_SIZE_ERROR (h2lean's own client refuses it that way), so a bad
+          // length fails the verdict rather than passing unnoticed -- both arms are
+          // pinned to the legal shape through the same drive.
+          out.push(h.len === 4 ? `rst:${payload.readUInt32BE(0)}` : 'rst-bad-len');
         } else if (h.type === f.GOAWAY) {
           out.push(`goaway:${payload.readUInt32BE(4)}`);
         } else if (h.type === f.HEADERS) {

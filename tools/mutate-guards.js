@@ -124,8 +124,8 @@ const anchors = [
   {
     file: 'lib/session.js',
     what: 'every open stream is told about it before the session is',
-    from: '    for (const s of [...this._streams.values()]) {\n      s._destroy(code, undefined, false, appError);\n    }',
-    to: '    for (const s of [...this._streams.values()]) {\n      s._destroy(code, undefined, false);\n    }'
+    from: '    for (const s of [...this._streams.values()]) {\n      s._destroy(code, false, appError);\n    }',
+    to: '    for (const s of [...this._streams.values()]) {\n      s._destroy(code, false);\n    }'
   },
   {
     file: 'lib/session.js',

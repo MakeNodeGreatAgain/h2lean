@@ -179,10 +179,11 @@ Stated plainly so that nobody assumes coverage that does not exist:
   memory side is bounded by `VALID_VALUE_MAX_LEN`. `VALID_NAMES_MAX` already carries the
   same trade for the outbound name cache.
 * **Guard coverage is measured, not assumed.** `tools/mutate-guards.js` rewrites each
-  guard in place and runs the suite; three of its 60 anchors are reported as having no
-  observable test, each with the reason written next to it — all three are live guards whose shape
+  guard in place and runs the suite; four of its 87 anchors are reported as having no
+  observable test, each with the reason written next to it — all four are live guards whose shape
   the peer or the scheduler will not pin (§10's FIN-vs-`destroy()` race, an event that always
-  re-runs a check, a rule node itself reports two ways). A
+  re-runs a check, a rule node itself reports two ways, a frame payload the mutation makes
+  the reader skip before the test can observe it). A
   guard that no test can reach is a candidate for deletion, not for confidence.
 
 ## Supported versions
