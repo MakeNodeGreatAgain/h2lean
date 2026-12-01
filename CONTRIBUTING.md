@@ -153,6 +153,20 @@ numbered performance knowledge; `SECURITY.md` is the outward-facing threat model
 The convention in one paragraph: the paired matrix is the unit of proof; every claim in
 `OPTIMIZATION.md` is itemised with its benchmark. The mechanics:
 
+* **Both end-to-end matrices are run before and after any change that could plausibly
+  move performance** — `npm run bench:showcase` for the server, `npm run bench:client`
+  for the client. "Before" is the tree the change starts from, measured in the same
+  session as "after"; a number stored in a file is not a before. The obligation does not
+  depend on the change being *meant* as an optimisation: a hot-path refactor, a new
+  cache, a moved allocation, a re-ordered emit or a validation change all qualify, and a
+  correctness fix qualifies too — that is where the regression hides. Report both arms of
+  every pair per case with their spread, and write "inside noise" down the same way as a
+  win. The granularity rule below decides what *proves* an effect (a per-line change is
+  proven per line); these two matrices are what *gates* the change, because they are the
+  only measurement that looks at the paths a microbench does not model — the client for a
+  server-side edit, the stream arm for a compat one, the large-body cases for a small-body
+  change. A change that makes one arm faster and the other slower is not an optimisation;
+  it is a trade that has to be written up with both numbers before it is committed.
 * `GC=1 sh bench/matrix.sh <label>` writes `/tmp/mx-<label>/<case>.txt`. Every h2lean case
   is paired with the *same* case on `node:http2`. The native arm is the drift sensor:
   identical untouched native code moves 8–13% between runs, and per case it can move far

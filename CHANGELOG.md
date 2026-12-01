@@ -3,6 +3,60 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.11.4] - 2026-11-23
+
+### Fixed
+
+- **Inbound request validation follows nghttp2's per-field rules.** All measured
+  against a live node v26.12.1 server (`tools/probe-validation-parity.js`), every
+  verdict pinned in `test/request-validation.test.js`:
+  - A regular field value with a leading or trailing SP/HTAB previously reached the
+    application with the whitespace intact -- the reading a downstream HTTP/1.1
+    translator disagrees with is the smuggling class (RFC 9113 8.2). It now makes the
+    field disappear, the stream lives (`check_header_value_rfc9113()` in nghttp2's
+    http.c). An empty value has no edges and is still delivered; a `te` or
+    `content-length` carrying an edge keeps its place in the rule order: those are
+    `RST_STREAM(PROTOCOL_ERROR)` on node before the value rule ever runs.
+  - `:path` with an octet outside `0x21-0x7e`/`0x80-0xff` -- a space, a control octet,
+    DEL -- is refused with `RST_STREAM(PROTOCOL_ERROR)` before the handler runs
+    (`check_path()`, nghttp2_helper.c); CR/LF inside `:path` is the request-line
+    smuggling shape. Octets `0x80-0xff` are accepted (`0x8d` measured served on node).
+  - `:scheme` `http`/`https` is flagged case-insensitively (`check_scheme()`'s
+    `memieq`), so `:scheme "HTTP"` with a relative `:path` is now
+    `RST_STREAM(PROTOCOL_ERROR)` like node; the absolute sibling is served.
+  - `host` with an empty value is `RST_STREAM(PROTOCOL_ERROR)`: nghttp2 processes host
+    under the pseudo-header rules (the HOST flag of `http_request_on_header`), where an
+    empty value is the hard error. It was previously a dropped field.
+  - `:authority` and `host` no longer accept `@` (`check_authority()`: "Same as the
+    array in nghttp2_helper.c, but '@' is not allowed" -- userinfo is an HTTP/1.1
+    shape). An `:authority` carrying one is refused; a `host` carrying one is dropped,
+    the request served.
+  - `:protocol` validates its value with the same shape rule every regular field uses
+    (`check_header_value_rfc9113()`), a hard error on an illegal octet or an edge.
+- **`content-length` past 2^53 is refused** (`RST_STREAM(PROTOCOL_ERROR)`). node
+  counts in int64 and serves up to INT64_MAX; past 2^53 a JS number stops
+  distinguishing unit steps and the octet accounting compares against one, so the
+  promise cannot be kept exactly. Written down as a divergence with the constant
+  (`CL_53` in `lib/session.js`); the predicate is verified against a BigInt oracle on
+  200 080 crafted and random digit strings (`tools/cl53-oracle.js`).
+
+### Measured
+
+- **The inbound validation walk is cached behind bounded Sets of already-validated
+  strings** (OPTIMIZATION.md item 50; the security bounds are in AGENTS.md §8 and
+  SECURITY.md). A repeated request shape pays `Set.has` instead of the regexes: the
+  14-line walk 377-384 ns → 69-74 ns (`bench/micro/inbound-validate.js`, identical
+  call shapes, 2M calls/arm, run-to-run spread ≤1.2 ns). The sets remember only
+  strings that passed, never more than 1024 entries of at most 512 octets each (they
+  are fed by the peer; a legal ~100 KiB authority must not be retained for the life
+  of the process), and past the bound a peer that never repeats pays a bounded miss
+  premium instead of growing them. `content-length` is deliberately not cached --
+  body sizes are workload-shaped and the miss path would then be strictly worse
+  (`bench/micro/inbound-validate.js` rotating arms). Paired end-to-end matrices
+  (server showcase + client, same session, before and after): every delta inside
+  spread, both arms moving equally -- the win prices where it acts, in the walk,
+  behind the shape cache.
+
 ## [0.11.3] - 2026-11-23
 
 ### Measured

@@ -746,3 +746,44 @@ side.
    object it was going to build anyway -- 1.37 vs 1.38 µs/req, inside each arm's own
    spread. shareHeaders keeps its eager frozen shared object (hits cost no build; the
    frozen contract is the point of the option).
+50. **Bounded Set caches of the already-validated inbound strings replace the regex
+   walk at accept time** (`lib/session.js` `VALID_METHODS` / `VALID_SCHEMES` /
+   `VALID_AUTHORITIES` / `VALID_INBOUND_NAMES` over `_requestProblem`) — item 7's trade
+   moved from the outbound name check to the inbound one, where it is worth more because
+   the inbound walk runs two regexes per clean field name instead of one. Measured per
+   step on these call shapes, identical call shape on both arms, 2M calls/arm, three
+   runs, run-to-run spread ≤1.2 ns (`bench/micro/inbound-validate.js`): the name pair
+   `HAS_UPPER` + `NAME_LOWER_RE` 34.2–34.4 against 6.6–8.2 ns cached (~27 ns per field
+   line — the step that decides the item); `AUTHORITY_RE` 23.4–23.5 against 6.4–6.5
+   (~17 per line) and 59.4–60.7 against 4.85–4.89 on a long authority (~55), because the
+   regex scales with the string's length and the hash does not; `SCHEME_RE` 17.5–17.7
+   against 6.1–6.4; `TOKEN_RE` 14.9–15.1 against 6.7–7.1. The whole walk — three pseudo
+   values, ten field names and one content-length — 377–384 against 69–74 ns.
+   Two bounds are load-bearing, and neither is a copy of `VALID_NAMES`' situation.
+   These sets are fed by the **peer**: a header block may carry a legal ~100 KiB
+   authority that passes `AUTHORITY_RE`, and with a never-evict bound the first 1024
+   such strings would be retained for the life of the process. Only strings of at most
+   `VALID_VALUE_MAX_LEN` = 512 octets are remembered, which caps the four sets together
+   near 2 MiB; a longer string validates and pays the regex every time (the long-value
+   arm is what prices that). And only a string that **passed** its predicate enters a
+   set — that is what makes a pure-predicate cache safe without an epoch or any
+   invalidation, and it is also why the inbound names need their own set rather than
+   `VALID_NAMES`, whose predicate accepts upper case: here an upper-case name refuses
+   the stream while an illegal-character name costs only the field, and the two actions
+   stay at the call sites.
+   Rejected with its number: caching `content-length`. Steady repeated sizes looked like
+   every other step (15.9–16.1 against 6.3–6.5 ns), but a body size is workload-shaped
+   and does not repeat — with rotating sizes the cached arm costs 98.1–98.2 ns against
+   33.0–33.4 for `NUM_RE` alone, and it spends the 1024 entries on strings that never
+   recur. `NUM_RE` stays bare at the call site.
+   The adversarial shape costs what item 7 recorded and is accepted for the same reason:
+   a peer that never repeats a string pays hash-miss plus regex forever (method 141–144
+   against 43.9–44.5 ns; name 196–200 against 58.1–58.5), and because the bound is
+   never-evict such a peer can also fill the sets on the way, leaving later legitimate
+   traffic permanently on that path — a bounded ~1.3× on the validation walk, inflicted
+   by any anonymous client, which is the same trade `VALID_NAMES` already carries
+   (`AGENTS.md` §8). Pinned by `test/request-validation.test.js` ("gives the same
+   verdict from the cache as from the regex", "stay correct past their bound"): a cached
+   string cannot mask a new bad one, a refused or dropped shape is never remembered, and
+   past the entry bound and past the length cap the verdicts are exactly the ones the
+   regexes give.

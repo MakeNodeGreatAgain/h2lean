@@ -53,6 +53,7 @@ was measured is pinned by a test that fails when the guard is removed.
 | `MAX_SESSION_HOLD` / `STREAM_HOLD_CHARGE` | 8 MiB / 1 KiB per parked stream | unbounded live streams when a peer floods HEADERS and never returns flow-control credit; answered per stream with `RST_STREAM(REFUSED_STREAM)`, the connection stays up |
 | `MAX_REFUSED_HISTORY` / `MAX_DROPPED_HISTORY` | 32 / 256 ids | the id lists scanned per DATA frame, grown by a peer that keeps opening, finishing and refusing streams: the refused ids (32), the ids a reset ended (256) and the ids whose message ended inside the read being processed (256) |
 | `VALID_NAMES_MAX` / `MAX_SHAPES` | 1024 / 128 | the header-name cache and the inbound shape cache, both reachable from peer input |
+| `VALID_VALUE_MAX` / `VALID_VALUE_MAX_LEN` | 1024 entries of at most 512 octets, in each of the four inbound validator sets | the peer-supplied strings remembered once they have passed validation (`TOKEN_RE`, `SCHEME_RE`, `AUTHORITY_RE`, the inbound name pair). The length cap is what stops a legal ~100 KiB authority from being retained for the life of the process; a longer string still validates, it is simply not remembered |
 | connection-window credit step | half of the advertised `initialWindowSize` | how often a `WINDOW_UPDATE` on stream 0 goes out. Node's nghttp2 lets the window run down to 32 768 octets before releasing anything (measured on a 640 KiB upload with `tools/probe-conn-credit.js`); crediting every consumed octet instead floods the wire with frames a peer never asked for |
 
 Inbound flow control is deliberately strict about who pays for an unread body: credit is
@@ -167,6 +168,16 @@ Stated plainly so that nobody assumes coverage that does not exist:
   a peer that sends HEADERS without END_STREAM occupies a `maxConcurrentStreams` slot and a
   session for as long as the keep-alive timeout allows. This is the open item recorded in
   `AGENTS.md` section 10, and the timeout is the current mitigation.
+* **The inbound validator caches are never-evict, so an early peer can spend them.**
+  `lib/session.js` remembers up to 1024 strings per predicate that passed validation and
+  replaces nothing once the bound is reached. A client that sends 1024 distinct legal
+  authorities — one per request, all of them valid — therefore fills the set before real
+  traffic arrives, and every later request then pays a Set miss on top of the regex it
+  would have paid anyway: a bounded slowdown of the validation walk, not of the request,
+  with no change to any verdict (the outcome pins in
+  `test/request-validation.test.js` hold it past the bound and past the length cap). The
+  memory side is bounded by `VALID_VALUE_MAX_LEN`. `VALID_NAMES_MAX` already carries the
+  same trade for the outbound name cache.
 * **Guard coverage is measured, not assumed.** `tools/mutate-guards.js` rewrites each
   guard in place and runs the suite; three of its 60 anchors are reported as having no
   observable test, each with the reason written next to it — all three are live guards whose shape
