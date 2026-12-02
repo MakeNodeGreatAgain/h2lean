@@ -147,6 +147,11 @@ is never to be reused or trusted.
 * **A shared HPACK table makes header caching per-connection state.** Anything that
   changes insertion, table size or the block caches has to keep the encoder's and the
   decoder's views in step — a desynchronisation there produces wrong HPACK on the wire.
+* **Completed staging buffers are pooled per server, not per connection.** A buffer goes
+  back into the pool only from the socket write callback, so no queued view can be
+  rewritten and only the exact staged length is ever sent; bytes from one connection are
+  not visible to another through the pool. `reuseBuffers: false` restores
+  allocate-per-batch for deployments that prefer no cross-connection reuse.
 
 ## Known gaps in the hardening
 

@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.18.0] - 2026-12-01
+### Added
+- **`reuseBuffers` server option**, default `true`. `createServer`, `createSecureServer` and
+  `performServerHandshake` accept `reuseBuffers: false` to allocate a fresh staging buffer
+  per batch. Pinned in `test/buffer-reuse.test.js`.
+### Changed
+- **The staging-buffer pool is shared by every session of a server, capped at 32 buffers**,
+  instead of up to four per session; `performServerHandshake` gets a one-session pool.
+  Paired ABBA x2, 64 clients x 8 threads, 8 s: retained `arrayBuffers` fell from
+  1.19/1.15 MB to 0.68/0.64 MB on `plain`/`--uniq`, with RSS average/peak ~0.5-0.7 MB
+  lower (one pair reversed, so the RSS delta is at noise scale). Request-level time was
+  unchanged: `--uniq` 1.75 vs 1.75 us/req medians over four paired rounds. The shared pool
+  is a memory bound, not a speed claim. `OPTIMIZATION.md` item 69.
+
 ## [0.17.5] - 2026-12-01
 ### Measured
 - **Response HEADERS are written straight into the session's staging buffer.** `prepare()`/`writePrepared()` and `sendHeadersAt()` replace the module scratch block and its copy for `respond()`; the encoder caches a full index as a number, and the capacity bound is `11 + name.length + value.length` per line. Paired ABBA, `GC=1`, 64 x 8, 8 s, four rounds plus four confirmation rounds: default `--api=stream` was 1.07 against 1.07 us/req (parity), `--uniq` 1.78 against **1.725** us/req, faster in all eight confirmation slots, GC share unchanged. Adding only the numeric cache to the pre-change tree gave 1.77 against 1.73, so the cache hit accounts for the gain. `OPTIMIZATION.md` item 68.
