@@ -192,6 +192,15 @@ The convention in one paragraph: the paired matrix is the unit of proof; every c
   `bench/micro/`). Both arms of a microbench must have an identical *call shape* — a
   method reached with `.call(receiver, …)` versus a standalone helper reading a captured
   object gets different inlining, and that alone can produce a negative result.
+* **Sub-nanosecond dispatch differences need a control arm.** `bench/micro/flat-vs-extends.js`
+  generates the flat variant from the current `extends` tree at run time, compares the
+  two in fresh child processes in ABBA order, brackets every measurement with a control
+  call taken before and after it, and reduces per-block ratios with a median/MAD
+  rejection. Its "own" arm is installed directly on the instance by the harness, so it
+  sits at the same depth in both trees and must read 1.00 in both: if it moves, the host
+  is noisy and the run must be repeated on a quieter machine. To run the same harness
+  elsewhere, pass two prepared roots:
+  `node bench/micro/flat-vs-extends.js /path/to/extends /path/to/flat`.
 * **Attribute with profiles, not arithmetic.** `GC=1` perf_hooks counters and
   `--cpu-prof` (`bench/prof-h2.js` runs server and client in separate processes so a
   profile contains only server work; `bench/summarize-profile.js` and
