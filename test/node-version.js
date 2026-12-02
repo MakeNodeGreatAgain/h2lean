@@ -67,6 +67,14 @@ const COMPOSE_24_SHAPE = NODE_MAJOR >= 24;
 // every major (follows 26, AGENTS.md 1).
 const CLOSE0_TEARS_DOWN = NODE_MAJOR !== 24;
 
+// A stalled client socket write: with the write callback held, node 20.20.2 and 22.23.5
+// never read the server's response body -- the client emits the deadline's HANG and no
+// body, 3/3 rounds on each binary. node 24.22.3 and 26.12.1 read it in 3/3 rounds each
+// (upstream's test-http2-bidirectional-write-deadlock.js at nodejs/node
+// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a). h2lean reads on every major (follows 24/26,
+// AGENTS.md 1). Measured off live clients with the same stalled Duplex on all four majors.
+const STALLED_WRITE_READS = NODE_MAJOR >= 24;
+
 module.exports = {
   NODE_MAJOR,
   DEFERRED_REQUEST_ERROR,
@@ -79,5 +87,6 @@ module.exports = {
   WINDOW_OVERFLOW_FATAL,
   SAME_TURN_HEADERS_DISCARDED,
   COMPOSE_24_SHAPE,
-  CLOSE0_TEARS_DOWN
+  CLOSE0_TEARS_DOWN,
+  STALLED_WRITE_READS
 };
