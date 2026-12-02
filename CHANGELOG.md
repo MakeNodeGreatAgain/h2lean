@@ -3,6 +3,11 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.17.1] - 2026-11-29
+### Measured
+- **Client request headers are reordered in place on an outbound block-cache miss.** `orderPseudo` used to allocate five objects per request with a fresh headers object; it now reorders the per-request flat list in place, keeping the old duplicate-pseudo drop. Paired client-side ABBA ×3, `GC=1`, fresh headers per request: **4.880 → 4.574 µs/req** (pre 4.874–5.003, new 4.483–4.633, ranges disjoint; 555–571 k completed requests per run on both arms). Shared frozen headers have no misses and pay nothing. `OPTIMIZATION.md` item 60.
+- **Encoder dynamic-table lookup is indexed by name.** The `findFull`/`findName` backward scan is replaced by a name index maintained on insert, eviction, compaction and size change, with HPACK index math untouched and checked by a 60 000-step three-capacity differential fuzz. Identical-call-shape micro ABBA ×4: **35.1 → 19.5 ns** per call (scan 34.7–35.2, index 19.2–19.6). A higher-power paired end-to-end ABBA (6 × 12 s rounds, `GC=1`, `--uniq`, native drift meter) read **1.82 µs/req** (1.79–1.90) against **1.79** (1.77–2.02): both medians sit inside the other arm's range, so **no request-level gain is claimed** — the change is kept by explicit decision to take the measured encoder saving. `OPTIMIZATION.md` item 61.
+
 ## [0.17.0] - 2026-11-29
 ### Added
 - **`writeEarlyHints(hints)` on `Http2ServerResponse`.** node's compat API for a 103
