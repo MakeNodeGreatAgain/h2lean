@@ -35,7 +35,8 @@
 //   * undefined is a legal argument and submits an EMPTY SETTINGS frame; a Buffer is an
 //     object whose setting properties are all undefined, so it passes and submits
 //     nothing; null, a string and an array are ERR_INVALID_ARG_TYPE; an out-of-range
-//     value is ERR_HTTP2_INVALID_SETTING_VALUE (a TypeError, not ERR_OUT_OF_RANGE);
+//     value is ERR_HTTP2_INVALID_SETTING_VALUE (a RangeError with .min/.max for a number out of
+//     range, a TypeError for a non-boolean enablePush, and never ERR_OUT_OF_RANGE);
 //   * while connecting, the submit is deferred to 'connect' rather than refused;
 //   * a peer that never ACKs: the connection's own SETTINGS plus nine settings() calls
 //     go out (ten frames), the tenth call submits nothing and destroys the session with

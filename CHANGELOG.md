@@ -3,6 +3,40 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.13.3] - 2026-11-25
+
+### Fixed
+
+- **The server half's `session.settings()` validates its arguments the way node does.** The
+  method had no prologue at all: `settings(null)`, `settings('x')`, `settings([])`,
+  `settings({maxFrameSize: 1})` and `settings({enablePush: 1})` were all accepted, and a
+  destroyed session answered them with `undefined` while a SETTINGS frame went out. node's
+  `Http2Session.prototype.settings` (bundled `internal/http2/core.js`) is
+  destroyed-guard → `assertIsObject` → `validateSettings` → `if (callback) validateFunction`,
+  in that order, and it throws before it submits anything — which is what the last of those
+  cases measured as: `settings({}, 'nope')` here reached `process.nextTick`, whose incidental
+  `ERR_INVALID_ARG_TYPE` message matches node's, but only *after* the frame had been written.
+  `checkSettings` moved from `lib/client-session.js` to `lib/session.js` beside `checkPing` —
+  the two methods live on the same base class in node, so both halves now share one validator,
+  which is also how the client half keeps its existing verdicts.
+- **`ERR_HTTP2_INVALID_SETTING_VALUE` is a RangeError on the range path.** The client half built
+  every one of them as a TypeError, and the comment that pinned that claim was measured wrong:
+  `internal/http2/util.js` has two constructors for the code, and `assertWithinRange` uses the
+  `.RangeError` one while the `enablePush` / `enableConnectProtocol` type tests use the plain
+  TypeError one. Measured on a live node 26 pair, both halves identical:
+  `{maxFrameSize: 1}` → RangeError with `.min 16384`, `.max 16777215`, `{enablePush: 1}` →
+  TypeError with `.actual` and no range; the message text was already right.
+- `test/settings-validation.test.js` (new) pins the 38-case verdict matrix on both halves of
+  both stacks, the guard-before-validation ordering on a destroyed session, and that a refused
+  call puts no frame on the wire. Two standing gaps are pinned there as *differences* rather than
+  as parity: node validates and submits a `customSettings` object (`MAX_ADDITIONAL_SETTINGS = 10`)
+  that h2lean ignores, and node submits only the entries the current call names while a h2lean
+  server session re-advertises everything it has ever advertised. Both are written up beside the
+  code (`lib/client-session.js` header, the `_advertised` comment and the `settings()` comment in
+  `lib/session.js`), together with a third one this change does not close: node answers the submit
+  on the peer's ACK with `(null, localSettings, duration)` and emits `'localSettings'`, while the
+  server half calls back with no arguments on the next tick.
+
 ## [0.13.2] - 2026-11-25
 
 ### Fixed
