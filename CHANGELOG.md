@@ -3,6 +3,23 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.0] - 2026-12-01
+### Added
+- **`reuseBuffers` and `stagingPool` options on `connect()`.** `reuseBuffers` defaults to
+  `true`; `false` keeps the allocate-per-batch path. `stagingPool` lets several client
+  sessions share one pool. Pinned in `test/client/client-buffer-reuse.test.js`.
+### Changed
+- **Completed client staging buffers are returned to the pool after the socket write
+  callback**, capped at 32 buffers per pool. Paired ABBA x3, 8 x 64, 6 s, one harness for
+  both arms: `arrayBuffers` fell from 1.20 to 0.43 MB on 0 B responses in all six pairs;
+  16 KiB downloads went from 11.98 to 11.01 us/req, lower in all six pairs (spread
+  4.3%/2.0%). CPU on 0 B, `arrayBuffers` and RSS on 16 KiB were inside noise.
+  `OPTIMIZATION.md` item 71.
+### Fixed
+- **A client over a generic stream no longer reuses a buffer the peer may still hold.**
+  Pooling applies only to `net.Socket` (including `tls.TLSSocket`); custom `createConnection`
+  streams keep the original allocate-per-batch behaviour instead of being copied.
+
 ## [0.18.1] - 2026-12-01
 ### Changed
 - **All server outbound header blocks now use the single-stage direct-write path.** `respond()`, `respondWithFD`, trailers (immediate and deferred), informational responses and PUSH_PROMISE go through `_writeBlockAt()`: the HPACK octets are written straight into the session's staging buffer, so no module scratch view, buffer `subarray` or buffer copy lies on the wire path. `sendHeaders()` and `pushBlock()` are no longer used by the server; `block()` remains for the `sentHeaders` copy. Deferred trailers now stash the caller map and encode when the body drains, matching node's prep-time behaviour. Paired ABBA x4 against the `respond()`-only tree, 64 x 8, 8 s, `GC=1`: `plain` 1.083 against 1.089 us/req, `--uniq` 1.734 against 1.738 — both inside the arms' spread, so no speed claim for the extension. `OPTIMIZATION.md` item 68.

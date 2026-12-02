@@ -56,7 +56,11 @@ const port = Number(opt.port || 8970);
 const quiet = opt.verbose !== true && opt.verbose !== '1';
 const isFetch = arm.kind === 'fetch';
 
-const impl = arm.impl === 'h2lean' ? require('../../index') : require(arm.impl);
+// A paired tree-vs-tree driver may point at another checkout's entry point; without
+// the env var this is the shipped tree, which is what matrix.js measures.
+const impl = arm.impl === 'h2lean'
+  ? require(process.env.H2LEAN_INDEX || path.join(__dirname, '../../index'))
+  : require(arm.impl);
 const tlsPair = arm.tls ? require('../../test/fixtures-tls').serverAuth() : null;
 
 // Docroot: one static file, written fresh every spawn, served at /f/index.html.
@@ -208,8 +212,24 @@ async function onceFetch(agent, url, slot) {
   // Window: cpu is read at both ends of exactly `duration` seconds of load; the
   // per-slot counts are frozen at the cutoff, then the stragglers drain quietly.
   const c0 = process.cpuUsage();
+  // Memory sampling is opt-in so matrix.js's cpuPerReq keeps its old call shape.
+  const memSamples = process.env.MEM_SAMPLE === '1' ? [] : null;
+  const memTimer = memSamples === null ? null
+    : setInterval(() => memSamples.push(process.memoryUsage()), 100);
   await wait(duration * 1000);
   const cpu = process.cpuUsage(c0);
+  let mem;
+  if (memSamples !== null) {
+    clearInterval(memTimer);
+    const avg = (k) => memSamples.length === 0 ? 0
+      : memSamples.reduce((s, m) => s + m[k], 0) / memSamples.length;
+    mem = {
+      rssAvg: avg('rss'),
+      rssMax: memSamples.length === 0 ? 0 : Math.max(...memSamples.map((m) => m.rss)),
+      extAvg: avg('external'),
+      arrayAvg: avg('arrayBuffers')
+    };
+  }
   for (const slot of slots) {
     slot.active = false;
   }
@@ -227,7 +247,8 @@ async function onceFetch(agent, url, slot) {
     conn: arm.conn, streams: arm.streams, duration,
     n, fail, warm,
     rps: n / duration,
-    cpuPerReq: (cpu.user + cpu.system) / n
+    cpuPerReq: (cpu.user + cpu.system) / n,
+    ...(mem === undefined ? {} : { mem })
   };
   if (!quiet) {
     console.log(`\n### ${arm.label} | body=${body}B slots=${arm.conn}x${arm.streams} ` +
