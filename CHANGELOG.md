@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.3] - 2026-12-01
+### Changed
+- **Client request HEADERS are HPACK-encoded straight into the session staging buffer.** The size update and every field line go into the stage, with the frame headers inserted in place from the last CONTINUATION backwards; the refusal path and the one owned cache snapshot per headers object keep their buffers. Paired ABBA x3, 8 x 64, 6 s with a fresh headers object per request (`UNIQUE_HEADERS=1`): 0 B `arrayBuffers` 2.61 against 0.86 MB and `external` 5.75 against 3.61 MB in all six pairs, RSS 157.92 against 154.45 MB in five; `cpuPerReq` 4.3627 against 4.3864 us/req in 0 B and 12.4189 against 12.3531 in 16 KiB, both inside the arms' spread, so no speed claim. This workload is the one where the old per-request block allocation existed; the usual shared-headers-object workload already avoided it. `test/client/client-direct-write.test.js`, `OPTIMIZATION.md` item 72.
+
 ## [0.19.2] - 2026-12-01
 ### Changed
 - Removed the unused `headers.pushBlock()` helper and `Encoder#indexed()` method. Item 68 moved PUSH_PROMISE to `_writeBlockAt()` and replaced the indexed cache write with `indexedInto()`, leaving both without callers in `lib/`, `index.js`, `test/`, `bench/` and `tools/`. `Encoder#literal()`, `nameBytes()`, `takeSizeUpdate()` and `hdr.encode()` stay: the client request path and the header-path microbenches still call them. `HPack` is exported for tests and benchmarks only, so no public surface changed; no speed claim is made for the removal.

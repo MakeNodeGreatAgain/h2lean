@@ -103,11 +103,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // consumed. Identical call shape on the node:http2 and h2lean arms -- same
 // method, same listener set, same per-slot loop -- so differences in V8 inlining
 // cannot be blamed on the harness; they would be the library's own.
+// UNIQUE_HEADERS=1 gives every request its own headers object, so the client's
+// request-block cache misses on every slot and the encode path is exercised. Off
+// (the default) keeps the one shared object the other client benches always used.
+const UNIQUE_HEADERS = process.env.UNIQUE_HEADERS === '1';
+let headerSeq = 0;
+
 function once(sess, headers, slot) {
   return new Promise((resolve, reject) => {
     let bytes = 0;
     slot.pending = true;
-    const s = sess.request(headers);
+    const sent = UNIQUE_HEADERS
+      ? { ':method': 'GET', ':path': servedPath, 'x-i': String(++headerSeq) }
+      : headers;
+    const s = sess.request(sent);
     s.on('data', (d) => {
       bytes += d.length;
     });
