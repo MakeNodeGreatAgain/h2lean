@@ -117,6 +117,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   if (postFile) {
     args.splice(args.length - 1, 0, '-d', postFile);
   }
+  // --header=a|b adds request field lines; the server decodes all of them.
+  if (opt.header) {
+    for (const h of String(opt.header).split('|')) {
+      args.splice(args.length - 1, 0, '-H', h);
+    }
+  }
   if (winbits) {
     args.push('-w', winbits, '-W', winbits);
   }

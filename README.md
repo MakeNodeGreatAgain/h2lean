@@ -283,16 +283,12 @@ None silently returns a wrong answer: a missing method is `undefined`, so callin
 
 **Missing methods / properties** (the compat `(req, res)` request side is complete):
 
-- 🌊 **`ServerHttp2Stream` is not a `stream.Duplex`** — it is a bare `EventEmitter`, so `pipe()`, `read()`, `cork()/uncork()`, `setEncoding()` and the `readable*`/`writable*` getters are absent. Deliberate: a Duplex base costs ~1.4 µs/req of intrinsic machinery ([OPTIMIZATION.md](./OPTIMIZATION.md) item 41). `on('data'/'end')`, `pause/resume`, `write/end`, `setTimeout`, `priority`, `sendTrailers` all work.
-- 📄 **`stream.respondWithFD()` / `respondWithFile()`** and the newer **`stream.bufferSize`** — not implemented (nghttp2 `sendfile`-backed in node). Use `createReadStream()` + `stream.write()`; send-side backpressure already gates it.
-- 🔀 **`session.altsvc()` / `session.origin()`** — not implemented (ALTSVC / ORIGIN frames, RFC 7838 / 8336).
-- 🧰 **`ClientHttp2Stream`** inherits the Duplex surface but lacks the base-`Http2Stream` members: `close()`, `priority()`, `setTimeout()`, `sendTrailers()` and the getters `aborted`, `pending`, `state`, `sentTrailers`, `sentInfoHeaders`, `bufferSize`.
-- 📤 **`res.writeEarlyHints()`** (103 Early Hints) is not implemented (`res.writeInformation()` / `createPushResponse()` are); `Http2ServerResponse` is not an `http.ServerResponse`, so `res.cork()/uncork()` are absent (h2lean coalesces per turn already).
+- 🌊 **`ServerHttp2Stream` is not a `stream.Duplex`** — its base is `stream.Stream`, but `pipe()`, `read()`, `cork()/uncork()`, `setEncoding()` and the `readable*`/`writable*` getters are carried as methods/getters over the hand-rolled core. Deliberate: a Duplex base costs ~1.4 µs/req of intrinsic machinery ([OPTIMIZATION.md](./OPTIMIZATION.md) item 41). `on('data'/'end')`, `pause/resume`, `write/end`, `setTimeout`, `priority`, `sendTrailers` all work.
 - ⏱️ **`server.timeout`** getter is absent (`setTimeout()` is present).
 
 **Events not emitted:**
 
-- 🪤 **`'localSettings'`** (only `'remoteSettings'` fires); **`'tlsClientError'`** on a failed TLS handshake; **`'ready'`** on a stream; **`'altsvc'` / `'origin'`** on the client session (tied to the two methods above).
+- 🪤 **`'ready'`** on a stream (node emits it when the stream id is assigned).
 
 **Behavioural differences** (full reasoning in the header comment of the affected file and [AGENTS.md](./AGENTS.md) §10):
 
