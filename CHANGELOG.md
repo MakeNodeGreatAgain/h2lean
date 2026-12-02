@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.2] - 2026-12-01
+### Changed
+- Removed the unused `headers.pushBlock()` helper and `Encoder#indexed()` method. Item 68 moved PUSH_PROMISE to `_writeBlockAt()` and replaced the indexed cache write with `indexedInto()`, leaving both without callers in `lib/`, `index.js`, `test/`, `bench/` and `tools/`. `Encoder#literal()`, `nameBytes()`, `takeSizeUpdate()` and `hdr.encode()` stay: the client request path and the header-path microbenches still call them. `HPack` is exported for tests and benchmarks only, so no public surface changed; no speed claim is made for the removal.
+
 ## [0.19.1] - 2026-12-01
 ### Fixed
 - **A generic server socket no longer reuses a staging buffer the peer may still hold.**
