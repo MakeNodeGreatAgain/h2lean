@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.17.5] - 2026-12-01
+### Measured
+- **Response HEADERS are written straight into the session's staging buffer.** `prepare()`/`writePrepared()` and `sendHeadersAt()` replace the module scratch block and its copy for `respond()`; the encoder caches a full index as a number, and the capacity bound is `11 + name.length + value.length` per line. Paired ABBA, `GC=1`, 64 x 8, 8 s, four rounds plus four confirmation rounds: default `--api=stream` was 1.07 against 1.07 us/req (parity), `--uniq` 1.78 against **1.725** us/req, faster in all eight confirmation slots, GC share unchanged. Adding only the numeric cache to the pre-change tree gave 1.77 against 1.73, so the cache hit accounts for the gain. `OPTIMIZATION.md` item 68.
+- **Completed staging buffers are recycled after the socket write callback.** About 73 000 `Buffer.allocUnsafe(8192)` calls per run disappear with no change in `cpuPerReq` or GC share; steady-state RSS falls by ~4 MB in both workloads (`plain` 139.96/141.32 -> 136.14/137.74 MB average/peak, `--uniq` 154.33/154.47 -> 151.39/151.56), with `arrayBuffers` 3.2 MB -> 0.76 MB. `OPTIMIZATION.md` item 69.
+### Fixed
+- **A refused PUSH_PROMISE no longer sends its promised stream's response HEADERS.** Writing into staging cannot be undone the way the old scratch block could, so `respond()` now keeps building the block for `sentHeaders` but skips the write when the promise was refused at submit time. Restores node's transcript in `test/outbound-bound.test.js`.
+
 ## [0.17.4] - 2026-11-30
 ### Fixed
 - **`sendTrailers()` and `additionalHeaders()` own their encoded header block before reading the caller's header map.** `hdr.block()` returns a view into one module-level HPACK scratch buffer shared by every session. Both methods read the caller's object with `Object.assign()` *after* encoding it, so an enumerable getter there could build another block and rewrite those octets before `sendHeaders()` staged the frame — the peer saw `COMPRESSION_ERROR` instead of the trailers. Both now take `Buffer.from(block)` immediately after `block()`; the deferred-trailers path reuses that copy instead of making a second one. Reproduced with a getter that re-enters `block()` on a separate encoder, so only the scratch moved. The caller map is still read after encoding: a live-node probe showed node uses the same getter value for the wire block and `sentTrailers`, and moving the copy earlier would split them. Pinned in `test/scratch-ownership.test.js`.
