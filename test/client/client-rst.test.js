@@ -15,11 +15,12 @@
 //    unconditionally, which is why CANCEL (8) also reaches 'end' while an error code
 //    does not: destroy(err) skips 'end', destroy() does not.
 //
-// KNOWN DIVERGENCE, not covered here: when END_STREAM precedes the reset AND the request
-// body was never ended, h2lean's session has already dropped the stream from its map, so
-// the reset never reaches it and the Duplex stays open forever. node keeps the stream
-// until it is destroyed and reports aborted/finish/close. The same drop is why a reset
-// after a completed response is ignored while an unread body is still buffered.
+// The session keeps a stream in its id map until the stream closes, not until END_STREAM
+// (core.js:2531 removes it only from the destroy path), so the excluded shape is now
+// covered: END_STREAM ahead of a reset with the request body still open is reported in
+// the same order on both stacks. A reset whose two wire halves are both done is ignored,
+// the way nghttp2 ignores one for a stream it has already closed -- its rstCode stays 0.
+// tools/probe-client-rst-excluded.js measures the three codes that shape.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -137,15 +138,12 @@ async function run(impl, { code, es, end }) {
 }
 
 test('a reset closes the writable half first: aborted, finish, then the readable verdict', async () => {
-  // Every combination of code, END_STREAM and an ended request body, except the one the
-  // header comment records as a divergence (END_STREAM ahead of the reset with the body
-  // still open). node's measured transcript is the expectation in each case.
+  // Every combination of code, END_STREAM and an ended request body. node's measured
+  // transcript is the expectation in each case, including the END_STREAM-then-reset
+  // shape with the request body still open (tools/probe-client-rst-excluded.js).
   for (const code of [0, 1, 8]) {
     for (const es of [false, true]) {
       for (const end of [false, true]) {
-        if (es && !end) {
-          continue;
-        }
         const shape = { code, es, end };
         const native = await run(http2, shape);
         const ours = await run(h2lean, shape);
@@ -160,7 +158,8 @@ test('a reset closes the writable half first: aborted, finish, then the readable
 // node's measured transcripts. The writable-open cases carry 'aborted' and 'finish';
 // NO_ERROR and CANCEL reach 'end' because their destroy carries no error, an error code
 // does not. With END_STREAM ahead of the reset the message already ended, so 'end' is
-// there for every code and the reset finds a destroyed stream: rstCode stays 0.
+// there for every code; a body that was also ended leaves a closed stream whose rstCode
+// stays 0, while a still-open writable takes the reset's code.
 function expected(code, es, end) {
   const out = [];
   if (end) {
@@ -173,12 +172,12 @@ function expected(code, es, end) {
   if (!end) {
     out.push('aborted', 'finish');
   }
-  if (code === 1 && !es) {
+  if (code === 1 && (!es || !end)) {
     out.push('error ERR_HTTP2_STREAM_ERROR');
-  } else if (!es && code !== 1) {
+  } else if (!es) {
     out.push('end');
   }
-  out.push('data 100', `close ${es ? 0 : code}`, 'wEnded true');
+  out.push('data 100', `close ${es && end ? 0 : code}`, 'wEnded true');
   return out;
 }
 

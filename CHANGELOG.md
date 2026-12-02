@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.7] - 2026-12-02
+### Fixed
+- **A client stream stays reachable for a reset that arrives after its response ended.** `END_STREAM` used to drop the id from `_streams` while the writable half was still open, so a later `RST_STREAM` found no stream and was ignored: a POST the application never ended, or a response body left unread, never emitted `aborted`/`close`. The id now retires on the stream's own `'close'` -- node removes it from `state.streams` only in the destroy path (`internal/http2/core.js:2531`) -- with a separate live-wire count for `maxConcurrentStreams` so a half-closed stream frees its concurrency slot as soon as nghttp2 would. A reset for a stream whose two wire halves are done is ignored, as nghttp2 ignores one for a stream it already closed, and a second response block on that id is dropped instead of reading as trailers. Measured with `tools/probe-client-unfinished-post.js` and `tools/probe-client-rst-excluded.js`; `test/client/client-rst.test.js` now covers codes 0/1/8 with and without END_STREAM ahead of the reset.
+
 ## [0.19.6] - 2026-12-02
 ### Fixed
 - **`maxSessionMemory` charges the right stream size and the session's buffers.** The per-stream record was documented as ~800 octets from an indirect trip-point estimate; `sizeof(Http2Stream)` compiled against the v26.12.1 headers is 360, and node also charges nghttp2's own per-stream allocation to the same budget. h2lean now uses 491 for the record (360 plus a 131-octet allowance derived from the live trip point), opens the budget with its persistent buffers (`_fragHdr`, `_hdrPrefix`, the initial staging buffer) and charges the header assembly buffer when it is allocated or grown, as node charges `sizeof(Http2Session)` and the memory nghttp2 tracks. A first HEADERS larger than 8 KiB is now allocated at its final size instead of allocating 8 KiB and immediately discarding it for a doubled buffer; the client session had the same redundant allocation.

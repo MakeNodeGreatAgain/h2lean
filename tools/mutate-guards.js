@@ -556,7 +556,7 @@ const anchors = [
   {
     file: 'lib/client/Http2ClientSession.js',
     what: 'the first request leaves in the first flight, without waiting for the peer\'s SETTINGS',
-    from: '    if (this._outboundQueue.length === 0\n      && (max === undefined || this._streams.size < max)) {',
+    from: '    if (this._outboundQueue.length === 0\n      && (max === undefined || this._liveWire < max)) {',
     to: '    if (false) {'
   },
   {
