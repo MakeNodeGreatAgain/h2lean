@@ -199,8 +199,8 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'an oversized header list is refused with ENHANCE_YOUR_CALM, the code node answers with',
-    from: '      this.sendRst(sid, ENHANCE_YOUR_CALM);',
-    to: '      this.sendRst(sid, PROTOCOL_ERROR);'
+    from: '    if (bytes > this.localSettings.maxHeaderListSize) {\n      this.sendRst(sid, ENHANCE_YOUR_CALM);',
+    to: '    if (bytes > this.localSettings.maxHeaderListSize) {\n      this.sendRst(sid, PROTOCOL_ERROR);'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
@@ -215,8 +215,8 @@ const anchors = [
     // refusals it is what would keep an oversized-header upload from being read as DATA on an idle
     // stream (the PROTOCOL_ERROR the refusal used to raise).
     what: 'a stream refused for its header list size is remembered, so its in-flight DATA is ignored',
-    from: '      this.sendRst(sid, ENHANCE_YOUR_CALM);\n      this._refused.push(sid);',
-    to: '      this.sendRst(sid, ENHANCE_YOUR_CALM);'
+    from: '    if (bytes > this.localSettings.maxHeaderListSize) {\n      this.sendRst(sid, ENHANCE_YOUR_CALM);\n      this._refused.push(sid);',
+    to: '    if (bytes > this.localSettings.maxHeaderListSize) {\n      this.sendRst(sid, ENHANCE_YOUR_CALM);'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
@@ -654,6 +654,20 @@ const anchors = [
     what: '_recordInvalidFrame counts protocol violations and GOAWAYs when the budget is exhausted',
     from: '  _recordInvalidFrame() {\n    return this._invalidFrames++ > this._maxInvalidFrames;\n  }',
     to: '  _recordInvalidFrame() {\n    // guard removed for mutation test\n    return false;\n  }'
+  },
+  {
+    file: 'lib/server/Http2ServerSession.js',
+    what: 'maxSessionMemory refuses a stream it cannot account for with ENHANCE_YOUR_CALM',
+    from: '    if (this._memUsed + memCharge > this._memLimit) {\n'
+      + '      // node compares the PRE-increment count',
+    to: '    if (false) {\n'
+      + '      // node compares the PRE-increment count'
+  },
+  {
+    file: 'lib/frames.js',
+    what: 'padTotal caps the padded length at one pad-length octet plus 255 pad octets',
+    from: '  if (total > len + 256) {\n    total = len + 256;\n  }\n',
+    to: '  if (false) {\n    total = len + 256;\n  }\n'
   }
 ];
 

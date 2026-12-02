@@ -3,6 +3,11 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.5] - 2026-12-02
+### Fixed
+- **`maxSessionMemory` now bounds inbound streams.** node charges `sizeof(Http2Stream)` per live stream and name + value + 32 per retained header (node_http2.cc); h2lean ignored the option. It now refuses a stream it cannot account for with `RST_STREAM(ENHANCE_YOUR_CALM)`, escalates after `maxSessionRejectedStreams` refusals to `ERR_HTTP2_ERROR` / "The user callback function failed" with GOAWAY(INTERNAL_ERROR) when one is sent, and releases the charge when the stream leaves. Default 10 decimal MB, `Math.max(1, …)` on the option, from util.js and node_http2.h. The exact trip point depends on node's C++ struct size and on how many frames shared one socket read, so `test/inbound-limits.test.js` pins the wire shape and the error rather than a stream count. A node 26 client with a 1 MB budget and 3000 unanswered requests refuses none of them, so the client keeps accepting the option without a budget of its own.
+- **`paddingStrategy` now pads outbound frames.** 0 is unchanged, 1 aligns the whole frame (length + 9-octet header) to eight octets, 2 pads to the 255-octet maximum, and every other number is a no-op — node's C++ switch, verified against a live node 26 server and client. The leading pad-length octet and zero tail are added in both session frame writers; a padded empty `end()` DATA on the compat path goes out ahead of the END_STREAM frame, matching node's wire. No performance claim: padding is opt-in and was not measured in the paired matrix.
+
 ## [0.19.4] - 2026-12-02
 ### Changed
 - **HPACK size updates are written straight into the destination on both paths.** The

@@ -1734,3 +1734,88 @@ test('connectionWindowSize option sets the initial connection send window', asyn
   assert.strictEqual(session2._connSendWin, CUSTOM_WIN,
     '_connSendWin should match connectionWindowSize option');
 });
+
+// maxSessionMemory: node bounds each live stream with sizeof(Http2Stream) and
+// each retained header with name + value + 32 (node_http2.cc:915/925/2732),
+// then refuses a stream it cannot account for with RST_STREAM(ENHANCE_YOUR_CALM)
+// and escalates after maxSessionRejectedStreams refusals to ERR_HTTP2_ERROR /
+// "The user callback function failed" (node_http2.cc:1073-1085). Measured on a
+// live node 26 server with a 1 MB budget: 1000+ streams, then only
+// ENHANCE_YOUR_CALM refusals, then that session error. The exact stream at
+// which the budget trips is not pinned -- it depends on node's C++ struct size
+// and on how many frames shared one socket read -- only the wire shape and the
+// error are. h2lean ignored the option entirely before this test.
+async function memoryRun(impl, maxMB, count) {
+  const srv = impl.createServer({ maxSessionMemory: maxMB }, (req, res) => {
+    req.resume();
+    res.end('ok');
+  });
+  const errors = [];
+  let accepted = 0;
+  srv.on('stream', () => {
+    accepted++;
+  });
+  srv.on('sessionError', (e) => errors.push(`${e.code}:${e.message}`));
+  srv.on('session', (s) => s.on('error', (e) => errors.push(`${e.code}:${e.message}`)));
+  srv.on('error', () => {});
+  const port = await listen(srv);
+  const rst = [];
+  const goaway = [];
+  let buf = Buffer.alloc(0);
+  await new Promise((resolve) => {
+    const sock = net.connect(port, '127.0.0.1');
+    sock.on('error', () => {});
+    sock.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      for (;;) {
+        if (buf.length < f.HEADER_LEN) {
+          return;
+        }
+        const len = buf.readUIntBE(0, 3);
+        if (buf.length < f.HEADER_LEN + len) {
+          return;
+        }
+        const type = buf[3];
+        const payload = buf.subarray(f.HEADER_LEN, f.HEADER_LEN + len);
+        if (type === f.RST_STREAM) {
+          rst.push(name(payload.readUInt32BE(0)));
+        } else if (type === f.GOAWAY) {
+          goaway.push(name(payload.readUInt32BE(4)));
+        }
+        buf = buf.subarray(f.HEADER_LEN + len);
+      }
+    });
+    sock.on('connect', () => {
+      sock.write(Buffer.concat([f.PREFACE, frame(f.SETTINGS, 0, 0, Buffer.alloc(0))]));
+    });
+    setTimeout(() => {
+      const frames = [];
+      for (let i = 0; i < count; i++) {
+        frames.push(frame(f.HEADERS, EOH, 1 + 2 * i, REQ));
+      }
+      sock.write(Buffer.concat(frames));
+    }, 80);
+    setTimeout(() => {
+      sock.destroy();
+      resolve();
+    }, 900);
+  });
+  await closeServer(srv);
+  return { accepted, rst, goaway, errors: [...new Set(errors)] };
+}
+
+test('maxSessionMemory bounds inbound streams on both stacks', async () => {
+  for (const [who, impl] of [['node', nodeHttp2], ['h2lean', h2lean]]) {
+    const { accepted, rst, goaway, errors } = await memoryRun(impl, 1, 2000);
+    assert.ok(accepted > 0 && accepted < 2000, `${who}: some streams were accepted`);
+    assert.ok(rst.length > 0, `${who}: at least one stream was refused`);
+    assert.deepStrictEqual([...new Set(rst)], ['ENHANCE_YOUR_CALM'],
+      `${who}: every refusal uses ENHANCE_YOUR_CALM`);
+    assert.ok(errors.some((e) => e === 'ERR_HTTP2_ERROR:The user callback function failed'),
+      `${who}: the budget dies with the callback-failure error, got ${errors.join(',')}`);
+    if (goaway.length > 0) {
+      assert.deepStrictEqual([...new Set(goaway)], ['INTERNAL_ERROR'],
+        `${who}: a GOAWAY, when sent, carries INTERNAL_ERROR`);
+    }
+  }
+});
