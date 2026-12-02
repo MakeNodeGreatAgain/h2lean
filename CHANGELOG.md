@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.17.2] - 2026-11-29
+### Measured
+- **Eight-bit Huffman decode table, kept after a corrected workload.** Item 59 rejected it because h2load's byte-identical request blocks hit the session's whole-block cache (`lib/session.js:3170`), so the decoder ran 128 times over millions of requests; `--uniq` varies responses, not requests. With `shapeCache: false` and the client encoder table capped at 1 (`--shape=0 --enc-table=1`), the decoder runs 2–10 times per request. Paired ABBA ×4, `GC=1`, one session, pre-change worktree against the table tree (only `lib/hpack.js` differs): heavy 6-field workload **7.70–7.83 → 5.33–5.39 µs/req**, light **1.68–1.79 → 1.54–1.64**, ranges disjoint, zero failed requests. Decode-granularity ABBA ×4: ratios 0.382 / 0.413 / 0.363; 1 497 046 differential fuzz cases, zero mismatches. `OPTIMIZATION.md` item 66; item 59 corrected.
+
 ## [0.17.1] - 2026-11-29
 ### Measured
 - **Client request headers are reordered in place on an outbound block-cache miss.** `orderPseudo` used to allocate five objects per request with a fresh headers object; it now reorders the per-request flat list in place, keeping the old duplicate-pseudo drop. Paired client-side ABBA ×3, `GC=1`, fresh headers per request: **4.880 → 4.574 µs/req** (pre 4.874–5.003, new 4.483–4.633, ranges disjoint; 555–571 k completed requests per run on both arms). Shared frozen headers have no misses and pay nothing. `OPTIMIZATION.md` item 60.

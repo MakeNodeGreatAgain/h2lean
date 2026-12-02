@@ -10,7 +10,8 @@
 //   node bench/h2load.js --server=h2lean --body=4096 --duration=10   # POST uploads
 //   node bench/h2load.js --server=h2lean --tls --duration=10         # h2s + records
 //   node bench/h2load.js --server=h2lean --resp=262144 --winbits=18  # 256 KB window
-//
+//   node bench/h2load.js --server=h2lean --shape=0 --enc-table=1     # decoder-heavy
+
 // PRELOAD=<file> starts the server process with `node -r <file>`, which is how a
 // measurement arm is switched without touching the server script or the library:
 //   PRELOAD=bench/no-table.js node bench/h2load.js --server=h2lean --api=stream
@@ -126,7 +127,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   if (winbits) {
     args.push('-w', winbits, '-W', winbits);
   }
+  // --enc-table=N caps the encoder's dynamic table on the client side. With 0 the
+  // client must send every repeated field line as a literal again, which is the
+  // workload that actually exercises the server's Huffman decoder.
+  if (opt['enc-table'] !== undefined) {
+    args.splice(args.length - 1, 0, '--encoder-header-table-size', opt['enc-table']);
+  }
 
+  if (process.env.DEBUG_ARGS) {
+    console.error('H2LOAD_ARGS=' + args.map(String).join(' '));
+  }
   let out = '';
   try {
     out = execFileSync('h2load', args.map(String), { encoding: 'utf8', maxBuffer: 8 << 20 });
