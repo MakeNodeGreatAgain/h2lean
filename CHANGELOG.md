@@ -3,6 +3,15 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.14.1] - 2026-11-28
+
+### Fixed
+
+- **The client now rejects `SETTINGS_ENABLE_PUSH` from servers per RFC 9113 §6.5.2.** A server
+  sending this setting violates the protocol; node closes with `GOAWAY(PROTOCOL_ERROR)`.
+  h2lean's client accepted it, which is both an RFC violation and a security gap (server push
+  injection). Validation fires in `_applySettings` before any state mutation.
+
 ## [0.14.0] - 2026-11-27
 
 ### Added

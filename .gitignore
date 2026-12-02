@@ -2,7 +2,7 @@
 .vscode/
 .DS_Store
 
-# AI agents rules
+# AI agents local rules
 .rules
 
 # Generated artifacts. Everything here is rebuilt on demand: the TLS fixture pair

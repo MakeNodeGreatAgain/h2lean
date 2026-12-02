@@ -683,6 +683,38 @@ test('SETTINGS_ENABLE_PUSH is a boolean', async () => {
   }, 'ANSWERED');
 });
 
+// RFC 9113 6.5.2: a server MUST NOT send SETTINGS_ENABLE_PUSH; receiving it is a
+// connection error of type PROTOCOL_ERROR. Measured on node v26.12.1: GOAWAY(PROTOCOL_ERROR).
+test('client rejects SETTINGS_ENABLE_PUSH from server', async () => {
+  const srv = h2lean.createServer();
+  let session = null;
+  srv.on('session', (s) => {
+    session = s;
+    s.on('error', () => {});
+  });
+  srv.on('stream', (s) => {
+    s.respond({ ':status': 200 }, { endStream: true });
+  });
+  srv.on('error', () => {});
+  const port = await listen(srv);
+  try {
+    const client = h2lean.connect(`http://127.0.0.1:${port}`);
+    client.on('error', () => {});
+    await new Promise((resolve) => client.on('connect', resolve));
+    // Wait for the server session to be established
+    while (session === null) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    // Send SETTINGS_ENABLE_PUSH=1 from server to client after handshake
+    session._socket.write(frame(f.SETTINGS, 0, 0, setting(0x2, 1)));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Client should have closed with GOAWAY(PROTOCOL_ERROR)
+    assert.strictEqual(client.destroyed, true);
+  } finally {
+    await closeServer(srv);
+  }
+});
+
 // ---- the frame-state rules of RFC 9113 5.1 ---------------------------------------------------
 
 test('WINDOW_UPDATE and RST_STREAM for a stream in the idle state end the connection',
