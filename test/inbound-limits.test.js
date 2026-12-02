@@ -1487,3 +1487,250 @@ test('the ended-stream history stays bounded', async () => {
   assert.strictEqual(session._dropped, null,
     'a stream that completed on its own terms must not join the reset history');
 });
+
+// ---- unbounded-work-per-peer guards (SECURITY §8B) -------------------------------------------
+
+// The invalid-frame budget is a server option, not a SETTINGS entry, so the shared
+// once()/both() cannot carry it (they forward `settings` as the SETTINGS frame
+// entries). The same raw-client shape with the option added, run against both
+// stacks -- node implements the budget natively (maxSessionInvalidFrames,
+// initializeOptions), so every expectation here is differential. Returns the
+// RST/GOAWAY transcript, the error codes the server saw, and (h2lean only) the
+// session object.
+async function budgetRun(impl, opts, writes) {
+  const srv = impl.createServer(opts);
+  const errors = [];
+  let session = null;
+  srv.on('session', (s) => {
+    session = s;
+  });
+  srv.on('stream', (s) => s.on('error', (e) => errors.push(e.code)));
+  srv.on('sessionError', (e) => errors.push(e.code));
+  srv.on('error', () => {});
+  const port = await listen(srv);
+  return await new Promise((resolve) => {
+    const got = [];
+    let acc = Buffer.alloc(0);
+    const sock = net.connect(port, '127.0.0.1');
+    const finish = () => {
+      sock.destroy();
+      closeServer(srv).then(() => resolve({ got, errors, session }));
+    };
+    sock.on('error', () => {});
+    sock.on('data', (d) => {
+      acc = Buffer.concat([acc, d]);
+      for (;;) {
+        if (acc.length < f.HEADER_LEN) {
+          return;
+        }
+        const len = (acc[0] << 16) | (acc[1] << 8) | acc[2];
+        if (acc.length < f.HEADER_LEN + len) {
+          return;
+        }
+        const type = acc[3], flags = acc[4];
+        const sid = acc.readUInt32BE(5) & 0x7fffffff;
+        const payload = acc.subarray(f.HEADER_LEN, f.HEADER_LEN + len);
+        acc = acc.subarray(f.HEADER_LEN + len);
+        if (type === f.SETTINGS && !(flags & f.F_ACK)) {
+          sock.write(frame(f.SETTINGS, f.F_ACK, 0, Buffer.alloc(0)));
+        } else if (type === f.GOAWAY) {
+          got.push(`GOAWAY ${name(payload.readUInt32BE(4))} last=${payload.readUInt32BE(0)}` +
+            ` debug=${JSON.stringify(payload.slice(8).toString('utf8'))}`);
+        } else if (type === f.RST_STREAM) {
+          got.push(`RST sid${sid} ${name(payload.readUInt32BE(0))}`);
+        }
+      }
+    });
+    sock.on('connect', () => {
+      sock.write(Buffer.concat([f.PREFACE, frame(f.SETTINGS, 0, 0, Buffer.alloc(0))]));
+      writes.forEach((buf, i) => setTimeout(() => sock.write(buf), 40 + i * 40));
+    });
+    setTimeout(finish, 700);
+  });
+}
+
+test('maxSessionInvalidFrames: the budget counts the refused requests, the next one kills', async () => {
+  // node's OnInvalidFrame (node_http2.cc) counts every NGHTTP2_ERR_HTTP_MESSAGING
+  // refusal and trips when the PRE-increment count passes the budget
+  // (`invalid_frame_count_++ > max_invalid_frames`): budget 3 tolerates four, the
+  // fifth kills. Measured on a live node 26 server: the killing frame takes no
+  // RST_STREAM of its own when no stream object exists -- the GOAWAY goes out
+  // alone, INTERNAL_ERROR with an empty debug field and the highest refused id.
+  // The interleaved frame of RFC 9113 6.10 is NOT this class: measured on node,
+  // one of those is GOAWAY(PROTOCOL_ERROR) at once, budget or no budget -- it
+  // stays a plain _fatal in lib/session.js.
+  const DUP_PATH = Buffer.concat([REQ, Buffer.from([0x84])]); // :path repeated
+  const writes = [];
+  for (let i = 0; i < 5; i++) {
+    writes.push(frame(f.HEADERS, EOH, 1 + 2 * i, DUP_PATH));
+  }
+  const want = [
+    'RST sid1 PROTOCOL_ERROR',
+    'RST sid3 PROTOCOL_ERROR',
+    'RST sid5 PROTOCOL_ERROR',
+    'RST sid7 PROTOCOL_ERROR',
+    'GOAWAY INTERNAL_ERROR last=9 debug=""'
+  ];
+  for (const [who, impl] of [['node', nodeHttp2], ['h2lean', h2lean]]) {
+    const { got, errors, session } = await budgetRun(impl, { maxSessionInvalidFrames: 3 }, writes);
+    assert.deepStrictEqual(got, want, `${who} transcript`);
+    assert.ok(errors.includes('ERR_HTTP2_TOO_MANY_INVALID_FRAMES'),
+      `${who}: the trip is ERR_HTTP2_TOO_MANY_INVALID_FRAMES, got ${errors.join(',')}`);
+    if (impl === h2lean) {
+      assert.strictEqual(session._invalidFrames, 5, 'every refusal was counted');
+      assert.ok(session.destroyed, 'the session is closed once the budget trips');
+    }
+  }
+});
+
+test('maxSessionInvalidFrames: a trailer block without END_STREAM is counted too', async () => {
+  // The other counted site, measured on a live node 26 server (budget 3, five
+  // violations): four trailer blocks refused per stream, the fifth trips -- and
+  // the killing frame STILL takes its RST_STREAM(PROTOCOL_ERROR), with
+  // ERR_HTTP2_TOO_MANY_INVALID_FRAMES as the stream's error, before the
+  // GOAWAY(INTERNAL_ERROR).
+  const writes = [];
+  for (let i = 0; i < 5; i++) {
+    const sid = 1 + 2 * i;
+    writes.push(frame(f.HEADERS, EOH, sid, REQ));
+    writes.push(frame(f.HEADERS, EOH, sid, litField('x', 'y')));
+  }
+  const want = [
+    'RST sid1 PROTOCOL_ERROR',
+    'RST sid3 PROTOCOL_ERROR',
+    'RST sid5 PROTOCOL_ERROR',
+    'RST sid7 PROTOCOL_ERROR',
+    'RST sid9 PROTOCOL_ERROR',
+    'GOAWAY INTERNAL_ERROR last=9 debug=""'
+  ];
+  for (const [who, impl] of [['node', nodeHttp2], ['h2lean', h2lean]]) {
+    const { got, errors, session } = await budgetRun(impl, { maxSessionInvalidFrames: 3 }, writes);
+    assert.deepStrictEqual(got, want, `${who} transcript`);
+    assert.strictEqual(errors.filter((c) => c === 'ERR_HTTP2_TOO_MANY_INVALID_FRAMES').length, 2,
+      `${who}: the killing stream and the session carry the too-many code, got ${errors.join(',')}`);
+    assert.strictEqual(errors.filter((c) => c === 'ERR_HTTP2_STREAM_ERROR').length, 4,
+      `${who}: the four tolerated refusals are stream errors, got ${errors.join(',')}`);
+    if (impl === h2lean) {
+      assert.strictEqual(session._invalidFrames, 5, 'every refusal was counted');
+    }
+  }
+});
+
+test('maxOutstandingPings caps the ping queue', async () => {
+  // DEFAULT_MAX_OUTSTANDING_PINGS is 10. Once the queue reaches this size,
+  // ping() throws ERR_HTTP2_INVALID_SETTING_VALUE.
+  const srv = h2lean.createServer();
+  srv.on('session', () => {});
+  srv.on('error', () => {});
+  await listen(srv);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await closeServer(srv);
+
+  // Fill the queue to the cap by sending pings without waiting for pongs.
+  // We need a live connection for this, so create a new server.
+  const srv2 = h2lean.createServer();
+  let session2 = null;
+  srv2.on('session', (s) => {
+    session2 = s;
+  });
+  srv2.on('error', () => {});
+  const port2 = await listen(srv2);
+  const sock = await new Promise((resolve) => {
+    const s = net.connect(port2, '127.0.0.1');
+    s.on('connect', () => resolve(s));
+    s.on('error', () => {});
+    s.resume();
+  });
+  sock.write(Buffer.concat([f.PREFACE, frame(f.SETTINGS, 0, 0, Buffer.alloc(0))]));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+
+  // Send enough pings to fill the queue. Each ping adds one entry to _pingQ.
+  // We send more than the default cap (10) to verify the guard.
+  const CAP = 10;
+  let refused = false;
+  for (let i = 0; i < CAP + 5; i++) {
+    if (session2.ping(Buffer.alloc(8, 0x42), () => {}) === false) {
+      refused = true;
+    }
+  }
+  assert.ok(refused, 'ping() should return false when _pingQ reaches maxOutstandingPings');
+  assert.strictEqual(session2._pingQ.length, CAP,
+    `the ping queue holds ${session2._pingQ.length} entries, its cap is ${CAP}`);
+  await closeServer(srv2);
+});
+
+test('maxSessionRejectedStreams closes the connection after the budget is exhausted', async () => {
+  // DEFAULT_MAX_REJECTED_STREAMS is 100. When the peer has been refused this many
+  // times (due to concurrency limits), the session sends GOAWAY(PROTOCOL_ERROR).
+  // Use a small custom limit to keep the test fast.
+  const LIMIT = 3;
+  const srv = h2lean.createServer({
+    settings: { maxConcurrentStreams: 1 },
+    maxSessionRejectedStreams: LIMIT
+  });
+  let session = null;
+  srv.on('session', (s) => {
+    session = s;
+  });
+  srv.on('stream', (stream) => {
+    stream.on('error', () => {});
+    // Never answer — keep the first stream alive so subsequent ones get refused.
+  });
+  srv.on('error', () => {});
+  const port = await listen(srv);
+  const sock = await new Promise((resolve) => {
+    const s = net.connect(port, '127.0.0.1');
+    s.on('connect', () => resolve(s));
+    s.on('error', () => {});
+    s.resume();
+  });
+  sock.write(Buffer.concat([f.PREFACE, frame(f.SETTINGS, 0, 0, Buffer.alloc(0))]));
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  // Stream 1 is accepted (maxConcurrentStreams: 1). Streams 3, 5, 7, 9 are refused.
+  // With LIMIT=3, the 4th refusal should trigger GOAWAY. Each request opens its own
+  // odd-numbered stream; req() pins sid 1, so the HEADERS are built here.
+  for (let i = 0; i < LIMIT + 2; i++) {
+    sock.write(frame(f.HEADERS, EOH, 1 + 2 * i, REQ));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  // Check that the session was closed due to too many rejected streams.
+  assert.ok(!session._open, 'session should be closed after exceeding maxSessionRejectedStreams');
+  assert.ok(session._rejectedStreams >= LIMIT,
+    `expected _rejectedStreams >= ${LIMIT}, got ${session._rejectedStreams}`);
+  sock.destroy();
+  await closeServer(srv);
+});
+
+test('connectionWindowSize option sets the initial connection send window', async () => {
+  // The connectionWindowSize option overrides the default connection-level send window.
+  const CUSTOM_WIN = 128 * 1024; // 128 KiB
+  const srv = h2lean.createServer({ connectionWindowSize: CUSTOM_WIN });
+  srv.on('session', () => {});
+  srv.on('error', () => {});
+  await listen(srv);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await closeServer(srv);
+
+  const srv2 = h2lean.createServer({ connectionWindowSize: CUSTOM_WIN });
+  let session2 = null;
+  srv2.on('session', (s) => {
+    session2 = s;
+  });
+  srv2.on('error', () => {});
+  const port2 = await listen(srv2);
+  const sock = await new Promise((resolve) => {
+    const s = net.connect(port2, '127.0.0.1');
+    s.on('connect', () => resolve(s));
+    s.on('error', () => {});
+    s.resume();
+  });
+  sock.write(Buffer.concat([f.PREFACE, frame(f.SETTINGS, 0, 0, Buffer.alloc(0))]));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  sock.destroy();
+  await closeServer(srv2);
+
+  assert.strictEqual(session2._connSendWin, CUSTOM_WIN,
+    '_connSendWin should match connectionWindowSize option');
+});

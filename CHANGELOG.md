@@ -3,6 +3,41 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.14.3] - 2026-11-28
+
+### Fixed
+
+- **The invalid-frame budget is wired and matches node's trip behaviour.** `maxSessionInvalidFrames`
+  was accepted but never consulted. Now the two refusal classes node counts — a request that fails
+  the HTTP messaging rules and a trailer block without END_STREAM — increment the counter; the
+  first limit+1 are refused per stream and the next closes the session. The trip is
+  GOAWAY(INTERNAL_ERROR) with an empty debug field and the highest id the peer reached, and the
+  session/stream error is `ERR_HTTP2_TOO_MANY_INVALID_FRAMES` — measured on a live node 26 server
+  (budget 3, five violations: four RST_STREAM(PROTOCOL_ERROR), then the GOAWAY alone when no
+  stream object exists for the killing frame, its RST still sent first when one does). The
+  comparison is node's post-increment `invalid_frame_count_++ > max`, not a pre-increment `>=`.
+  Immediate protocol violations (control frames on a non-zero stream id, padding rules,
+  idle-stream frames, an unfinished header block interleaved with another frame) stay fatal on
+  the first one — node does not count those either.
+- **A GOAWAY staged while a socket write is in flight no longer gets dropped.** `_fatal()` staged
+  the frame and flushed, but with a batch already on the socket the flush could not write, and
+  `destroy()` set `_open` false before the write completed — `_writePending()` then dropped the
+  queued GOAWAY and the peer never learned why the connection died. Measured on the budget trip
+  above, where the killing frame's own RST_STREAM is the write in flight. The GOAWAY now goes
+  straight to the socket in that case; socket writes keep their order, so it lands after the
+  batch.
+- **`ping()` answers `false` when the outstanding-ping queue is full** (`maxOutstandingPings`,
+  default 10) instead of throwing — nghttp2's submit fails and node's `ping()` returns false with
+  the callback never registered.
+- **`connectionWindowSize` is honoured** as the connection-level send window, separate from the
+  per-stream `initialWindowSize`.
+
+### Added
+
+- **`maxSessionRejectedStreams` (default 100, nghttp2 `kSessionMaxRejectedStreams`)**: streams
+  refused for concurrency/hold/header-size limits are counted; the peer that has been refused
+  this many times gets GOAWAY(PROTOCOL_ERROR), the way node bounds the same work.
+
 ## [0.14.2] - 2026-11-28
 
 ### Fixed

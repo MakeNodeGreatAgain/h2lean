@@ -223,9 +223,14 @@ const anchors = [
     what: 'the refused-stream history stays bounded',
     from: '    if (this._liveStreams >= this.localSettings.maxConcurrentStreams) {\n'
       + '      this.sendRst(sid, REFUSED_STREAM);\n      this._refused.push(sid);\n'
+      + '      this._rejectedStreams++;\n'
+      + '      if (this._rejectedStreams >= this._maxRejectedStreams) {\n'
+      + "        return this._fatal(PROTOCOL_ERROR, 'too many rejected streams');\n"
+      + '      }\n'
       + '      if (this._refused.length > MAX_REFUSED_HISTORY) {\n        this._refused.shift();\n      }',
     to: '    if (this._liveStreams >= this.localSettings.maxConcurrentStreams) {\n'
-      + '      this.sendRst(sid, REFUSED_STREAM);\n      this._refused.push(sid);'
+      + '      this.sendRst(sid, REFUSED_STREAM);\n      this._refused.push(sid);\n'
+      + '      this._rejectedStreams++;'
   },
   {
     file: 'lib/session.js',
@@ -281,8 +286,8 @@ const anchors = [
   {
     file: 'lib/session.js',
     what: 'PING is a connection control frame and names no stream',
-    from: "        if (sid !== 0) {\n          this._fatal(PROTOCOL_ERROR, 'PING with a non-zero stream id'); return;\n        }",
-    to: "        if (false) {\n          this._fatal(PROTOCOL_ERROR, 'PING with a non-zero stream id'); return;\n        }"
+    from: '        if (sid !== 0) {\n          this._fatal(PROTOCOL_ERROR, \'PING with a non-zero stream id\'); return;\n        }',
+    to: '        if (false) {\n          this._fatal(PROTOCOL_ERROR, \'PING with a non-zero stream id\'); return;\n        }'
   },
   {
     file: 'lib/session.js',
@@ -299,8 +304,8 @@ const anchors = [
   {
     file: 'lib/session.js',
     what: 'a PRIORITY frame naming stream 0 ends the connection, even though the frame is ignored',
-    from: "        if (sid === 0) {\n          this._fatal(PROTOCOL_ERROR, 'PRIORITY on stream 0'); return;\n        }",
-    to: "        if (false) {\n          this._fatal(PROTOCOL_ERROR, 'PRIORITY on stream 0'); return;\n        }"
+    from: '        if (sid === 0) {\n          this._fatal(PROTOCOL_ERROR, \'PRIORITY on stream 0\'); return;\n        }',
+    to: '        if (false) {\n          this._fatal(PROTOCOL_ERROR, \'PRIORITY on stream 0\'); return;\n        }'
   },
   {
     file: 'lib/session.js',
@@ -355,8 +360,8 @@ const anchors = [
   {
     file: 'lib/session.js',
     what: 'RST_STREAM never names stream 0',
-    from: '    this._rstTokens--;\n\n    if (sid === 0) {',
-    to: '    this._rstTokens--;\n\n    if (false) {'
+    from: '    this._rstTokens--;\n\n    if (sid === 0) {\n      // RFC 9113 6.4: RST_STREAM always applies to a stream, so 0 is not a value it may carry.\n      // Measured on node (h2spec http2/6.4): GOAWAY(PROTOCOL_ERROR), not a reset of nothing.\n      this._fatal(PROTOCOL_ERROR, \'RST_STREAM with stream id 0\');\n      return;\n    }',
+    to: '    this._rstTokens--;\n\n    if (false) {\n      // RFC 9113 6.4: RST_STREAM always applies to a stream, so 0 is not a value it may carry.\n      // Measured on node (h2spec http2/6.4): GOAWAY(PROTOCOL_ERROR), not a reset of nothing.\n      this._fatal(PROTOCOL_ERROR, \'RST_STREAM with stream id 0\');\n      return;\n    }'
   },
   {
     file: 'lib/session.js',
@@ -431,59 +436,15 @@ const anchors = [
     file: 'lib/session.js',
     what: 'an id below the highest one opened that this side never saw is the connection error 5.1.1 '
         + 'mandates (the deviation node stays silent on)',
-    from: "        this._fatal(PROTOCOL_ERROR, 'HEADERS on an id below the highest one opened');",
-    to: "        if (false) this._fatal(PROTOCOL_ERROR, 'HEADERS on an id below the highest one opened');"
+    from: '        this._fatal(PROTOCOL_ERROR, \'HEADERS on an id below the highest one opened\');',
+    to: '        if (false) this._fatal(PROTOCOL_ERROR, \'HEADERS on an id below the highest one opened\');'
   },
   {
     file: 'lib/session.js',
     what: 'the peer\'s id is taken BEFORE anything refuses the request, so the frames it already '
         + 'sent for that id are a refused stream\'s, not an idle one\'s',
-    from: '      this._maxInboundSid = sid;\n'
-      + '      this.state.lastProcStreamID = sid;\n'
-      + '    }\n\n'
-      + '    // RFC 9113 8.1.1: a request that fails the message parsing rules is refused with\n'
-      + '    // RST_STREAM(PROTOCOL_ERROR), before the application ever sees it. Checking here --\n'
-      + '    // after decode, before any stream object or event -- is what makes the difference\n'
-      + '    // between "the handler declined the request" and "the handler was never reached",\n'
-      + '    // and only the second one denies a smuggling chain its second reader.\n'
-      + '    if (verdict !== null && verdict.problem !== undefined) {\n'
-      + '      // A live stream takes the stream error, not a bare reset: measured on node\n'
-      + '      // (tools/probe-trailer-rst.js), a trailer block carrying a pseudo-header is\n'
-      + '      // RST_STREAM(PROTOCOL_ERROR) on the wire AND ERR_HTTP2_STREAM_ERROR + \'close\'\n'
-      + '      // on the stream -- the same shape as the missing-END_STREAM refusal above --\n'
-      + '      // and the closed stream is what keeps the unread-request auto-close\n'
-      + '      // (Http2Stream[kMaybeDestroy], see lib/stream.js _maybeAutoClose) from\n'
-      + '      // putting a second RST(NO_ERROR) on the wire behind the refusal\'s.\n'
-      + '      if (existing !== undefined) {\n'
-      + '        this._streamError(existing, PROTOCOL_ERROR, verdict.problem);\n'
-      + '      } else {\n'
-      + '        this.sendRst(sid, PROTOCOL_ERROR);\n'
-      + '      }\n'
-      + '      return;\n'
-      + '    }\n',
-    to: '      this.state.lastProcStreamID = sid;\n'
-      + '    }\n\n'
-      + '    // RFC 9113 8.1.1: a request that fails the message parsing rules is refused with\n'
-      + '    // RST_STREAM(PROTOCOL_ERROR), before the application ever sees it. Checking here --\n'
-      + '    // after decode, before any stream object or event -- is what makes the difference\n'
-      + '    // between "the handler declined the request" and "the handler was never reached",\n'
-      + '    // and only the second one denies a smuggling chain its second reader.\n'
-      + '    if (verdict !== null && verdict.problem !== undefined) {\n'
-      + '      // A live stream takes the stream error, not a bare reset: measured on node\n'
-      + '      // (tools/probe-trailer-rst.js), a trailer block carrying a pseudo-header is\n'
-      + '      // RST_STREAM(PROTOCOL_ERROR) on the wire AND ERR_HTTP2_STREAM_ERROR + \'close\'\n'
-      + '      // on the stream -- the same shape as the missing-END_STREAM refusal above --\n'
-      + '      // and the closed stream is what keeps the unread-request auto-close\n'
-      + '      // (Http2Stream[kMaybeDestroy], see lib/stream.js _maybeAutoClose) from\n'
-      + '      // putting a second RST(NO_ERROR) on the wire behind the refusal\'s.\n'
-      + '      if (existing !== undefined) {\n'
-      + '        this._streamError(existing, PROTOCOL_ERROR, verdict.problem);\n'
-      + '      } else {\n'
-      + '        this.sendRst(sid, PROTOCOL_ERROR);\n'
-      + '      }\n'
-      + '      return;\n'
-      + '    }\n'
-      + '    if (existing === undefined) this._maxInboundSid = sid;\n'
+    from: '      this._maxInboundSid = sid;\n      this.state.lastProcStreamID = sid;\n    }\n\n    // RFC 9113 8.1.1: a request that fails the message parsing rules is refused with\n    // RST_STREAM(PROTOCOL_ERROR), before the application ever sees it. Checking here --\n    // after decode, before any stream object or event -- is what makes the difference\n    // between "the handler declined the request" and "the handler was never reached",\n    // and only the second one denies a smuggling chain its second reader.\n    if (verdict !== null && verdict.problem !== undefined) {\n      // A live stream takes the stream error, not a bare reset: measured on node\n      // (tools/probe-trailer-rst.js), a trailer block carrying a pseudo-header is\n      // RST_STREAM(PROTOCOL_ERROR) on the wire AND ERR_HTTP2_STREAM_ERROR + \'close\'\n      // on the stream -- the same shape as the missing-END_STREAM refusal above --\n      // and the closed stream is what keeps the unread-request auto-close\n      // (Http2Stream[kMaybeDestroy], see lib/stream.js _maybeAutoClose) from\n      // putting a second RST(NO_ERROR) on the wire behind the refusal\'s.\n      //\n      // The refusal is also a counted invalid frame (node\'s OnInvalidFrame counts\n      // every NGHTTP2_ERR_HTTP_MESSAGING): the first maxSessionInvalidFrames + 1\n      // are refused per stream, and the next one kills the session. Measured on a\n      // live node 26 server (budget 3, five violations): the killing frame still\n      // refuses a live stream -- RST_STREAM(PROTOCOL_ERROR), with\n      // ERR_HTTP2_TOO_MANY_INVALID_FRAMES as the stream\'s error -- while a stream\n      // the session never opened takes nothing, and the GOAWAY(INTERNAL_ERROR)\n      // goes out alone.\n      if (this._recordInvalidFrame()) {\n        if (existing !== undefined) {\n          this._streamError(existing, PROTOCOL_ERROR, TOO_MANY_INVALID_FRAMES,\n            \'ERR_HTTP2_TOO_MANY_INVALID_FRAMES\');\n        }\n        this._fatalTooMany();\n        return;\n      }\n      if (existing !== undefined) {\n        this._streamError(existing, PROTOCOL_ERROR, verdict.problem);\n      } else {\n        this.sendRst(sid, PROTOCOL_ERROR);\n      }\n      return;\n    }\n',
+    to: '      this.state.lastProcStreamID = sid;\n    }\n\n    // RFC 9113 8.1.1: a request that fails the message parsing rules is refused with\n    // RST_STREAM(PROTOCOL_ERROR), before the application ever sees it. Checking here --\n    // after decode, before any stream object or event -- is what makes the difference\n    // between "the handler declined the request" and "the handler was never reached",\n    // and only the second one denies a smuggling chain its second reader.\n    if (verdict !== null && verdict.problem !== undefined) {\n      // A live stream takes the stream error, not a bare reset: measured on node\n      // (tools/probe-trailer-rst.js), a trailer block carrying a pseudo-header is\n      // RST_STREAM(PROTOCOL_ERROR) on the wire AND ERR_HTTP2_STREAM_ERROR + \'close\'\n      // on the stream -- the same shape as the missing-END_STREAM refusal above --\n      // and the closed stream is what keeps the unread-request auto-close\n      // (Http2Stream[kMaybeDestroy], see lib/stream.js _maybeAutoClose) from\n      // putting a second RST(NO_ERROR) on the wire behind the refusal\'s.\n      //\n      // The refusal is also a counted invalid frame (node\'s OnInvalidFrame counts\n      // every NGHTTP2_ERR_HTTP_MESSAGING): the first maxSessionInvalidFrames + 1\n      // are refused per stream, and the next one kills the session. Measured on a\n      // live node 26 server (budget 3, five violations): the killing frame still\n      // refuses a live stream -- RST_STREAM(PROTOCOL_ERROR), with\n      // ERR_HTTP2_TOO_MANY_INVALID_FRAMES as the stream\'s error -- while a stream\n      // the session never opened takes nothing, and the GOAWAY(INTERNAL_ERROR)\n      // goes out alone.\n      if (this._recordInvalidFrame()) {\n        if (existing !== undefined) {\n          this._streamError(existing, PROTOCOL_ERROR, TOO_MANY_INVALID_FRAMES,\n            \'ERR_HTTP2_TOO_MANY_INVALID_FRAMES\');\n        }\n        this._fatalTooMany();\n        return;\n      }\n      if (existing !== undefined) {\n        this._streamError(existing, PROTOCOL_ERROR, verdict.problem);\n      } else {\n        this.sendRst(sid, PROTOCOL_ERROR);\n      }\n      return;\n    }\n    if (existing === undefined) this._maxInboundSid = sid;\n'
   },
   {
     file: 'lib/session.js',
@@ -551,14 +512,14 @@ const anchors = [
   {
     file: 'lib/session.js',
     what: 'a padded DATA frame with an empty payload is a connection error',
-    from: "      if (len === 0) {\n        this._fatal(PROTOCOL_ERROR, 'padded DATA frame with an empty payload'); return;\n      }",
-    to: "      if (false) {\n        this._fatal(PROTOCOL_ERROR, 'padded DATA frame with an empty payload'); return;\n      }"
+    from: '      if (len === 0) {\n        this._fatal(PROTOCOL_ERROR, \'padded DATA frame with an empty payload\'); return;\n      }',
+    to: '      if (false) {\n        this._fatal(PROTOCOL_ERROR, \'padded DATA frame with an empty payload\'); return;\n      }'
   },
   {
     file: 'lib/session.js',
     what: 'a padding larger than the DATA payload is a connection error',
-    from: "      if (l < 0) {\n        this._fatal(PROTOCOL_ERROR, 'pad larger than the DATA payload'); return;\n      }",
-    to: "      if (false) {\n        this._fatal(PROTOCOL_ERROR, 'pad larger than the DATA payload'); return;\n      }"
+    from: '      if (l < 0) {\n        this._fatal(PROTOCOL_ERROR, \'pad larger than the DATA payload\'); return;\n      }',
+    to: '      if (false) {\n        this._fatal(PROTOCOL_ERROR, \'pad larger than the DATA payload\'); return;\n      }'
   },
   {
     file: 'lib/client-session.js',
@@ -661,14 +622,14 @@ const anchors = [
   {
     file: 'lib/session.js',
     what: 'a padded HEADERS frame with an empty payload is a connection error',
-    from: "      if (headLen < 1) {\n        this._fatal(PROTOCOL_ERROR, 'padded HEADERS frame with an empty payload');",
-    to: "      if (false) {\n        this._fatal(PROTOCOL_ERROR, 'padded HEADERS frame with an empty payload');"
+    from: '      if (headLen < 1) {\n        this._fatal(PROTOCOL_ERROR, \'padded HEADERS frame with an empty payload\');\n        return -1;\n      }',
+    to: '      if (false) {\n        this._fatal(PROTOCOL_ERROR, \'padded HEADERS frame with an empty payload\');\n        return -1;\n      }'
   },
   {
     file: 'lib/session.js',
     what: 'a padding larger than the HEADERS payload is a connection error',
-    from: "      if (l < 0) {\n        this._fatal(PROTOCOL_ERROR, 'pad larger than the HEADERS payload'); return -1;\n      }",
-    to: "      if (false) {\n        this._fatal(PROTOCOL_ERROR, 'pad larger than the HEADERS payload'); return -1;\n      }"
+    from: '      if (l < 0) {\n        this._fatal(PROTOCOL_ERROR, \'pad larger than the HEADERS payload\'); return -1;\n      }',
+    to: '      if (false) {\n        this._fatal(PROTOCOL_ERROR, \'pad larger than the HEADERS payload\'); return -1;\n      }'
   },
   {
     file: 'lib/session.js',
@@ -681,6 +642,18 @@ const anchors = [
     what: 'a dynamic table size update is written in front of the block it announces',
     from: '  const at = update === null ? 0 : update.length;\n  const end = encodeAt(parsed, enc, at);\n  if (at !== 0) {\n    copyInto(scratch, 0, update, 0, update.length);\n  }\n  if (cacheable',
     to: '  const at = 0;\n  const end = encodeAt(parsed, enc, at);\n  if (at !== 0) {\n    copyInto(scratch, 0, update, 0, update.length);\n  }\n  if (cacheable'
+  },
+  {
+    file: 'lib/session.js',
+    what: 'maxOutstandingPings caps the unanswered-ping queue in ping()',
+    from: '    // maxOutstandingPings: node caps the unanswered-ping queue (initializeOptions, util.js).\n    // A full queue is not an error: nghttp2\'s submit fails, node\'s ping() answers false and\n    // the callback is never registered (core.js: `if (duration !== false) this[kQueue].push`).\n    if (this._pingQ.length >= this._maxPingQ) {\n      return false;\n    }',
+    to: '    // maxOutstandingPings: node caps the unanswered-ping queue (initializeOptions, util.js).\n    // A full queue is not an error: nghttp2\'s submit fails, node\'s ping() answers false and\n    // the callback is never registered (core.js: `if (duration !== false) this[kQueue].push`).\n    if (false) {\n      return false;\n    }'
+  },
+  {
+    file: 'lib/session.js',
+    what: '_recordInvalidFrame counts protocol violations and GOAWAYs when the budget is exhausted',
+    from: '  _recordInvalidFrame() {\n    return this._invalidFrames++ > this._maxInvalidFrames;\n  }',
+    to: '  _recordInvalidFrame() {\n    // guard removed for mutation test\n    return false;\n  }'
   }
 ];
 
