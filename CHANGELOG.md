@@ -3,6 +3,27 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.13.4] - 2026-11-25
+
+### Measured
+
+- **A DATA frame that carries the whole response body no longer allocates a view of it**
+  (`sendData()` and `_release()` in `lib/session.js`; OPTIMIZATION.md item 57). Each frame went
+  out as `buf.subarray(off, off + take)`, and when the first frame takes all of `buf` that view
+  is the same pointer, the same length and the same backing store as the buffer the application
+  handed over -- it buys nothing and costs the ~31 ns a view costs (item 55). `take === total`
+  implies `off === 0`, so one integer compare decides it, and the skip is what
+  `lib/client-session.js`, `lib/stream.js` and `lib/client-stream.js` already did at their own
+  slice sites. Per frame (`bench/micro/data-full-view.js`, the loop's own shape, 5 ABBA rounds,
+  medians): 38.3 → 10.0 ns at 8, 32, 256, 1024, 8192 and 16384 octets, i.e. **28.2–28.4 ns
+  saved, flat**, against 0.4–2.7 ns at 16385, 32768 and 65536 where every frame is a real slice --
+  the compare costs nothing where it does not fire. Paired against the pre-change tree in one
+  session (GC=1, 8 s, ABBA with the arm order reversed in alternate rounds, `cpuPerReq` inside the
+  server): 1024-octet responses 2.445 → 2.400 µs (−1.8%), **16384-octet 4.45 → 4.22 µs** (n=20 per
+  arm, disjoint ranges 4.40–4.51 against 4.18–4.30, server busy 92.7 → 90.1%), and both controls
+  flat -- a no-body GET 1.09 → 1.08 and a 32768-octet body that needs two frames 7.01 → 6.97. The
+  wire is unchanged: the same octets leave, only the object the socket is handed differs.
+
 ## [0.13.3] - 2026-11-25
 
 ### Fixed

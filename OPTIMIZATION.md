@@ -354,6 +354,34 @@ side.
     claim. The claim is the per-call one: three copies a request no longer pay a native
     call's validation, and above the threshold they still get memmove.
 
+57. **A DATA frame that carries the whole body hands the socket the buffer, not a view of it.**
+    `sendData()` and `_release()` sliced the application buffer on every frame, and when the first
+    frame takes all of it the view describes exactly the buffer it came from — same pointer, same
+    length, same backing store — so the object buys nothing and costs what a view costs (item 55:
+    ~31 ns). One integer compare decides it, and `take === total` is only reachable at `off === 0`
+    because `take` is bounded by `total - off`. The rule already existed in three other places —
+    `lib/client-session.js`'s `_pending` loop, the file pump in `lib/stream.js`
+    (`n === want ? buf : buf.subarray(0, n)`) and `lib/client-stream.js`'s `read()` — and these two
+    server DATA sites were the remaining misses.
+    Per frame (`bench/micro/data-full-view.js`, the site's own loop shape, 5 ABBA rounds, medians,
+    node v26.12.1): **38.3 → 10.0 ns at 8, 32, 256, 1024, 8192 and 16384 octets — 28.2–28.4 ns
+    saved, flat** — against 0.4–2.7 ns at 16385, 32768 and 65536, where every frame is a genuine
+    slice. Those last three are the control rows: they show the compare is free when it cannot
+    fire, which is what makes the first six worth reading.
+    End to end, paired against the pre-skip tree in one session (GC=1, 8 s, ABBA with the arm order
+    reversed in alternate rounds, `cpuPerReq` read inside the server): the two controls flat — a
+    no-body GET 1.09 → 1.08 µs, a 32768-octet body that needs two frames 7.01 → 6.97 — and the
+    single-frame sizes down: 11 octets 1.55 → 1.56 (flat), 1024 2.445 → 2.400 (−1.8%), 4096 2.705 →
+    2.680, 8192 3.195 → 3.150, **16384 4.45 → 4.22 (n=20 per arm, ranges disjoint: 4.40–4.51 against
+    4.18–4.30, server busy 92.7 → 90.1%)**. The band from 16000 up carries the largest effect (16000
+    4.33 → 4.11, 16064 4.31 → 4.11) and it disappears at 17000 (4.77 → 4.79), where the body needs
+    two frames and neither is whole — which is what ties the band to this line rather than to the
+    size. Attribution stops short of explaining it: two profiled runs of the 16384 workload
+    (`tools/cpuprofile-report.js`, ns/req) move the view constructor `FastBuffer` 101 → 72, exactly
+    the ~29 ns the micro prices, and leave the sampled `writev` frame level (1940 → 1922), so the
+    rest of that band is measured but unattributed. The technique stands on the per-frame number;
+    the band is reported as a result, not as a mechanism.
+
 ## C. Measured and rejected — do not re-litigate without new evidence
 
 23. **SliderBuffer as an allocation arena, in every path considered.** Node 26
