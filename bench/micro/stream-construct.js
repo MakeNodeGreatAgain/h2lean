@@ -1,8 +1,8 @@
 'use strict';
 // What is the ceiling of the "reuse stream instances instead of constructing
-// them" idea? The proposal (bench/micro scratch): park spent Http2Stream
+// them" idea? The proposal (bench/micro scratch): park spent Http2ServerStream
 // instances in a WeakRef pool and _reset() them at open, instead of running
-// `new Http2Stream(session, sid)` per stream (lib/server/Http2ServerSession.js accept path).
+// `new Http2ServerStream(session, sid)` per stream (lib/server/Http2ServerSession.js accept path).
 //
 // A _reset() cannot re-run `super()`: node's Stream constructor builds
 // _readableState/_writableState, which are not exported and hold the inbound
@@ -15,7 +15,7 @@
 //
 // Arms, identical call shapes, ABBA:
 //   base   -- `new Stream()` per op: what the machinery halves cost alone
-//   ctor   -- `new Http2Stream(session, sid)` per op: the shipped path
+//   ctor   -- `new Http2ServerStream(session, sid)` per op: the shipped path
 //   reset  -- one retained instance, rebuilt per op: throwaway base + copy +
 //             the full constructor field list rewritten
 // The delta ctor - reset is the most the idea can save per request; the delta
@@ -27,7 +27,7 @@
 //   node bench/micro/stream-construct.js
 const { Stream } = require('node:stream');
 const { PerformanceObserver } = require('node:perf_hooks');
-const { Http2Stream } = require('../../lib/Http2Stream');
+const { Http2ServerStream } = require('../../lib/server/Http2ServerStream');
 const frames = require('../../lib/frames');
 
 // The constructor reads exactly three things off the session.
@@ -40,7 +40,7 @@ const session = {
 let sid = 2;
 
 // The retained instance the reset arm reuses.
-const reused = new Http2Stream(session, 0);
+const reused = new Http2ServerStream(session, 0);
 reused.id = 0;
 
 function reset(stream) {
@@ -137,7 +137,7 @@ function bench(f, n) {
 
 const OPS = [
   ['base: new Stream()', () => new Stream()],
-  ['ctor: new Http2Stream()', () => new Http2Stream(session, (sid += 2))],
+  ['ctor: new Http2ServerStream()', () => new Http2ServerStream(session, (sid += 2))],
   ['reset: rebuild retained', () => reset(reused)]
 ];
 

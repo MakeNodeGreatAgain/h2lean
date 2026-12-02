@@ -53,7 +53,7 @@ and the same handler code keeps working on a stack with no nghttp2 C inside it.
      `node:http2` arm (§7). Report the number, the noise and the case, or report nothing.
   2. **"node behaves this way"** — worthless unless read out of node's own bundled source
      or measured off a live node server in the same session (§3). node's documentation has
-     been wrong more than once (see the `PEER_DEFAULTS` comment in `lib/session.js`:
+     been wrong more than once (see the `PEER_DEFAULTS` comment in `lib/server/Http2ServerSession.js`:
      `doc/api/http2.md` quotes different numbers for `initialWindowSize` and
      `maxHeaderListSize` than the running binary reports).
 * Keep the diff surgical: touch only what the request requires. Do not reformat, rename or
@@ -164,7 +164,7 @@ the answer to "why is it like this" and the measurement that would be needed to 
 * **The compat layer is lazy:** `req`/`res` objects are instantiated only once something
   listens for `'request'`, because a `'stream'` handler must not pay for two objects per
   request. Its handlers are **called, not subscribed** — one dispatch function
-  (`lib/stream.js`, `emit()`), no EventEmitter subscriptions on the stream except
+  (`lib/server/Http2ServerStream.js`, `emit()`), no EventEmitter subscriptions on the stream except
   `'error'`, and the dispatch runs *before* the event reaches the emitter, which is the
   order the subscriptions had.
 * **`_dispatch()` returns `this._open`**, which is what stops the read batch at the frame
@@ -259,4 +259,4 @@ One line each; the measurements, the tried fixes and the standing instruction li
   `test/upstream/trailers.test.js`.
 * `req.pause()`/`req.read()` do not slow the peer down: stream credit is released as the
   buffered body is consumed and connection credit in half-window steps, not per `read()`.
-  Documented in `lib/compat.js`; closing it would need partial credit accounting.
+  Documented in `lib/server/compat.js`; closing it would need partial credit accounting.

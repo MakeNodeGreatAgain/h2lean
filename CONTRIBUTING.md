@@ -102,7 +102,7 @@ numbered performance knowledge; `SECURITY.md` is the outward-facing threat model
 * **A peer's answer to our GOAWAY is a race on both stacks**, not a property of either:
   node's session is destroyed when its graceful close completes (`internal/http2/core.js`:
   `handle.ongracefulclosecomplete` → `kMaybeDestroy`), h2lean's when the GOAWAY is written
-  (`lib/session.js`: `close()` → `_maybeFinishClose()`), and the answer is read only if it
+  (`lib/server/Http2ServerSession.js`: `close()` → `_maybeFinishClose()`), and the answer is read only if it
   lands in the window between. Measured with `tools/probe-goaway-echo.js`: node's outcome
   moves with the load — 40 of 40 rounds on an idle machine, 26 of 40 and 29 of 30 in two
   loaded runs — while h2lean reported the echo in every round of every run. So
@@ -352,7 +352,7 @@ the decision, the measurements and the pins. None of them is a to-do list.
   session, no trailers, `!state.didRead`, `readableFlowing === null`" and calls
   `stream.close()` from the writable side's `'finish'`. On the wire that is
   `RST_STREAM(NO_ERROR)` after the response, and it is what releases the session's own
-  closing predicate. h2lean now runs the same rule: `lib/stream.js` `_maybeAutoClose()`
+  closing predicate. h2lean now runs the same rule: `lib/server/Http2ServerStream.js` `_maybeAutoClose()`
   ports the predicate (`_consumeState === 0` is `!didRead && readableFlowing === null`:
   no reader attached, no `pause()`/`resume()` called) and schedules the close with
   `setImmediate` — node's own scheduling — emitting `'end'` before `'close'`, the order
@@ -492,7 +492,7 @@ the decision, the measurements and the pins. None of them is a to-do list.
 * **Teardown event order.** For a request the application never read, node emits `req`'s
   `'end'`/`'close'` before the response finishes; h2lean emits them as the stream is torn
   down. All events fire; the order within the teardown turn differs. Documented in
-  `lib/compat.js` and tolerated in `test/event-order.test.js` by exactly two allowances:
+  `lib/server/compat.js` and tolerated in `test/event-order.test.js` by exactly two allowances:
   the compat teardown tail is compared as a sorted **set** (`TEARDOWN_IGNORED` is empty —
   every event is present on both sides), and `normalize()` collapses a **repeated**
   `session.goaway`, because node's already-destroyed session never reports the peer's echo
@@ -500,7 +500,7 @@ the decision, the measurements and the pins. None of them is a to-do list.
   a third rule needs a reason written next to it.
 * `req.pause()`/`req.read()` do not slow the peer down: stream credit is released as the
   buffered body is consumed and connection credit in half-window steps, not per `read()`.
-  Documented in `lib/compat.js`; closing it would need partial credit accounting.
+  Documented in `lib/server/compat.js`; closing it would need partial credit accounting.
 * **Which guard refuses a second `sendTrailers()` in the turn of the first.** node's
   `sendTrailers()` records the block and hands the bytes to
   `setImmediate(finishSendTrailers)` — "Send the trailers in setImmediate so we don't do it

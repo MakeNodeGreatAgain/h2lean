@@ -173,7 +173,7 @@ Stated plainly so that nobody assumes coverage that does not exist:
   session for as long as the keep-alive timeout allows. This is the open item recorded in
   `AGENTS.md` section 10, and the timeout is the current mitigation.
 * **The inbound validator caches are never-evict, so an early peer can spend them.**
-  `lib/session.js` remembers up to 1024 strings per predicate that passed validation and
+  `lib/server/Http2ServerSession.js` remembers up to 1024 strings per predicate that passed validation and
   replaces nothing once the bound is reached. A client that sends 1024 distinct legal
   authorities — one per request, all of them valid — therefore fills the set before real
   traffic arrives, and every later request then pays a Set miss on top of the regex it
