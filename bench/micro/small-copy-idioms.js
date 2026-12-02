@@ -7,10 +7,11 @@
 // readUInt32LE/writeUInt32LE pair costs more than the byte stores it replaces, and a
 // BigUInt64LE round-trip is dominated by boxing the BigInt.
 //
-// This is the copy at a RETENTION point (the destination is a fresh allocUnsafe the
-// application keeps), not a view question: a subarray would be cheaper still but it
-// aliases the source, which is a different operation and an illegal one here — see item 55
-// for the ownership side and bench/micro/own-slice-idioms.js for that comparison.
+// This prices the copy operation itself, wherever it is needed. Where a destination is a
+// fresh allocUnsafe the application keeps (the PING payload, the GOAWAY debug data), a
+// subarray would be cheaper still but it aliases the source, which is a different
+// operation and an illegal one there — see item 55 for the ownership side and
+// bench/micro/own-slice-idioms.js for that comparison.
 //
 // Arms, identical call shape (one fixed 64 KiB src, one fixed 64 KiB dst, src offset 17,
 // dst offset 0, so the reads are unaligned and the offsets are real):
@@ -24,10 +25,11 @@
 //
 // node v26.12.1, medians of 7 ABBA rounds: unroll8 12.1 ns, loop8 13.3, copy8 26.0;
 // loop4 13.3, w4 16.9, copy4 29.1; w8 26.3-29.8 (no better than copy), big64 60.9-70.7.
-// The lib applies unroll8 at the two sites whose payload is statically eight octets and
-// whose length is guarded to exactly 8: the server PING payload (lib/session.js) and the
-// client PING ACK pong (lib/client-session.js). Once per PING, so the saving is real per
-// call and absent from any throughput matrix (OPTIMIZATION.md item 56).
+// The shape shipped is not the fixed-width unroll but a length dispatch — lib/frames.js
+// copyInto takes the counted loop below 32 octets and buffer.copy above it, at every copy
+// whose range is exact. Unroll is ~1 ns under the loop and only usable where the width is
+// constant; the dispatch is the same win at every length, and the lengths that repeat are
+// 3, 4 and 11 octets (tools/probe-copy-sites.js). OPTIMIZATION.md item 56.
 //
 //   node bench/micro/small-copy-idioms.js
 const SRC = Buffer.alloc(65536, 0x61);

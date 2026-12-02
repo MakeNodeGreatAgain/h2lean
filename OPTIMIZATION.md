@@ -318,32 +318,41 @@ side.
     poolSize buys the request path nothing and risks retention through response
     chunks; left at the default.
 
-56. **An eight-octet payload is filled by stores, not by `buf.copy`.** Item 55 priced a
-    counted loop against `copy` over a size sweep; at the one size the library actually
-    copies with a fixed length, the gap is bigger than the sweep suggested and the shape
-    of the winner is different. Measured (`bench/micro/small-copy-idioms.js`, node
-    v26.12.1, 7 ABBA rounds, medians, src offset 17 so the reads are unaligned):
-    **unroll8 12.1 ns, loop8 13.3 ns, `src.copy(dst, 0, a, a + 8)` 26.0 ns**; at four
-    octets loop4 13.3 against copy4 29.1. Unroll won every round, by ~1 ns over the
-    counted loop, so the fixed form is the one shipped.
-    The idioms that look cheaper and are not, measured in the same run: a raw
-    word copy `writeUInt32LE(readUInt32LE(a))` twice is 26.3–29.8 ns — no better than
-    `copy`, because each read/write pair costs more than the four byte stores it replaces
-    (the single-word `w4` is 16.9, still behind `loop4`); `writeBigUInt64LE(readBigUInt64LE(a))`
-    is 60.9–70.7 ns, dominated by boxing the BigInt. Byte order is irrelevant to these —
-    read LE and write LE is a raw copy — the calls' own validation is what costs.
-    Applied at the two sites whose payload is statically eight octets and whose frame
-    length is guarded to exactly 8 (so a fixed read cannot run off the end, which a
-    truncating `copy` never could): the server PING payload in `lib/session.js` and the
-    client PING ACK pong in `lib/client-session.js`. The guard is load-bearing for the
-    change and is named in both comments.
-    Scope, stated honestly: this is **not** a throughput result. A PING round-trip is not
-    in any bench traffic, so the paired matrix cannot see ~14 ns once per ping — the
-    evidence is the micro at the granularity where the effect acts (§7), and the claim is
-    only that the call is cheaper. What the sweep in item 55 said about the *hot* path
-    stands unchanged: the per-request copies are header blocks of tens of octets, the
-    crossover zone where a loop is a wash and `copy` wins from ~32 up, so `_frame`,
-    `_appendHdr` and the block-cache fill keep their `copy`.
+56. **`f.copyInto` dispatches a copy on its length; the hot copies are 3, 4 and 11
+    octets.** Item 55 dismissed the loop-versus-`copy` gap by assuming the per-request
+    copies are header blocks of tens of octets, the crossover zone. That assumption was
+    wrong and the histogram says so (`tools/probe-copy-sites.js`, 4000 small GETs, h2lean
+    against itself, node v26.12.1): **3.00 `copy` calls per request** — 2 from
+    `Http2Session._frame` at lengths **3** (the warmed HPACK block of the response) and
+    **11** (a `hello world` body, under `BODY_MIN` so it is staged by copy), 1 from the
+    client's `_frame` at length **4** (the `WINDOW_UPDATE` credit) — and everything else
+    under 0.01/req. The inbound header block contributes nothing: a HEADERS frame that
+    arrived whole inside one read is decoded out of the views it came in, so `_appendHdr`
+    runs only for CONTINUATION and split blocks. Every repeating size is therefore *below*
+    the point where memmove overtakes stores.
+    The per-call cost (`bench/micro/small-copy-idioms.js`, unaligned src offset, 7 ABBA
+    rounds, medians): `unroll8` 12.1 ns, `loop8` 13.3, `src.copy(dst, 0, a, a + 8)` **26.0**;
+    at four octets `loop4` 10.6 against `copy4` 26.7. Over the sweep where the sizes vary the
+    two meet at ~32 (16: loop 17.9 against copy 22.8; 24: 22.7 against 27.3; 32: tie; 48:
+    39.3 against 27.6), which is the threshold `copyInto` uses.
+    Rejected in the same run, because they look cheaper and are not: a raw word copy
+    `writeUInt32LE(readUInt32LE(a))` twice is 25.8 ns — no better than `copy`, since each
+    call's own validation costs more than the four stores it replaces (the single-word `w4`
+    is 15.1, still behind `loop4`); `writeBigUInt64LE(readBigUInt64LE(a))` is 65.1,
+    dominated by boxing the BigInt. Endianness is irrelevant — read LE, write LE is a raw
+    byte copy — the calls' validation is the whole difference.
+    Applied at every copy whose range is exact (28 sites across `session.js`,
+    `client-session.js`, `headers.js`, `pieces.js`, `stream.js`); `lib/frames.js` is the only
+    place `copy` is still called directly, in the dispatcher's long branch. The bounds are the
+    caller's job and are named in the helper: `copy` clamps a range running past the source,
+    the stores do not, so the three sites that relied on truncation clamp explicitly instead
+    (`Math.min(length, 8)` where a caller hands `ping()` fewer than eight octets).
+    End to end, measured honestly: paired against the pre-dispatcher tree in one session
+    (GC=1, 8 s, ABBA, `cpuPerReq`), `stream` 1.11→1.10 µs and `compat` 5.04→4.97 µs medians,
+    i.e. **~1-2% lower with ~±4% intra-arm spread** — consistent in direction with the
+    ~36 ns/req the per-call numbers predict, and inside noise, so this is not a throughput
+    claim. The claim is the per-call one: three copies a request no longer pay a native
+    call's validation, and above the threshold they still get memmove.
 
 ## C. Measured and rejected — do not re-litigate without new evidence
 
@@ -1072,6 +1081,7 @@ side.
    GOAWAY), the same cold-shape class as `_fragHdr`, far below matrix resolution.
    Net: `subarray` where a view is legal (already done), allocate-and-copy where an
    owned buffer is required (already done, already priced in the site comments); the
-   loop-into-allocUnsafe saving is real at ≤32 octets and lands only on cold sites, so
-   this item changed no line. The one site later taken on the strength of its own
-   fixed-size measurement is the eight-octet PING payload — see item 56.
+   loop-into-allocUnsafe saving is real at ≤32 octets and this item changed no line.
+   Its conclusion about the *hot* path — that the per-request copies are tens of octets
+   and so sit in the crossover — was the part that did not survive: the histogram in
+   item 56 measured them at 3, 4 and 11 octets, and the dispatcher shipped.

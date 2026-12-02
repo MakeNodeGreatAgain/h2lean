@@ -3,6 +3,33 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.13.1] - 2026-11-25
+
+### Measured
+
+- **The copies inside the frame layer dispatch on their length** (`copyInto`,
+  `lib/frames.js`, applied at all 28 copy sites in `session.js`, `client-session.js`,
+  `headers.js`, `pieces.js`, `stream.js`; OPTIMIZATION.md item 56). `buffer.copy` is not
+  a bare memmove: `copyImpl` runs two `ArrayBufferIsView` tests, three integer
+  normalizations and the range checks in the JS layer before it reaches C++, and at the
+  sizes this library actually copies that floor is the whole cost. The sizes came from a
+  histogram rather than from an assumption (`tools/probe-copy-sites.js`): **3.00 copies
+  per request**, all short — the response's HEADERS block (3 octets once warmed), a body
+  under `BODY_MIN` (11), the client's `WINDOW_UPDATE` credit (4). Per call
+  (`bench/micro/small-copy-idioms.js`, unaligned, 7 ABBA rounds, medians): 26.0 ns for
+  `copy` at eight octets against 12.1 for the stores, 26.7 against 10.6 at four; the two
+  meet at ~32, so the dispatcher loops below it and calls `copy` above it. The word
+  idioms that look cheaper were measured and rejected (`writeUInt32LE` twice 25.8, no
+  better than `copy`; the BigUInt64 round-trip 65.1).
+  Paired against the pre-dispatcher tree in one session (GC=1, 8 s, ABBA, `cpuPerReq`
+  inside the server, 12 runs per case): **stream 1.115 → 1.10 µs medians (means
+  1.130 → 1.108, −1.9%), compat 5.04 → 4.96 µs (means 5.013 → 4.955, −1.2%)**, with the
+  spread inside a single arm at ±4% (stream) and ±2% (compat) — the direction held in 2
+  of 3 rounds per case and is consistent with the ~36 ns/req the per-call numbers
+  predict, but the magnitude is inside noise, so this is a per-call result, not a
+  throughput claim. No wire or behavioral change: the bytes are identical, and the
+  dispatcher only chooses how they are moved.
+
 ## [0.13.0] - 2026-11-24
 
 ### Added

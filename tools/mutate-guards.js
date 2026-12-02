@@ -610,32 +610,26 @@ const anchors = [
     // parse buffer through the same four payloads.
     what: 'the PING payload the application keeps is copied out of the frame it arrived in',
     from: '        const payload = Buffer.allocUnsafe(8);\n' +
-      '        payload[0] = buf[start]; payload[1] = buf[start + 1];\n' +
-      '        payload[2] = buf[start + 2]; payload[3] = buf[start + 3];\n' +
-      '        payload[4] = buf[start + 4]; payload[5] = buf[start + 5];\n' +
-      '        payload[6] = buf[start + 6]; payload[7] = buf[start + 7];',
+      '        f.copyInto(payload, 0, buf, start, start + 8);',
     to: '        const payload = buf.subarray(start, start + 8);'
   },
   {
     file: 'lib/session.js',
     what: 'the GOAWAY debug data the application keeps is copied out of the frame it arrived in',
-    from: '      debug = Buffer.allocUnsafe(len - 8);\n      buf.copy(debug, 0, start + 8, start + len);',
+    from: '      debug = Buffer.allocUnsafe(len - 8);\n      f.copyInto(debug, 0, buf, start + 8, start + len);',
     to: '      debug = buf.subarray(start + 8, start + len);'
   },
   {
     file: 'lib/client-session.js',
     what: 'the pong a ping callback keeps is copied out of the frame it arrived in',
     from: '            const pong = Buffer.allocUnsafe(8);\n' +
-      '            pong[0] = buf[start]; pong[1] = buf[start + 1];\n' +
-      '            pong[2] = buf[start + 2]; pong[3] = buf[start + 3];\n' +
-      '            pong[4] = buf[start + 4]; pong[5] = buf[start + 5];\n' +
-      '            pong[6] = buf[start + 6]; pong[7] = buf[start + 7];',
+      '            f.copyInto(pong, 0, buf, start, start + 8);',
     to: '            const pong = buf.subarray(start, start + 8);'
   },
   {
     file: 'lib/client-session.js',
     what: 'the GOAWAY debug data the application keeps is copied out of the frame it arrived in',
-    from: '      debug = Buffer.allocUnsafe(len - 8);\n      buf.copy(debug, 0, start + 8, start + len);',
+    from: '      debug = Buffer.allocUnsafe(len - 8);\n      f.copyInto(debug, 0, buf, start + 8, start + len);',
     to: '      debug = buf.subarray(start + 8, start + len);'
   },
   {
@@ -685,8 +679,8 @@ const anchors = [
   {
     file: 'lib/headers.js',
     what: 'a dynamic table size update is written in front of the block it announces',
-    from: '  const at = update === null ? 0 : update.length;\n  const end = encodeAt(parsed, enc, at);\n  if (at !== 0) {\n    update.copy(scratch, 0);\n  }\n  if (cacheable',
-    to: '  const at = 0;\n  const end = encodeAt(parsed, enc, at);\n  if (at !== 0) {\n    update.copy(scratch, 0);\n  }\n  if (cacheable'
+    from: '  const at = update === null ? 0 : update.length;\n  const end = encodeAt(parsed, enc, at);\n  if (at !== 0) {\n    copyInto(scratch, 0, update, 0, update.length);\n  }\n  if (cacheable',
+    to: '  const at = 0;\n  const end = encodeAt(parsed, enc, at);\n  if (at !== 0) {\n    copyInto(scratch, 0, update, 0, update.length);\n  }\n  if (cacheable'
   }
 ];
 
