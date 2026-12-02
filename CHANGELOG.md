@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.18.1] - 2026-12-01
+### Changed
+- **All server outbound header blocks now use the single-stage direct-write path.** `respond()`, `respondWithFD`, trailers (immediate and deferred), informational responses and PUSH_PROMISE go through `_writeBlockAt()`: the HPACK octets are written straight into the session's staging buffer, so no module scratch view, buffer `subarray` or buffer copy lies on the wire path. `sendHeaders()` and `pushBlock()` are no longer used by the server; `block()` remains for the `sentHeaders` copy. Deferred trailers now stash the caller map and encode when the body drains, matching node's prep-time behaviour. Paired ABBA x4 against the `respond()`-only tree, 64 x 8, 8 s, `GC=1`: `plain` 1.083 against 1.089 us/req, `--uniq` 1.734 against 1.738 — both inside the arms' spread, so no speed claim for the extension. `OPTIMIZATION.md` item 68.
+### Fixed
+- **A large PUSH_PROMISE split its CONTINUATION frames at the wrong offset.** The four-octet promised-id prefix was not subtracted from the split boundaries, so a 20 KiB promise value decoded as 10 000 octets. Pinned by `test/server-push.test.js`.
+- **`sendTrailers()` and `additionalHeaders()` no longer depend on owning a scratch view.** `prepare()`/`writePrepared()` write from parsed values into the stage, so a reentrant getter in the caller's map cannot rewrite the octets. `test/scratch-ownership.test.js` updated.
+
 ## [0.18.0] - 2026-12-01
 ### Added
 - **`reuseBuffers` server option**, default `true`. `createServer`, `createSecureServer` and

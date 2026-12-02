@@ -1,10 +1,12 @@
-// hdr.block() returns a view into one module-level scratch buffer shared by every
-// session. The two server methods that read caller-owned header maps AFTER encoding
-// them -- sendTrailers() and additionalHeaders() -- run getters in Object.assign(),
-// and a getter can build another block and overwrite the view before it is framed.
-// Both methods own the bytes before that call. This file pins the wire result with
-// a getter that does exactly that; node has no shared JS scratch, so there is no
-// differential arm here, only the h2lean behaviour.
+// A getter in a caller's trailer or informational header map can build another
+// block before this one is framed. The old path encoded into hdr.block()'s shared
+// module scratch and then read the caller's map with Object.assign(), so that
+// getter rewrote the octets before they reached the wire (see CHANGELOG 0.17.4).
+// sendTrailers() and additionalHeaders() now use prepare()/writePrepared(), which
+// write straight into the session's stage from parsed values, so there is no
+// shared view left to overwrite. The decoy below still calls block() on a
+// separate encoder; this file pins that the wire result survives it. node has no
+// shared JS scratch, so there is no differential arm, only h2lean behaviour.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
