@@ -9,7 +9,7 @@
 //      Everything else is a rejection, and upstream asserts the *message* as well as the
 //      code, so the port records `name/code/message` for every call and compares the whole
 //      string. node's wording is `determineSpecificType`/`addNumericalSeparator` from
-//      internal/errors.js, which is why lib/session.js carries ports of both.
+//      internal/errors.js, which is why lib/server/Http2ServerSession.js carries ports of both.
 //   2. what the client receives: four `'altsvc'` events — the three session-level calls above
 //      arrive with the serialised origin on stream 0, the call against a live stream id
 //      arrives with an empty origin on that stream.

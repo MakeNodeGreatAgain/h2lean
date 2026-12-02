@@ -67,7 +67,7 @@ eq('isFrozen (fast)', Object.isFrozen(frozenFast), true);
 eq('isFrozen (dictionary)', Object.isFrozen(frozenDict), true);
 eq('a frozen fast map is still readable', frozenFast.server, undefined);
 // A write to a frozen map throws in strict mode -- and it must throw the same
-// way for both shapes, because lib/compat.js writes into req.headers.
+// way for both shapes, because lib/server/compat.js writes into req.headers.
 let fastThrow = 'none';
 let dictThrow = 'none';
 try {

@@ -1,6 +1,6 @@
 // The ported async-iteration / pipe / helper surface of the CLIENT stream, measured
 // against a live node:http2 client in the same run -- the client-side counterpart of
-// test/duplex-surface.test.js. h2lean's ClientHttp2Stream extends stream.Stream with
+// test/duplex-surface.test.js. h2lean's Http2ClientStream extends stream.Stream with
 // hand-written halves (OPTIMIZATION.md item 42 measured the Duplex base at the same
 // end-to-end cost as the server's, item 41), and the surface below is ported
 // member-by-member from the same vetted shapes: node's readable.js

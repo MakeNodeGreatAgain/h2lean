@@ -7,15 +7,15 @@
 // `have === null` (field values are strings, and :status is a number, so null
 // is never a real value).
 //
-// The builder below mirrors _toObject (lib/session.js) line for line except
+// The builder below mirrors _toObject (lib/server/Http2ServerSession.js) line for line except
 // for the pre-pass and that marker; the incumbent arm calls the real
-// ClientHttp2Session.prototype._toObject. Field lists: the 6-field static
+// Http2ClientSession.prototype._toObject. Field lists: the 6-field static
 // response (ties to hdr-object-cost.js / OPTIMIZATION.md item 50), a typical
 // 8-field GET request, and a 10-field POST with a repeated cookie line to
 // exercise the merge branches.
 //
 //   node bench/micro/hdr-object-preshape.js
-const { ClientHttp2Session } = require('../../lib/client-session');
+const { Http2ClientSession } = require('../../lib/client/Http2ClientSession');
 const { nullProto, SINGLE_VALUE_FIELDS, KSensitiveHeaders } = require('../../lib/headers');
 
 const RESP6 = [
@@ -51,7 +51,7 @@ const POST10 = [
   'x-request-id', 'e4f9a1c2-7b3d-4e5f-8a9b-0c1d2e3f4a5b'
 ];
 
-const toObject = ClientHttp2Session.prototype._toObject;
+const toObject = Http2ClientSession.prototype._toObject;
 
 // The candidate: pre-declare every key, then fill. Placeholder null doubles as
 // the "first write" marker.

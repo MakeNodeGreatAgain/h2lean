@@ -1,5 +1,5 @@
 // What does one inbound validation step cost, and can a cache of already-validated
-// strings beat it? The site is _requestProblem (lib/session.js), which runs per field
+// strings beat it? The site is _requestProblem (lib/server/Http2ServerSession.js), which runs per field
 // line of every request: pseudo values against TOKEN_RE / SCHEME_RE / AUTHORITY_RE,
 // names against HAS_UPPER + NAME_LOWER_RE, content-length against NUM_RE.
 //
@@ -14,7 +14,7 @@
 
 const SINK = { n: 0 };
 
-// The regexes and the bound, byte for byte as lib/session.js and lib/headers.js hold them.
+// The regexes and the bound, byte for byte as lib/server/Http2ServerSession.js and lib/headers.js hold them.
 const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const SCHEME_RE = /^[A-Za-z][A-Za-z0-9+\-.]*$/;
 const NUM_RE = /^[0-9]+$/;
@@ -231,7 +231,7 @@ function benchLength(iters) {
   // The realistic shape of a content-diverse server: every response has its own
   // size, so the value is new on almost every request. A cache then costs the hash
   // miss on top of the regex forever, and its 1024 entries are spent on sizes that
-  // will not recur -- which is why content-length is not cached in lib/session.js.
+  // will not recur -- which is why content-length is not cached in lib/server/Http2ServerSession.js.
   const rotating = (i) => (i % 100000).toString();
   const rot = new Set();
   time('Set.has, every size new (bounded)', iters / 10, (i) => {

@@ -22,7 +22,7 @@
 //
 //  * its SETTINGS go out as soon as the connection is up, not after the request.
 //    h2lean's client holds its first request back until the peer's SETTINGS have
-//    been applied (lib/client-session.js, _enqueue), so a server that answers
+//    been applied (lib/client/Http2ClientSession.js, _enqueue), so a server that answers
 //    SETTINGS only once it has seen the request deadlocks against it. Node's
 //    client does not wait, but a real server sends SETTINGS first anyway.
 //  * it answers once, when the request's HEADERS frame is complete. Answering on

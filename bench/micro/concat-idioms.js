@@ -5,7 +5,7 @@
 // copy call per chunk (each with copyImpl's JS-side validation floor, item 56) -- and
 // copyInto replaces the native call with a store loop below 32 octets, which is exactly
 // where the per-call floor dominates. The lib's concat sites are `lib/pieces.js`
-// (pieceConcat, header blocks that arrived in pieces) and `lib/client-stream.js`'s read()
+// (pieceConcat, header blocks that arrived in pieces) and `lib/client/Http2ClientStream.js`'s read()
 // gather, so the shapes priced here are 2 and 8 chunks.
 //   concat       -- Buffer.concat(list): node's own path, total summed internally
 //   concat+len   -- Buffer.concat(list, total): the length the caller already knows

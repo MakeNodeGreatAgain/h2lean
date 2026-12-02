@@ -37,7 +37,7 @@ function frame(type, flags, sid, payload) {
 // The server sends its SETTINGS as soon as the connection is up and waits for the
 // request's HEADERS frame before it answers. Both halves matter: h2lean's client
 // holds its first request back until the peer's SETTINGS have been applied
-// (lib/client-session.js, _enqueue), so a server that answers SETTINGS only after
+// (lib/client/Http2ClientSession.js, _enqueue), so a server that answers SETTINGS only after
 // the request deadlocks against it; and answering on the client's preface instead
 // of on its request would race the request against the response.
 //

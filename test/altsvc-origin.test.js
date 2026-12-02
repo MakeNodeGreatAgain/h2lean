@@ -15,7 +15,7 @@
 //     undefined on both stacks.
 //   * Node's `altsvc(alt)` with neither originOrStream nor stream id ABORTS (a C++ CHECK in
 //     node_http2.cc). h2lean throws ERR_HTTP2_ALTSVC_INVALID_ORIGIN for that single call
-//     (documented in lib/session.js beside checkAltSvc). That degenerate case is NOT
+//     (documented in lib/server/Http2ServerSession.js beside checkAltSvc). That degenerate case is NOT
 //     exercised here -- the probe cannot see node's process abort and still continue.
 const test = require('node:test');
 const assert = require('node:assert');

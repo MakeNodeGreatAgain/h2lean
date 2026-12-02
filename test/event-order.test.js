@@ -39,7 +39,7 @@ const WHITELIST = new Set();
 
 // In the compat scenarios everything after the 'stream' handoff belongs to the
 // teardown of a request, and node's order there is not reproduced: see the
-// difference list at the top of lib/compat.js. The hand-off order is compared
+// difference list at the top of lib/server/compat.js. The hand-off order is compared
 // strictly, the teardown as a set. The set is empty: req 'end' used to be excluded
 // from it because a request nobody read did not report it at all -- that was the bug
 // the eof-* scenarios above pin down, and it is now compared like every other event.

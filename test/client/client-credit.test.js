@@ -29,7 +29,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { EventEmitter } = require('node:events');
-const { ClientHttp2Session } = require('../../lib/client-session');
+const { Http2ClientSession } = require('../../lib/client/Http2ClientSession');
 const f = require('../../lib/frames');
 
 const MAX_FRAME = 16384; // what we advertise, so what the peer may send
@@ -133,7 +133,7 @@ const wire = (list) => list.map((e) => `${NAMES[e.type] || e.type}/${e.sid}`).jo
 // on the wire and acknowledged, so the session starts from a quiet socket.
 async function connected() {
   const { sock, written } = stubSocket();
-  const sess = new ClientHttp2Session(sock, {}, 'http', 'localhost');
+  const sess = new Http2ClientSession(sock, {}, 'http', 'localhost');
   sock.emit('data', frame(f.SETTINGS, 0, 0, null));
   const stream = sess.request({ ':method': 'GET', ':path': '/' });
   await new Promise((r) => setImmediate(r));
@@ -234,7 +234,7 @@ test('a WINDOW_UPDATE does not overtake a queued HEADERS, and does not wait for 
 // an error of its own making, reported for the whole connection.
 test('credit that comes due while frames are queued goes behind them', async () => {
   const { sock, written } = stubSocket();
-  const sess = new ClientHttp2Session(sock, {}, 'http', 'localhost');
+  const sess = new Http2ClientSession(sock, {}, 'http', 'localhost');
   sock.emit('data', frame(f.SETTINGS, 0, 0, null));
   sess.request({ ':method': 'GET', ':path': '/' });
   await new Promise((r) => setImmediate(r));

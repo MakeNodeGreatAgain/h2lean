@@ -1,4 +1,4 @@
-// Inbound request validation (lib/session.js _requestProblem).
+// Inbound request validation (lib/server/Http2ServerSession.js _requestProblem).
 //
 // RFC 9113 8.1/8.2.2/8.3/8.5 says what a request must contain; it does not say what a
 // server does about it. The matrix below was measured against a live node:http2 server
@@ -467,7 +467,7 @@ test('a trailer block may not contain pseudo-headers', async () => {
 // a live node v26.12.1 server for the four refusals below (out/probe-frameerror.js): no
 // 'frameError' on the stream or on the session in any of them, RST_STREAM(PROTOCOL_ERROR)
 // on the wire, and ERR_HTTP2_STREAM_ERROR on the stream where a stream object exists at
-// all. lib/session.js _streamError used to emit one on the session with the id and the
+// all. lib/server/Http2ServerSession.js _streamError used to emit one on the session with the id and the
 // code swapped and DATA hardcoded as the type; the outbound refusals (_refuseSend, the
 // PUSH_PROMISE bound) are the ones that own this event, and test/outbound-bound.test.js
 // pins their (type, code, id) order.
@@ -561,7 +561,7 @@ test('an inbound refusal reports no frameError on the stream or the session', as
   }
 });
 
-// The accept-time validator caches of lib/session.js (VALID_METHODS, VALID_SCHEMES,
+// The accept-time validator caches of lib/server/Http2ServerSession.js (VALID_METHODS, VALID_SCHEMES,
 // VALID_AUTHORITIES, VALID_INBOUND_NAMES, OPTIMIZATION.md item 50). The verdict must
 // not depend on whether the string was seen before: a cached string is a shortcut over
 // the same predicate, and only strings that PASSED are ever remembered, so a refused or
@@ -711,7 +711,7 @@ test('the inbound validator caches stay correct past their bound', async () => {
     'a name past the bound is still dropped the same way');
 });
 
-// The 2^53 bound of the content-length promise (CL_53 in lib/session.js): past it a JS
+// The 2^53 bound of the content-length promise (CL_53 in lib/server/Http2ServerSession.js): past it a JS
 // number stops distinguishing unit steps and the octet accounting against the promise
 // would go imprecise, so the field is refused. The promise rule (a HEADERS that both
 // promises a body and ends the message is refused) would mask the field rule on an
@@ -801,7 +801,7 @@ test('KNOWN DIVERGENCE: node serves a content-length past 2^53, h2lean refuses i
   // (parse_uint(), nghttp2_http.c) and serves everything up to INT64_MAX, measured on
   // node (tools/probe-validation-parity.js, cases cl-53+1 and cl-imprecise: served, the
   // field delivered). h2lean consumes the promise as a JS number and refuses past 2^53
-  // (CL_53 in lib/session.js), which is the honest behaviour for this stack, not a
+  // (CL_53 in lib/server/Http2ServerSession.js), which is the honest behaviour for this stack, not a
   // parity claim -- this test records that the gap is understood, so a future change
   // does not close or widen it silently.
   const native = await openStreamVerdict(require('node:http2'),
@@ -825,7 +825,7 @@ test('KNOWN DIVERGENCE: node serves a mixed-case `te`, h2lean refuses it', async
   assert.strictEqual(lite.reached.length, 0, 'h2lean: the handler never ran');
 });
 
-// The :protocol value rule (RFC9113_VALUE_BAD_RE in lib/session.js) and the RFC 8441 request
+// The :protocol value rule (RFC9113_VALUE_BAD_RE in lib/server/Http2ServerSession.js) and the RFC 8441 request
 // shape it guards. Extended CONNECT needs the setting advertised; the differential
 // driver builds both stacks with the same options. check_header_value_rfc9113() is the
 // rule node runs (measured, tools/probe-validation-parity.js): interior SP/HTAB stays in

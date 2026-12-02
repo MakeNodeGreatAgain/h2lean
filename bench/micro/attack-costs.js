@@ -5,10 +5,10 @@
 // One section per candidate, each with the CURRENT implementation as the first
 // arm and the candidate next to it, so the delta is read off a single run.
 //
-//   1. the shape-cache key      (lib/session.js hashBlock)
-//   2. the header map build     (lib/session.js _toObject)
+//   1. the shape-cache key      (lib/server/Http2ServerSession.js hashBlock)
+//   2. the header map build     (lib/server/Http2ServerSession.js _toObject)
 //   3. the outbound parse       (lib/headers.js parse)
-//   4. the compat setHeader     (lib/compat.js _setHeader)
+//   4. the compat setHeader     (lib/server/compat.js _setHeader)
 //   5. Buffer.from(str) vs allocUnsafe + write   (the claim to check)
 'use strict';
 

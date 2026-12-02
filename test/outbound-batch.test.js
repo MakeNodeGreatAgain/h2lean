@@ -25,7 +25,7 @@ const net = require('node:net');
 const http2 = require('node:http2');
 const f = require('../lib/frames');
 const h2lean = require('../index');
-const { MAX_OUT_BATCH } = require('../lib/session');
+const { MAX_OUT_BATCH } = require('../lib/server/Http2ServerSession');
 const { listen, request, closeServer } = require('./diff-harness');
 
 const GET = { ':method': 'GET', ':path': '/big' };

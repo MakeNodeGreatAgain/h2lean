@@ -1,4 +1,4 @@
-// FNV-1a (the shape cache's hash, lib/session.js hashBlock) against MurmurHash3 x86 32 and
+// FNV-1a (the shape cache's hash, lib/server/Http2ServerSession.js hashBlock) against MurmurHash3 x86 32 and
 // xxHash32, at the sizes a header block actually comes in: a whole block is a subarray that
 // starts at the front of the session's header buffer (offset 0, aligned), a block that a
 // socket read split travels as pieces and the range starts at an arbitrary offset inside the
@@ -7,19 +7,19 @@
 // here, and the aligned arm is the only one where a Uint32Array view is even legal.
 //
 // The pieces shape is measured in the two forms a swap could take: incremental over the
-// views (what lib/session.js hashPieces does for FNV today, no allocation, murmur/xxh carry
+// views (what lib/server/Http2ServerSession.js hashPieces does for FNV today, no allocation, murmur/xxh carry
 // a <4 or <16 byte state across piece boundaries), and concat-then-hash (one buffer copy
 // per request, then the plain block hash). The incumbent column is the true incremental
-// FNV, mirroring lib/session.js hashPieces -- not concat+FNV.
+// FNV, mirroring lib/server/Http2ServerSession.js hashPieces -- not concat+FNV.
 //
-// Correctness context, read from lib/session.js before trusting any winner: the shape cache
+// Correctness context, read from lib/server/Http2ServerSession.js before trusting any winner: the shape cache
 // key is the hash, but a hash collision cannot serve the wrong fields -- the hit branch
 // byte-compares the block (hit.block.equals / pieceEquals) and a mismatch simply replaces
 // the older entry. Any 32-bit hash is therefore equally correct; the question is only speed
 // at these sizes.
 'use strict';
 
-// ---- the incumbent, copied line-for-line from lib/session.js hashBlock
+// ---- the incumbent, copied line-for-line from lib/server/Http2ServerSession.js hashBlock
 function fnv1a(buf) {
   let h = 0x811c9dc5;
   for (let i = 0; i < buf.length; i++) {
@@ -28,7 +28,7 @@ function fnv1a(buf) {
   return h >>> 0;
 }
 
-// the incumbent over views, mirroring lib/session.js hashPieces' inner loop
+// the incumbent over views, mirroring lib/server/Http2ServerSession.js hashPieces' inner loop
 function fnvPieces(pieces) {
   let h = 0x811c9dc5;
   for (let i = 0; i < pieces.length; i++) {

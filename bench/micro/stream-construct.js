@@ -2,7 +2,7 @@
 // What is the ceiling of the "reuse stream instances instead of constructing
 // them" idea? The proposal (bench/micro scratch): park spent Http2Stream
 // instances in a WeakRef pool and _reset() them at open, instead of running
-// `new Http2Stream(session, sid)` per stream (lib/session.js accept path).
+// `new Http2Stream(session, sid)` per stream (lib/server/Http2ServerSession.js accept path).
 //
 // A _reset() cannot re-run `super()`: node's Stream constructor builds
 // _readableState/_writableState, which are not exported and hold the inbound
@@ -27,7 +27,7 @@
 //   node bench/micro/stream-construct.js
 const { Stream } = require('node:stream');
 const { PerformanceObserver } = require('node:perf_hooks');
-const { Http2Stream } = require('../../lib/stream');
+const { Http2Stream } = require('../../lib/Http2Stream');
 const frames = require('../../lib/frames');
 
 // The constructor reads exactly three things off the session.

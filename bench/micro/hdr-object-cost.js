@@ -1,16 +1,16 @@
 'use strict';
 // The per-response cost of the client's eager response-header object: the
 // shape-cache hit path still calls neverNames() + _toObject() on every response
-// HEADERS (lib/client-session.js _processBlock -> _toObject), which is the work
+// HEADERS (lib/client/Http2ClientSession.js _processBlock -> _toObject), which is the work
 // a lazily-built headers object would defer. The build is measured through the
-// real ClientHttp2Session.prototype._toObject -- the method reads no `this` --
+// real Http2ClientSession.prototype._toObject -- the method reads no `this` --
 // with the field list a small static response carries, plus the pieces of the
 // hit path around it (block hash, cache get, block compare).
 //
 //   node bench/micro/hdr-object-cost.js
-const { ClientHttp2Session } = require('../../lib/client-session');
+const { Http2ClientSession } = require('../../lib/client/Http2ClientSession');
 const { KSensitiveHeaders } = require('../../lib/headers');
-const { hashBlock } = require('../../lib/session');
+const { hashBlock } = require('../../lib/server/Http2ServerSession');
 
 // A small static response: nghttpd's file answer carries :status, date,
 // content-type, content-length, last-modified, server -- six lines.
@@ -24,7 +24,7 @@ const FIELDS = [
 ];
 const COUNT = FIELDS.length;
 
-const toObject = ClientHttp2Session.prototype._toObject;
+const toObject = Http2ClientSession.prototype._toObject;
 const neverNames = require('../../lib/headers').neverNames;
 
 function bench(name, f, n) {

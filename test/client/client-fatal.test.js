@@ -7,7 +7,7 @@
 // padded-HEADERS shapes RFC 9113 6.2 refuses (padding that does not fit, and a
 // PADDED payload with no pad-length octet) have to end the session as node's do.
 //
-// The one shape that stays a divergence is documented in lib/client-session.js:
+// The one shape that stays a divergence is documented in lib/client/Http2ClientSession.js:
 // a padded HEADERS whose padding exactly consumes the payload leaves an empty
 // block, which is a legal frame -- node answers a stream error for the missing
 // :status, h2lean reports a response with no headers.

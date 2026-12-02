@@ -30,7 +30,7 @@
 // with NaN is false.
 //
 // One wire rule is pinned as parity at the bottom: node submits only the entries the
-// CURRENT call names -- on both stacks, now that lib/session.js does the same.
+// CURRENT call names -- on both stacks, now that lib/server/Http2ServerSession.js does the same.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -276,7 +276,7 @@ test('a call node refuses submits nothing: the throw comes before the SETTINGS f
 });
 
 // The delta wire rule node's submissions take, pinned as parity on both stacks now that
-// lib/session.js does the same. Both are on the wire, where the application cannot see
+// lib/server/Http2ServerSession.js does the same. Both are on the wire, where the application cannot see
 // them but the peer can.
 test('a second settings() names only the current call on both stacks', async () => {
   const two = async (session, frames) => {

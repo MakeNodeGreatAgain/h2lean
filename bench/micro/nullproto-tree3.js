@@ -9,7 +9,7 @@
 // request whose header NAME SET differs every time?
 //
 // This is the shape of the attack that matters: the inbound map in
-// lib/session.js _toObject is built from the names a peer chose, and every
+// lib/server/Http2ServerSession.js _toObject is built from the names a peer chose, and every
 // request may carry a different set.
 'use strict';
 

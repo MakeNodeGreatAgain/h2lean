@@ -7,7 +7,7 @@
 //
 // node's Http2Stream extends Duplex (internal/http2/core.js:2128), so cork()/uncork() are
 // Writable's: cork() buffers write()/end() and defers the DATA to the wire until the cork
-// count reaches 0. h2lean's server stream extends `stream.Stream` (lib/stream.js, the base
+// count reaches 0. h2lean's server stream extends `stream.Stream` (lib/Http2Stream.js, the base
 // chosen on OPTIMIZATION.md item 41), which has no Writable half -- so cork()/uncork() are a
 // counting stub: they track writableCorked exactly, but write() sends straight through. The
 // per-read socket batch (AGENTS.md section 5) already coalesces a synchronous burst of writes,
@@ -167,7 +167,7 @@ test('cork/uncork counting and writableHighWaterMark are parity on both stacks',
   assert.deepStrictEqual(ours.timeline.map((t) => t.corked), node.timeline.map((t) => t.corked),
     `h2lean cork timeline: ${JSON.stringify(ours)}`);
   // node sets no highWaterMark on Http2Stream, so this is the default Writable one -- equal
-  // on every major because lib/stream.js reads it off node itself rather than hardcoding it.
+  // on every major because lib/Http2Stream.js reads it off node itself rather than hardcoding it.
   assert.strictEqual(ours.hwm, node.hwm, `h2lean hwm: ${JSON.stringify(ours)}`);
 });
 
@@ -179,7 +179,7 @@ test('KNOWN DIVERGENCE: node defers DATA until uncork reaches 0, h2lean writes t
   assert.strictEqual(node.timeline[2].got, 'AAA', `node corked=0: ${JSON.stringify(node)}`);
   const ours = await driveCork(h2lean);
   // h2lean's cork() is a counting stub: write() already put 'AAA' on the wire while corked.
-  // The cross-tick deferral node's Writable performs is the gap (lib/stream.js header).
+  // The cross-tick deferral node's Writable performs is the gap (lib/Http2Stream.js header).
   assert.strictEqual(ours.timeline[0].got, 'AAA', `h2lean corked=2: ${JSON.stringify(ours)}`);
   assert.strictEqual(ours.timeline[1].got, 'AAA', `h2lean corked=1: ${JSON.stringify(ours)}`);
   // The final body is the same on both stacks -- only the timing of the first chunk differs.
@@ -210,7 +210,7 @@ test('KNOWN DIVERGENCE: compat res defers DATA until uncork reaches 0 on node, w
   assert.strictEqual(node.timeline[2].got, 'AAA', `node corked=0: ${JSON.stringify(node)}`);
   const ours = await driveCorkCompat(h2lean);
   // The compat delegate inherits the stream's counting-stub behavior: 'AAA' is already out
-  // while the response is still corked (lib/compat.js header).
+  // while the response is still corked (lib/server/compat.js header).
   assert.strictEqual(ours.timeline[0].got, 'AAA', `h2lean corked=2: ${JSON.stringify(ours)}`);
   assert.strictEqual(ours.finalGot, node.finalGot, `h2lean final: ${JSON.stringify(ours)}`);
   assert.strictEqual(node.finalGot, 'AAABBB', `node final: ${JSON.stringify(node)}`);

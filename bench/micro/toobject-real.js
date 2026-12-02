@@ -11,7 +11,7 @@
 // machine's state cannot separate them.
 'use strict';
 
-const { Http2Session } = require('../../lib/session');
+const { Http2ServerSession } = require('../../lib/server/Http2ServerSession');
 
 // The flat decoded header block, as the session hands it to _toObject.
 const SETS = [
@@ -45,7 +45,7 @@ function toObjectDict(flat) {
   return o;
 }
 
-const real = Http2Session.prototype._toObject;
+const real = Http2ServerSession.prototype._toObject;
 let sink = null;
 let sinkN = 0; // reads the length sums the read-back arms compute; see void sink
 

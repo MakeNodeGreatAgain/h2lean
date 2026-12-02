@@ -386,7 +386,7 @@ const ID_MAX_CONCURRENT_STREAMS = 3; // RFC 9113 6.5.2
 
 test('server.updateSettings reaches the next connection, not the live one', async () => {
   // The two stacks do not advertise the same SET of settings (h2lean sends the full set it has
-  // in effect, node sends an empty first frame -- see the header comment in lib/server.js), so
+  // in effect, node sends an empty first frame -- see the header comment in lib/server/server.js), so
   // what is compared is the effect of the call: after it, a new connection must be told
   // max_concurrent_streams = 7, and the session that was already open must still be running.
   for (const impl of [nodeHttp2, h2lean]) {

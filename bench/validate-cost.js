@@ -2,17 +2,17 @@
 // through a benchmark where OS noise swamps it.
 //
 // The point of the numbers: the validator runs when a request *shape* is first seen, and
-// its verdict is cached with the shape (lib/session.js _processHeaders), so steady-state
+// its verdict is cached with the shape (lib/server/Http2ServerSession.js _processHeaders), so steady-state
 // traffic pays a property read. The arm that matters is therefore the one where the shape
 // cache cannot help -- a client that varies a header on every request -- and that is what
 // this measures: one call per request, over a field list of the size a real GET carries.
 'use strict';
-const { Http2Session } = require('../lib/session');
+const { Http2ServerSession } = require('../lib/server/Http2ServerSession');
 
 // A session object is not needed to validate fields: _requestProblem only reads
 // localSettings. Building one would drag the whole frame layer in here.
 const fake = { localSettings: { enableConnectProtocol: false } };
-const validate = Http2Session.prototype._requestProblem;
+const validate = Http2ServerSession.prototype._requestProblem;
 
 // h2load's GET: three pseudo-headers, an authority, and the fields a browser-ish client
 // adds. Names arrive interned and lower case, which is what the scan sees.

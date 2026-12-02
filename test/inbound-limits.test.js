@@ -1376,7 +1376,7 @@ test('KNOWN DIVERGENCE: an answer queued in the same batch as a refusal goes out
   const oursGot = (await once(h2lean, undefined, true, trailer, 700)).verdict;
   // node's arm is printed and not pinned: whether its response escapes, and with which reset code
   // the refusal then reaches the peer, is nghttp2's write-batch timing. h2lean's arm has the same
-  // kind of race since the unread-request auto-close (lib/stream.js _maybeAutoClose): the three
+  // kind of race since the unread-request auto-close (lib/Http2Stream.js _maybeAutoClose): the three
   // writes can arrive as separate reads, and if the auto-close RST(NO_ERROR) lands between them,
   // the trailer is discarded silently against the already-closed stream instead of refused -- node
   // discards it in exactly the same window. Both codes are therefore the same verdict: the peer
@@ -1396,7 +1396,7 @@ test('KNOWN DIVERGENCE: an answer queued in the same batch as a refusal goes out
 
 test('an unknown frame type is ignored, not an error', async () => {
   // RFC 9113 5.5. Type 10 is ALTSVC (RFC 7807) and 0xff is unassigned; the request that follows
-  // must be served as if the frame had not arrived. This is also what lib/session.js's
+  // must be served as if the frame had not arrived. This is also what lib/server/Http2ServerSession.js's
   // `default:` branch in _handle() promises -- the branch has no payload parsing at all, so the
   // only thing a test can check is that nothing bad happens.
   for (const type of [10, 99, 0xff]) {
@@ -1558,7 +1558,7 @@ test('maxSessionInvalidFrames: the budget counts the refused requests, the next 
   // alone, INTERNAL_ERROR with an empty debug field and the highest refused id.
   // The interleaved frame of RFC 9113 6.10 is NOT this class: measured on node,
   // one of those is GOAWAY(PROTOCOL_ERROR) at once, budget or no budget -- it
-  // stays a plain _fatal in lib/session.js.
+  // stays a plain _fatal in lib/server/Http2ServerSession.js.
   const DUP_PATH = Buffer.concat([REQ, Buffer.from([0x84])]); // :path repeated
   const writes = [];
   for (let i = 0; i < 5; i++) {

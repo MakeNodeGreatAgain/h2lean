@@ -10,7 +10,7 @@
 // body.
 //
 // What node adds on top is a wire and an event difference that h2lean's client
-// does not have yet, and that the difference list in lib/client-session.js
+// does not have yet, and that the difference list in lib/client/Http2ClientSession.js
 // records: node puts GOAWAY(PROTOCOL_ERROR) on the wire and reports the failure
 // as ERR_HTTP2_ERROR on the stream and on the session (measured,
 // tools/probe-client-pad-bad.js), while h2lean's client ends the session

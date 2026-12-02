@@ -50,7 +50,7 @@ function listen(server) {
   });
 }
 
-// Capture the server Http2Session via the 'session' event and read its .socket while live.
+// Capture the server Http2ServerSession via the 'session' event and read its .socket while live.
 function sessionSurface(lib) {
   return new Promise((resolve, reject) => {
     const server = lib.createServer((req, res) => {

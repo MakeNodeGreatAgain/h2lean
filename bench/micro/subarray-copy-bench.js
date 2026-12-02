@@ -4,8 +4,8 @@
 // for the small sizes that frame payloads have the copy through allocUnsafe wins.
 // Measured on node v26.12.1 (5e6 iterations, medians of 3 runs): 9 B 92.9 -> 53.8 ns,
 // 36 B 84.6 -> 58.4 ns, 180 B 87.4 -> 64.4 ns. Used at the cached block copy
-// (lib/headers.js), the PING payload and the GOAWAY debug data (lib/session.js,
-// lib/client-session.js) and the direct WINDOW_UPDATE write (lib/client-session.js).
+// (lib/headers.js), the PING payload and the GOAWAY debug data (lib/server/Http2ServerSession.js,
+// lib/client/Http2ClientSession.js) and the direct WINDOW_UPDATE write (lib/client/Http2ClientSession.js).
 const N = 5e6;
 for (const len of [9, 36, 180]) {
   const src = Buffer.allocUnsafe(1024);

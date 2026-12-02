@@ -7,8 +7,8 @@
 // decoded -- which is exactly what h2lean did before the validator existed, the point at
 // which node's nghttp2 had been refusing these requests for years.
 'use strict';
-const { Http2Session } = require('../lib/session');
-Http2Session.prototype._requestProblem = function () {
+const { Http2ServerSession } = require('../lib/server/Http2ServerSession');
+Http2ServerSession.prototype._requestProblem = function () {
   return null;
 };
 console.log('validate: OFF (measurement arm)');

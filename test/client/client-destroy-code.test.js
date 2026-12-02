@@ -170,7 +170,7 @@ async function transcript(impl, opts) {
 
 // A plain Error carrying AbortError's name and code. node tests `err instanceof
 // AbortError`, so this is NOT the abort path -- it derives INTERNAL_ERROR like any
-// other error, which is the distinction the class in lib/client-stream.js exists for.
+// other error, which is the distinction the class in lib/client/Http2ClientStream.js exists for.
 function lookalikeAbort() {
   const err = new Error('The operation was aborted');
   err.name = 'AbortError';

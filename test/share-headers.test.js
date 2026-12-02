@@ -167,7 +167,7 @@ test('shareHeaders on: the size limit is still checked for a cached shape', asyn
 // (its own client cannot send them: buildNgHeaderString throws ERR_HTTP2_HEADER_SINGLE_VALUE
 // before anything leaves the process). The differential claim: h2lean reads a repeated
 // field the way node reads it -- the first copy of a field in node's kSingleValueFields
-// set (lib/session.js SINGLE_VALUE_FIELDS), "; " for cookie, the array for set-cookie,
+// set (lib/server/Http2ServerSession.js SINGLE_VALUE_FIELDS), "; " for cookie, the array for set-cookie,
 // ", " for everything else. Joining a single-value field is the CVE-2020-8287 shape on
 // the reading side: whatever translates these fields into HTTP/1.1 lines takes the
 // first copy too, so a joined value is a value no downstream reader agrees with.

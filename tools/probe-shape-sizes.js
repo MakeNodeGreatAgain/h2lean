@@ -6,18 +6,18 @@
 // cache-hit path hashes per request. Cited by OPTIMIZATION.md item 51.
 'use strict';
 const http2 = require('node:http2');
-const { Http2Session } = require('../lib/session.js');
+const { Http2ServerSession } = require('../lib/server/Http2ServerSession.js');
 const h2lean = require('../index.js');
 
 const wholeSizes = [];
 const pieceSizes = [];
-const slot = Http2Session.prototype._shapeSlot;
-Http2Session.prototype._shapeSlot = function (block) {
+const slot = Http2ServerSession.prototype._shapeSlot;
+Http2ServerSession.prototype._shapeSlot = function (block) {
   wholeSizes.push(block.length);
   return slot.call(this, block);
 };
-const slotPieces = Http2Session.prototype._shapeSlotPieces;
-Http2Session.prototype._shapeSlotPieces = function (pieces, from, to) {
+const slotPieces = Http2ServerSession.prototype._shapeSlotPieces;
+Http2ServerSession.prototype._shapeSlotPieces = function (pieces, from, to) {
   pieceSizes.push(to - from);
   return slotPieces.call(this, pieces, from, to);
 };

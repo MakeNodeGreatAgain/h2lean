@@ -1,7 +1,7 @@
 // Calibrated component probe: what the CLIENT response-read delivery mechanism costs, and
 // what a hand-rolled readable would have to reproduce. Decision input for "replace the client
 // Duplex with a bare EventEmitter that emits 'data' synchronously, leaning on HTTP/2 flow
-// control for backpressure" (the server already does exactly that -- lib/stream.js _recvData).
+// control for backpressure" (the server already does exactly that -- lib/Http2Stream.js _recvData).
 //
 //   CHUNKS=8 CSZ=2048 N=20000 node bench/micro/client-readable-cost.js
 //
@@ -10,7 +10,7 @@
 // require('node:stream'), the very classes node's ClientHttp2Stream extends (core.js:2128), so
 // `hand - duplex` is the intrinsic saving against NODE's mechanism, not against a strawman.
 // h2lean's client stream is driven the same way: _onData -> this.push(buf), _read(){} empty
-// (lib/client-stream.js:181/:223). The end-to-end client share is a separate measurement
+// (lib/client/Http2ClientStream.js:181/:223). The end-to-end client share is a separate measurement
 // (OPTIMIZATION.md item 30 / bench/client); this probe is the mechanism, not the whole stack.
 //
 // Arms, identical chunk counts/sizes and a fresh object per request (allocation included):
@@ -39,7 +39,7 @@ const ROUNDS = Number(process.env.ROUNDS || 5);
 const body = Buffer.alloc(CSZ, 0x61);
 let sink = 0; // module-level so async callbacks land and are not dead-code-eliminated
 
-// The client Duplex configuration h2lean actually uses (lib/client-stream.js:47).
+// The client Duplex configuration h2lean actually uses (lib/client/Http2ClientStream.js:47).
 function clientDuplex() {
   return new Duplex({
     allowHalfOpen: true,

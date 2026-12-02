@@ -3,12 +3,12 @@
 //
 // node's Http2Stream extends Duplex (internal/http2/core.js:2128), so a server stream is both a
 // pipe SOURCE (request body -> dest) and a pipe DEST (source -> response body). h2lean's server
-// stream extends `stream.Stream` (lib/stream.js) -- the legacy EventEmitter-derived base, chosen
+// stream extends `stream.Stream` (lib/Http2Stream.js) -- the legacy EventEmitter-derived base, chosen
 // over Duplex on the measurement in OPTIMIZATION.md item 41 -- which supplies pipe() through
 // Stream.prototype.pipe while leaving the Duplex machinery (two state objects, the nextTick read
 // loop) out. The stream is also readable (data/end) and writable (write/end returning a real
 // backpressure boolean, 'drain' emitted when the peer returns flow-control credit in
-// lib/session.js). The three shapes below are what that choice buys and what it does not:
+// lib/server/Http2ServerSession.js). The three shapes below are what that choice buys and what it does not:
 //
 //   * DEST side (`source.pipe(stream)`): pipe() is read off the SOURCE and drives the dest through
 //     write()/end/'drain' -- already present. A body past the send window (102400 octets over the
@@ -19,7 +19,7 @@
 //     `stream.pipe is not a function`.
 //   * SOURCE destroyed mid-pipe: node's Duplex pipe tears the pipe down as
 //     pipe,finish,unpipe,close on the dest (its _destroy pushes null unconditionally,
-//     core.js:2527, and the pipe turns that EOF into dest.end() plus unpipe). lib/stream.js
+//     core.js:2527, and the pipe turns that EOF into dest.end() plus unpipe). lib/Http2Stream.js
 //     now carries that pipe -- its own tracked-dest implementation of node's
 //     Readable.prototype.pipe and the EOF-on-destroy rule -- so the dest teardown is
 //     pinned as parity, not residual.
@@ -220,7 +220,7 @@ test('a source destroyed mid-pipe tears the dest down as node does', async () =>
   assert.strictEqual(ours.rst, node.rst, `h2lean rst: ${JSON.stringify(ours)}`);
   // node's _destroy pushes null unconditionally (core.js:2527) and its Duplex pipe
   // turns that EOF into dest.end() and unpipe: the dest sees pipe,finish,unpipe,close.
-  // lib/stream.js carries that pipe itself -- the tracked dest list and the EOF-on-
+  // lib/Http2Stream.js carries that pipe itself -- the tracked dest list and the EOF-on-
   // destroy rule -- so the teardown is now the same sequence, not the legacy base's
   // pipe,close it stopped at before.
   assert.deepStrictEqual(ours.sinkEvents, ['pipe', 'finish', 'unpipe', 'close'],

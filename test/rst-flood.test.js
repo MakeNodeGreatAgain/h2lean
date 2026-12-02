@@ -1,4 +1,4 @@
-// The rapid-reset budget (lib/session.js _onRst), which is the mitigation for
+// The rapid-reset budget (lib/server/Http2ServerSession.js _onRst), which is the mitigation for
 // CVE-2023-44487: a client opens a stream and resets it immediately, in a loop, and the
 // server pays an allocation, a 'stream' event and a teardown for a 13-octet frame. The
 // concurrency limit does not help -- no stream lives long enough to count against it.
@@ -21,7 +21,7 @@ const assert = require('node:assert');
 const net = require('node:net');
 const f = require('../lib/frames');
 const h2lean = require('../index');
-const { Http2Session } = require('../lib/session');
+const { Http2ServerSession } = require('../lib/server/Http2ServerSession');
 const { listen, closeServer } = require('./diff-harness');
 
 const INTERNAL_ERROR = 2;
@@ -55,7 +55,7 @@ function bucket(tokens) {
       fatal.push(code);
     },
     rst(sid) {
-      Http2Session.prototype._onRst.call(this, sid, 8);
+      Http2ServerSession.prototype._onRst.call(this, sid, 8);
     }
   };
   return new Proxy(target, {
@@ -63,7 +63,7 @@ function bucket(tokens) {
       if (k in t) {
         return t[k];
       }
-      const v = Http2Session.prototype[k];
+      const v = Http2ServerSession.prototype[k];
       return typeof v === 'function' ? v.bind(t) : v;
     }
   });

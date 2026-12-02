@@ -5,7 +5,7 @@
 // does not sink uploads), whose served/sunk deltas are the same-work check.
 //
 // This is the duplex-ee-ab.js measurement with the ee arm gone: the variant that
-// arm measured was retired when lib/client-stream.js was rewritten onto the
+// arm measured was retired when lib/client/Http2ClientStream.js was rewritten onto the
 // server's Stream shape, and the patch that built it no longer applies -- by
 // design (bench/client/duplex-ee-ab.js buildVariant fails loudly on a moved
 // lib). The child is that file's own bench/client/duplex-ee-arm.js with

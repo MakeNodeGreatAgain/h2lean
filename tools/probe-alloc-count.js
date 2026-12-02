@@ -14,10 +14,10 @@
 // Measured on 300 requests of a GET with a five-octet body (this session):
 //
 //   h2lean: 2.05 allocations per request, 1 050 octets
-//     1.01/req   1 031 B   lib/session.js 504   the outbound staging buffer
-//     1.00/req       5 B   lib/stream.js 152    the application's own bytes
+//     1.01/req   1 031 B   lib/server/Http2ServerSession.js 504   the outbound staging buffer
+//     1.00/req       5 B   lib/Http2Stream.js 152    the application's own bytes
 //     0.02/req       0 B   lib/hpack.js 967     a cold encoder cache miss
-//     0.01/req       0 B   lib/session.js 1462  a copy into the header-block cache
+//     0.01/req       0 B   lib/server/Http2ServerSession.js 1462  a copy into the header-block cache
 //
 //   node: 0.00 allocations per request, 0 octets -- all of it in C++.
 //

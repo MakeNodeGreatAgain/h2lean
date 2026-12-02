@@ -12,7 +12,7 @@
 //
 //   OUTSTAT=1 node bench/h2lean-h2.js
 'use strict';
-const { Http2Session, MAX_OUT_BATCH, BODY_MIN } = require('../lib/session');
+const { Http2ServerSession, MAX_OUT_BATCH, BODY_MIN } = require('../lib/server/Http2ServerSession');
 
 const BUCKETS = [128, 1024, 8192, 32768, 65536];
 const s = {
@@ -38,8 +38,8 @@ function install() {
   // histogram of our writes, without patching the transport socket at all. The chunk
   // count has to be read before the call: the batch is taken out of _outQ by the
   // method itself, and the staging buffer joins it as one more chunk on the way out.
-  const writePending = Http2Session.prototype._writePending;
-  Http2Session.prototype._writePending = function () {
+  const writePending = Http2ServerSession.prototype._writePending;
+  Http2ServerSession.prototype._writePending = function () {
     const starts = !this._writing && this._open && this._outLen > 0;
     const chunks = starts
       ? this._outQ.length + (this._stageLen > 0 ? 1 : 0)
@@ -64,8 +64,8 @@ function install() {
     }
   };
 
-  const frame = Http2Session.prototype._frame;
-  Http2Session.prototype._frame = function (type, flags, sid, payload, owned) {
+  const frame = Http2ServerSession.prototype._frame;
+  Http2ServerSession.prototype._frame = function (type, flags, sid, payload, owned) {
     const len = payload === null || payload === undefined ? 0 : payload.length;
     s.frames++;
     // the same rule _frame() applies: a referenced body is never copied, everything
@@ -80,8 +80,8 @@ function install() {
 
   // Bytes handed to the socket whose write callback has not fired yet: they are still
   // alive as far as the peer is concerned, and this is what a peer can make us hold.
-  const onWritten = Http2Session.prototype._onWritten;
-  Http2Session.prototype._onWritten = function () {
+  const onWritten = Http2ServerSession.prototype._onWritten;
+  Http2ServerSession.prototype._onWritten = function () {
     if (this._frozenLen > s.bytesHeld) {
       s.bytesHeld = this._frozenLen;
     }
@@ -92,15 +92,15 @@ function install() {
   // arrived in, and only a frame that is decoded into objects is put in a buffer
   // of its own. These counters say how often that happens and how many octets it
   // covers.
-  const dispatchPieces = Http2Session.prototype._dispatchPieces;
-  Http2Session.prototype._dispatchPieces = function (type, flags, sid, pieces, len) {
+  const dispatchPieces = Http2ServerSession.prototype._dispatchPieces;
+  Http2ServerSession.prototype._dispatchPieces = function (type, flags, sid, pieces, len) {
     s.splitFrames++;
     s.splitBytes += len;
     return dispatchPieces.call(this, type, flags, sid, pieces, len);
   };
 
-  const appendHdr = Http2Session.prototype._appendHdr;
-  Http2Session.prototype._appendHdr = function (buf, start, len) {
+  const appendHdr = Http2ServerSession.prototype._appendHdr;
+  Http2ServerSession.prototype._appendHdr = function (buf, start, len) {
     const before = this._hdr;
     s.hdrAppends++;
     s.hdrBytes += len;

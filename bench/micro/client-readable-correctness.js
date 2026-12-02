@@ -1,6 +1,6 @@
 // Correctness differential for the hand-rolled-client-readable idea: run the SAME four
 // consumption scripts against node's Duplex (what ClientHttp2Stream is) and against a bare
-// EventEmitter that emits 'data' synchronously (what the server stream is, lib/stream.js).
+// EventEmitter that emits 'data' synchronously (what the server stream is, lib/Http2Stream.js).
 // Prints what each delivers and where the hand-rolled one breaks. This is the surface a
 // hand-rolled client would have to rebuild -- the cost side of client-readable-cost.js.
 //

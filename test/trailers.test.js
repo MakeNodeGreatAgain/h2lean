@@ -1,5 +1,5 @@
 // Where END_STREAM goes when a response has trailers, measured frame by frame against
-// node:http2 (lib/stream.js end()/sendTrailers(), lib/session.js _flushBlocked()).
+// node:http2 (lib/Http2Stream.js end()/sendTrailers(), lib/server/Http2ServerSession.js _flushBlocked()).
 //
 // RFC 9113 6.1 and 8.1: a trailing HEADERS block is part of the message *before* the
 // stream closes -- END_STREAM belongs on it, not on the last DATA frame. That ordering is

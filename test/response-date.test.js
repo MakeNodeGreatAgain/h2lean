@@ -1,4 +1,4 @@
-// `date` on a response of the stream API (lib/stream.js respond(), lib/headers.js parse).
+// `date` on a response of the stream API (lib/Http2Stream.js respond(), lib/headers.js parse).
 //
 // node adds the header in the same function that fills in a missing :status --
 // prepareResponseHeadersObject(), internal/http2/core.js:2700-2704:

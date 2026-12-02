@@ -8,7 +8,7 @@
 const net = require('node:net');
 const f = require('../../lib/frames');
 const { Encoder } = require('../../lib/hpack');
-const { ClientHttp2Session } = require('../../lib/client-session');
+const { Http2ClientSession } = require('../../lib/client/Http2ClientSession');
 
 const STREAMS = Number(process.argv[2] || 8);
 const ROUNDS = Number(process.argv[3] || 5);
@@ -68,7 +68,7 @@ const srv = net.createServer((sock) => {
 const dispatched = new Map(), received = new Map(), opened = new Map();
 let trace = [];
 
-const proto = ClientHttp2Session.prototype;
+const proto = Http2ClientSession.prototype;
 const realHandle = proto._handle;
 proto._handle = function (type, flags, sid, buf, start, len) {
   trace.push({ type, flags, sid, len });
@@ -86,7 +86,7 @@ srv.listen(0, '127.0.0.1', () => {
 
   const once = () => new Promise((res) => {
     dispatched.clear(); received.clear(); opened.clear(); trace = [];
-    const sess = new ClientHttp2Session(require('node:net').connect(port, '127.0.0.1'),
+    const sess = new Http2ClientSession(require('node:net').connect(port, '127.0.0.1'),
       {}, 'http', '127.0.0.1');
     sess.on('error', (e) => console.log(`  round ${round}: session error ${e.code || ''} ${e.message}`));
     const pending = { left: STREAMS };

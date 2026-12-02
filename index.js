@@ -2,7 +2,7 @@
 //
 // Servers: h2c and h2s (prior-knowledge, ALPN 'h2'), the `stream` and compat
 // (`request`) APIs. Client: `connect()` + `session.request()` over h2c and h2s
-// (see lib/client.js); server push (pushStream / PUSH_PROMISE) on both sides.
+// (see lib/client/client.js); server push (pushStream / PUSH_PROMISE) on both sides.
 // Deliberately reused from node:http2, because re-typing them would only create
 // drift: the 240 protocol constants and the `sensitiveHeaders` symbol. A peer
 // must see the same rstCode/goawayCode numbers as with node, and user code
@@ -11,13 +11,13 @@
 
 const nodeHttp2 = require('node:http2');
 const { createServer, createSecureServer, performServerHandshake, Http2Server, Http2SecureServer,
-  Http2ServerRequest, Http2ServerResponse } = require('./lib/server');
-const { Http2Session, OUR_DEFAULTS, PEER_DEFAULTS, SETTINGS_BY_ID, ID_BY_SETTING,
-  checkSettings, buildSubmission, submissionValues, extError, received } = require('./lib/session');
+  Http2ServerRequest, Http2ServerResponse } = require('./lib/server/server');
+const { Http2ServerSession: Http2Session, OUR_DEFAULTS, PEER_DEFAULTS, SETTINGS_BY_ID, ID_BY_SETTING,
+  checkSettings, buildSubmission, submissionValues, extError, received } = require('./lib/server/Http2ServerSession');
 const { DATA, HEADERS, PRIORITY, RST_STREAM, SETTINGS, PUSH_PROMISE, PING, GOAWAY,
   WINDOW_UPDATE, CONTINUATION } = require('./lib/frames');
 const { Decoder, Encoder, HPackError } = require('./lib/hpack');
-const { connect } = require('./lib/client');
+const { connect } = require('./lib/client/client');
 
 // node's getPackedSettings (core.js): assertIsObject + validateSettings, then
 // updateSettingsBuffer -- the same packer every submission uses -- so the blob carries
@@ -31,7 +31,7 @@ const { connect } = require('./lib/client');
 // (ENABLE_PUSH), {customSettings: {6: 2}} (ENABLE_CONNECT_PROTOCOL) and
 // {customSettings: {3: 16383}} (MAX_FRAME_SIZE) all return undefined with no throw. The
 // same values through session.settings() abort node natively instead; that divergence is
-// the one lib/client-session.js writes down. The named ranges are already enforced by
+// the one lib/client/Http2ClientSession.js writes down. The named ranges are already enforced by
 // checkSettings, so what can reach here out of definition is a value folded out of
 // customSettings -- and a named value in the same call replaces its fold.
 function nghttp2Accepts(folded) {

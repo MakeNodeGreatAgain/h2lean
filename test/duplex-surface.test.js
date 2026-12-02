@@ -468,7 +468,7 @@ test('compose() chains exactly as node composes a Node-stream tail', async () =>
 test('KNOWN DIVERGENCE: compose() refuses a web stream where node composes it', async () => {
   // node's compose detects web streams and bridges them; h2lean's port drives the chain
   // with its own pipe() over the Node-stream base and throws instead. Stated in
-  // lib/stream.js; pinned so the decision cannot rot into a surprise.
+  // lib/Http2Stream.js; pinned so the decision cannot rot into a surprise.
   const body = async (stream) => {
     const { TransformStream } = require('node:stream/web');
     try {

@@ -10,7 +10,7 @@
 //
 //   node bench/rst-cost.js
 'use strict';
-const { Http2Session } = require('../lib/session');
+const { Http2ServerSession } = require('../lib/server/Http2ServerSession');
 
 // A session with nothing to tear down: the Map lookup misses, which is the cheapest case
 // and therefore the one where a fixed overhead would be most visible. _rstSec is pinned in
@@ -24,7 +24,7 @@ function withoutBucket(sid) {
   return this._streams.get(sid) === undefined;
 }
 
-const withBucket = Http2Session.prototype._onRst;
+const withBucket = Http2ServerSession.prototype._onRst;
 const s = fake();
 const N = 2_000_000;
 const ROUNDS = 4;

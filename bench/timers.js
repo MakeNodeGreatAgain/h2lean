@@ -5,7 +5,7 @@
 //   node bench/timers.js           # 20000 timers, 500 real connections
 //   N=50000 CONNS=1000 node bench/timers.js
 //
-// The refresh path matters most: Http2Session refreshes the idle timeout on every
+// The refresh path matters most: Http2ServerSession refreshes the idle timeout on every
 // socket read, so it runs once per batch per connection for the life of the server.
 'use strict';
 const { createHook } = require('node:async_hooks');
@@ -14,7 +14,7 @@ const fastTimer = require('../lib/fast-timer');
 
 // NATIVE=1 forces the session idle timeout back onto plain timers, so the same
 // script measures both routings. It has to happen before h2lean is required,
-// because lib/session.js picks the functions up at load time.
+// because lib/server/Http2ServerSession.js picks the functions up at load time.
 if (process.env.NATIVE === '1') {
   fastTimer.setTimeout = (cb, delay, arg) => setTimeout(cb, delay, arg);
   fastTimer.clearTimeout = (t) => clearTimeout(t);

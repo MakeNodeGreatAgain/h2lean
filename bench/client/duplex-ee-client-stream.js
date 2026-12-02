@@ -1,6 +1,6 @@
 // EE VARIANT OF ClientHttp2Stream -- A MEASUREMENT VEHICLE, NOT A CANDIDATE.
 // This file is the source of bench/client/duplex-ee-variant.patch: a wholesale
-// replacement of lib/client-stream.js inside the patched copy under
+// replacement of lib/client/Http2ClientStream.js inside the patched copy under
 // out/duplex-ee-variant/ (built and driven by bench/client/duplex-ee-ab.js).
 //
 // The question it exists to answer (OPTIMIZATION.md item 42's reopened hole):
@@ -9,10 +9,10 @@
 // the base class and never a 0 B case -- so the client-side share of the same
 // construction cost was asserted, not measured. This variant removes the base
 // class the same way the server variant added one: `extends Duplex` becomes
-// `extends Stream` (the server's option-A shape, lib/stream.js) and every
+// `extends Stream` (the server's option-A shape, lib/Http2Stream.js) and every
 // Duplex behaviour is re-implemented by hand.
 //
-// The session contract is untouched: every field lib/client-session.js reads or
+// The session contract is untouched: every field lib/client/Http2ClientSession.js reads or
 // writes (`_pending`, `_pendingOff`, `_writeCb`, `_finalCb`, `_headersSent`,
 // `_endSent`, `_reset`, `_closed`, `rstCode`, `aborted`, `endAfterHeaders`,
 // `_waitForTrailers`, `_writableState.finished`, `_readableState.errorEmitted`,
@@ -47,10 +47,10 @@
 //    'drain' fires once when the queue empties.
 //  * once('data') does not flip flowing -- the same gap the server's on()
 //    override carries.
-// Regenerate the patch after ANY edit to lib/client-stream.js or this file,
+// Regenerate the patch after ANY edit to lib/client/Http2ClientStream.js or this file,
 // then verify it still applies (the mutate-guards rule):
-//   git diff --no-index lib/client-stream.js bench/client/duplex-ee-client-stream.js
-//   # fix the two header paths to a/lib/client-stream.js b/lib/client-stream.js
+//   git diff --no-index lib/client/Http2ClientStream.js bench/client/duplex-ee-client-stream.js
+//   # fix the two header paths to a/lib/client/Http2ClientStream.js b/lib/client/Http2ClientStream.js
 //   # and save as bench/client/duplex-ee-variant.patch
 'use strict';
 
@@ -109,7 +109,7 @@ class ClientHttp2Stream extends Stream {
     this._recvUsed = 0;
     // Whether this stream is already in the session's _debt list, i.e. whether the
     // next credit pass has to visit it. Declared here so every stream shares one
-    // V8 object shape; only lib/client-session.js reads or writes it.
+    // V8 object shape; only lib/client/Http2ClientSession.js reads or writes it.
     this._debtMarked = false;
     // Bytes the application has written but that flow control has not yet let us
     // frame; kept by reference so a stalled upload costs no copy.
@@ -357,7 +357,7 @@ class ClientHttp2Stream extends Stream {
     return this;
   }
 
-  // The pump contract (lib/client-session.js _pump): exactly one chunk parked in
+  // The pump contract (lib/client/Http2ClientSession.js _pump): exactly one chunk parked in
   // `_pending` with its `_writeCb`, settled by the session when the windows let it
   // frame; `_finalCb` parked for the END_STREAM behind the body. The hand-written
   // half keeps that shape and adds the serialization the Writable machinery used to
@@ -427,7 +427,7 @@ class ClientHttp2Stream extends Stream {
     }
   }
 
-  // Writable-side corking, as a counting stub -- the server's shape (lib/stream.js
+  // Writable-side corking, as a counting stub -- the server's shape (lib/Http2Stream.js
   // cork()): node's Writable.cork buffers write()/end() and defers the DATA to the
   // wire until corked reaches 0; the vehicle sends straight through. Only the count
   // is observable here.

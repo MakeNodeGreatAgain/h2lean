@@ -20,11 +20,11 @@
 // pool would not.
 'use strict';
 const path = require('node:path');
-const { Http2Session } = require(path.join(__dirname, '..', 'lib', 'session'));
+const { Http2ServerSession } = require(path.join(__dirname, '..', 'lib', 'server', 'Http2ServerSession'));
 
-const origNeed = Http2Session.prototype._need;
+const origNeed = Http2ServerSession.prototype._need;
 
-Http2Session.prototype._commit = function () {
+Http2ServerSession.prototype._commit = function () {
   if (this._stageLen === 0) {
     return;
   }
@@ -34,7 +34,7 @@ Http2Session.prototype._commit = function () {
   this._stageLen = 0;
 };
 
-Http2Session.prototype._need = function (n) {
+Http2ServerSession.prototype._need = function (n) {
   if (this._stage !== null && this._stageLen + n <= this._stage.length) {
     return;
   }

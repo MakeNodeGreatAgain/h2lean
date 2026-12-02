@@ -3,7 +3,7 @@
 //
 //   PRELOAD=bench/no-date.js node bench/h2load.js --server=h2lean --api=stream ...
 //
-// It patches the module-level `block` entry point that lib/stream.js calls, the way
+// It patches the module-level `block` entry point that lib/Http2Stream.js calls, the way
 // bench/no-table.js and bench/no-validate.js patch their own targets. The caller's option
 // object is a fresh literal inside respond(), so setting the flag on it is enough and adds
 // no allocation to the arm being measured.

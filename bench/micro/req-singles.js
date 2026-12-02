@@ -5,7 +5,7 @@
 // and the measured region is exactly the work the call does before any wire
 // work -- the part a validation scheme adds to.
 //   node bench/micro/req-singles.js
-const { ClientHttp2Session } = require('../../lib/client-session');
+const { Http2ClientSession } = require('../../lib/client/Http2ClientSession');
 
 const REQ_HEADERS = {
   ':method': 'GET',
@@ -41,7 +41,7 @@ function bench(label, fn, n = 500_000) {
   return ns;
 }
 
-const session = new ClientHttp2Session(stubSocket, {}, 'http', 'localhost:80');
+const session = new Http2ClientSession(stubSocket, {}, 'http', 'localhost:80');
 bench('request(), strict on (default)', () => {
   globalThis.sink = session.request(REQ_HEADERS);
   // one fixed-length clear per call, identical before and after the change:
@@ -49,7 +49,7 @@ bench('request(), strict on (default)', () => {
   session._queuedReq.length = 0;
 });
 
-const off = new ClientHttp2Session(stubSocket, { strictSingleValueFields: false },
+const off = new Http2ClientSession(stubSocket, { strictSingleValueFields: false },
   'http', 'localhost:80');
 bench('request(), strict off', () => {
   globalThis.sink = off.request(REQ_HEADERS);

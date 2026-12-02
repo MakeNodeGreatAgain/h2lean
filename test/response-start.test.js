@@ -169,7 +169,7 @@ test('write() then end() keeps the headers first and closes with END_STREAM', as
   const got = await both((stream) => {
     stream.write('x'); stream.end('body');
   });
-  // RST(0) on BOTH arms: the unread-request auto-close (lib/stream.js
+  // RST(0) on BOTH arms: the unread-request auto-close (lib/Http2Stream.js
   // _maybeAutoClose) -- node closes the stream the application finished whose
   // request nobody read, and h2lean does the same now.
   assert.strictEqual(got[0].wire,

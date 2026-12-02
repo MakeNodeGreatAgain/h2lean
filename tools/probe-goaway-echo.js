@@ -4,7 +4,7 @@
 // own) and the server closes in the same tick, so the answer lands in the window between the
 // session's teardown and the socket's. node's session is destroyed when its graceful close
 // completes (internal/http2/core.js: handle.ongracefulclosecomplete -> kMaybeDestroy), h2lean's
-// when the GOAWAY is written (lib/session.js: close() -> _maybeFinishClose), and the answer is
+// when the GOAWAY is written (lib/server/Http2ServerSession.js: close() -> _maybeFinishClose), and the answer is
 // read only if it arrives before that. The outcome is therefore a race on BOTH stacks.
 //
 //   node tools/probe-goaway-echo.js [rounds]

@@ -21,7 +21,7 @@ const port = Number(opt.port || 8961);
 const body = Number(opt.body || 262144);
 
 const lite = require('../../index');
-const { ClientHttp2Session } = require('../../lib/client-session');
+const { Http2ClientSession } = require('../../lib/client/Http2ClientSession');
 
 const NAMES = {};
 for (const k of ['DATA', 'HEADERS', 'PRIORITY', 'RST_STREAM', 'SETTINGS', 'PUSH_PROMISE',
@@ -36,19 +36,19 @@ function trace(which, type, flags, sid, len) {
 }
 
 // inbound frames: wrap _handle. outbound: wrap _frame.
-const handle = ClientHttp2Session.prototype._handle;
-ClientHttp2Session.prototype._handle = function (type, flags, sid, buf, start, len) {
+const handle = Http2ClientSession.prototype._handle;
+Http2ClientSession.prototype._handle = function (type, flags, sid, buf, start, len) {
   trace('<', type, flags, sid, len);
   return handle.call(this, type, flags, sid, buf, start, len);
 };
-const frame = ClientHttp2Session.prototype._frame;
-ClientHttp2Session.prototype._frame = function (type, flags, sid, payload, owned) {
+const frame = Http2ClientSession.prototype._frame;
+Http2ClientSession.prototype._frame = function (type, flags, sid, payload, owned) {
   const len = payload === null || payload === undefined ? 0 : payload.length;
   trace('>', type, flags, sid, len);
   return frame.call(this, type, flags, sid, payload, owned);
 };
-const pump = ClientHttp2Session.prototype._pump;
-ClientHttp2Session.prototype._pump = function (stream) {
+const pump = Http2ClientSession.prototype._pump;
+Http2ClientSession.prototype._pump = function (stream) {
   if (global.DEBUG_PUMP) {
     console.log(`      pump sid=${stream.id} conn=${this._connSendWin} stream=${stream._sendWin} pending=${stream._pending === null ? 'no' : stream._pending.length}`);
   }
@@ -56,8 +56,8 @@ ClientHttp2Session.prototype._pump = function (stream) {
 };
 // The credit side of the same story: what each read batch owes and what it actually
 // puts on the wire.
-const creditRecv = ClientHttp2Session.prototype._creditRecv;
-ClientHttp2Session.prototype._creditRecv = function () {
+const creditRecv = Http2ClientSession.prototype._creditRecv;
+Http2ClientSession.prototype._creditRecv = function () {
   const owed = [];
   for (const s of this._streams.values()) {
     if (s._recvUsed) {
@@ -70,23 +70,23 @@ ClientHttp2Session.prototype._creditRecv = function () {
     + ` connWin=${this._connRecvWin} streams=${this._streams.size}`);
   return creditRecv.call(this);
 };
-const wu = ClientHttp2Session.prototype._windowUpdate;
-ClientHttp2Session.prototype._windowUpdate = function (sid, inc) {
+const wu = Http2ClientSession.prototype._windowUpdate;
+Http2ClientSession.prototype._windowUpdate = function (sid, inc) {
   const before = this._stageLen + (this._outQ.length ? 1 : 0) * 0;
   const r = wu.call(this, sid, inc);
   console.log(`      _windowUpdate sid=${sid} inc=${inc} staged=${this._stageLen - before}`
     + ` outLen=${this._outLen} inBatch=${this._inBatch} writing=${this._writing}`);
   return r;
 };
-const commit = ClientHttp2Session.prototype._commit;
-ClientHttp2Session.prototype._commit = function () {
+const commit = Http2ClientSession.prototype._commit;
+Http2ClientSession.prototype._commit = function () {
   if (this._stageLen > 0) {
     console.log(`      commit ${this._stageLen} bytes -> _outQ`);
   }
   return commit.call(this);
 };
-const flush = ClientHttp2Session.prototype._flush;
-ClientHttp2Session.prototype._flush = function () {
+const flush = Http2ClientSession.prototype._flush;
+Http2ClientSession.prototype._flush = function () {
   console.log(`      flush outLen=${this._outLen} queued=${this._outQ.length}`);
   return flush.call(this);
 };

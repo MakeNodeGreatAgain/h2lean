@@ -19,7 +19,7 @@
 'use strict';
 const http2 = require('node:http2');
 const h2lean = require('../index');
-const { Http2Session: Session, MAX_OUT_BATCH, BODY_MIN } = require('../lib/session');
+const { Http2ServerSession: Session, MAX_OUT_BATCH, BODY_MIN } = require('../lib/server/Http2ServerSession');
 
 const SIZE = Number(process.argv[2] || 262144);
 const REQS = Number(process.argv[3] || 20);

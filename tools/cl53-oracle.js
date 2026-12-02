@@ -12,7 +12,7 @@
 // call shapes the validator sees.
 'use strict';
 
-// the hybrid now in lib/session.js
+// the hybrid now in lib/server/Http2ServerSession.js
 function clPast53(value) {
   const len = value.length;
   if (len < 16) {

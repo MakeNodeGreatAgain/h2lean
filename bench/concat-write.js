@@ -18,11 +18,11 @@
 // the other -- both arms pay the identical timer cost.
 'use strict';
 const path = require('node:path');
-const { Http2Session } = require(path.join(__dirname, '..', 'lib', 'session'));
+const { Http2ServerSession } = require(path.join(__dirname, '..', 'lib', 'server', 'Http2ServerSession'));
 
 if (process.env.CONCAT === '1') {
-  const orig = Http2Session.prototype._writePending;
-  Http2Session.prototype._writePending = function () {
+  const orig = Http2ServerSession.prototype._writePending;
+  Http2ServerSession.prototype._writePending = function () {
     if (this._outLen === 0 || !this._open || this._writing) {
       return orig.call(this);
     }
@@ -64,8 +64,8 @@ let chunkSum = 0;
 let batchBytesSum = 0;
 let chunkMax = 0;
 const hist = Object.create(null);
-const inner = Http2Session.prototype._writePending;
-Http2Session.prototype._writePending = function () {
+const inner = Http2ServerSession.prototype._writePending;
+Http2ServerSession.prototype._writePending = function () {
   const starts = !this._writing && this._open && this._outLen > 0;
   const chunks = starts ? this._outQ.length + (this._stageLen > 0 ? 1 : 0) : 0;
   inner.call(this);
