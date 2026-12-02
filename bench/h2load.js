@@ -11,6 +11,7 @@
 //   node bench/h2load.js --server=h2lean --tls --duration=10         # h2s + records
 //   node bench/h2load.js --server=h2lean --resp=262144 --winbits=18  # 256 KB window
 //   node bench/h2load.js --server=h2lean --shape=0 --enc-table=1     # decoder-heavy
+//   node bench/h2load.js --server=h2lean --uniq --uniqval=hex32      # encoder-heavy
 
 // PRELOAD=<file> starts the server process with `node -r <file>`, which is how a
 // measurement arm is switched without touching the server script or the library:
@@ -74,6 +75,12 @@ if (opt.shape === '0') {
 // header block can be reused -- the case of a server that echoes a request id.
 if (opt.uniq) {
   env.UNIQ = '1';
+}
+// --uniqval=hex32 lengthens the unique response value from a sequence number to
+// 32 octets, so the server's Huffman encoder runs on a material number of bytes
+// per request instead of on a 1-7 digit counter.
+if (opt.uniqval) {
+  env.UNIQVAL = String(opt.uniqval);
 }
 
 let postFile = null;

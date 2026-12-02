@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.17.3] - 2026-11-29
+### Measured
+- **Huffman encoder emits octets with integer shifts instead of floating-point division.** The eight-bit table from item 66 cannot be transposed to the encoder (symbol → code is already a direct lookup); what was expensive there was the per-octet division by `POW2[nbits]`. The accumulator now stays below 2³¹, with a split path for the rare 19–30 bit codes. Encoder granularity: 7-digit counter 56.4 → 27.8 ns, 32-octet hex 344.4 → 112.7, header line 316.9 → 103.4, four more shapes 2–3.4×, all byte-identical on 20 000 fuzz strings over every byte value and 200 000 strings against the pre-change function. Paired ABBA ×6, `GC=1`, one session, pre-change worktree against the new tree (only `lib/hpack.js` differs): default `--uniq` 1.78–1.92 against 1.76–1.84 µs/req — overlapping, no claim for that shape; with a 32-octet unique value (`--uniq --uniqval=hex32`) **2.54–2.74 → 2.08–2.25 µs/req**, ranges disjoint, zero failed requests. `OPTIMIZATION.md` item 67. 496 + 94 tests, lint, mutate-guards green; node 26.12.1 only, the 22/24 matrix is left to CI.
+
 ## [0.17.2] - 2026-11-29
 ### Measured
 - **Eight-bit Huffman decode table, kept after a corrected workload.** Item 59 rejected it because h2load's byte-identical request blocks hit the session's whole-block cache (`lib/session.js:3170`), so the decoder ran 128 times over millions of requests; `--uniq` varies responses, not requests. With `shapeCache: false` and the client encoder table capped at 1 (`--shape=0 --enc-table=1`), the decoder runs 2–10 times per request. Paired ABBA ×4, `GC=1`, one session, pre-change worktree against the table tree (only `lib/hpack.js` differs): heavy 6-field workload **7.70–7.83 → 5.33–5.39 µs/req**, light **1.68–1.79 → 1.54–1.64**, ranges disjoint, zero failed requests. Decode-granularity ABBA ×4: ratios 0.382 / 0.413 / 0.363; 1 497 046 differential fuzz cases, zero mismatches. `OPTIMIZATION.md` item 66; item 59 corrected.

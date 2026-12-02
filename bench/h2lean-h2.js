@@ -22,6 +22,16 @@ const TLS = process.env.TLS === '1';
 // because the header path is the one the compat API pays per request, and the
 // interesting case is the one where the headers never repeat.
 const UNIQ = process.env.UNIQ === '1';
+// A/B knob: make the unique response value 32 octets long, so the encoder's
+// Huffman loop is a material share of each request.
+const UNIQVAL = process.env.UNIQVAL || 'seq';
+function uniqueValue() {
+  if (UNIQVAL === 'hex32') {
+    const s = String(++seq);
+    return s + '0123456789abcdef0123456789abcdef'.slice(0, 32 - s.length);
+  }
+  return String(++seq);
+}
 // TICK=batch opts the session into the batched tick pump (lib/fast-tick.js), the
 // way an application that passes batchNextTick: true runs.
 const TICK = process.env.TICK === 'batch';
@@ -78,7 +88,7 @@ const compatHandler = (req, res) => {
   req.on('error', () => {});
   req.resume();
   handled++;
-  res.writeHead(200, UNIQ ? { ...COMPAT_HEADERS, 'x-req': String(++seq) } : COMPAT_HEADERS);
+  res.writeHead(200, UNIQ ? { ...COMPAT_HEADERS, 'x-req': uniqueValue() } : COMPAT_HEADERS);
   res.end(RESP_BODY);
 };
 
@@ -97,7 +107,7 @@ if (API !== 'compat') {
       stream.resume();
     }
     handled++;
-    const headers = UNIQ ? { ...RESP_HEADERS, 'x-req': String(++seq) } : FROZEN;
+    const headers = UNIQ ? { ...RESP_HEADERS, 'x-req': uniqueValue() } : FROZEN;
     if (RESP_BODY) {
       stream.respond(headers);
       stream.end(RESP_BODY);
