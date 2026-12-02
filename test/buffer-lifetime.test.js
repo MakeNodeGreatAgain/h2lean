@@ -18,8 +18,9 @@
 // read the first half. A read that coalesced both halves would leave the frame whole
 // and the test would pass without testing anything -- it can never fail spuriously.
 //
-// The event shape differs between the stacks -- node emits the payload alone, h2lean
-// emits (ack, payload) -- so the reader is per stack and what is compared is the bytes.
+// Both stacks emit ('ping', payload) and answer a PING|ACK with a callback rather than an
+// event, so the payload arrives as the first argument on either side and nothing has to be
+// normalised away to compare the bytes (pinned case by case in test/ping-validation.test.js).
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -38,9 +39,6 @@ function frame(type, flags, sid, payload) {
 // The four payloads. The second and the fourth are the split ones.
 const PINGS = ['11111111', 'ABCDEFGH', '33333333', 'IJKLMNOP'];
 
-// The payload out of a 'ping' event. node hands it over alone (internal/http2/core.js,
-// onPing()); h2lean hands it over after the ack flag.
-const readPing = (impl) => (impl === nodeHttp2 ? (p) => p : (ack, p) => p);
 
 // ---- server side ----------------------------------------------------------------
 
@@ -97,9 +95,8 @@ function drive(port) {
 async function serverRun(impl) {
   const kept = [];
   const srv = impl.createServer();
-  const read = readPing(impl);
   srv.on('session', (session) => {
-    session.on('ping', (...args) => kept.push(read(...args)));
+    session.on('ping', (payload) => kept.push(payload));
   });
   srv.on('error', () => {});
   const port = await listen(srv);

@@ -3,6 +3,51 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.13.2] - 2026-11-25
+
+### Fixed
+
+- **`session.ping()` is node's method end to end, on both halves** — argument prologue,
+  return value, event shape, callback contract and answer attribution. Every verdict read
+  out of node v26.12.1's bundled `internal/http2/core.js` and `internal/validators`, and
+  every wire behaviour pinned differentially against a live node pair in
+  `test/ping-validation.test.js` (a 30-case matrix run through the client and the server
+  session of each stack).
+  - The prologue is node's order: destroyed session → `ERR_HTTP2_INVALID_SESSION`; a
+    function in the payload slot is the callback; validation runs only `if (payload)`, so
+    `0`, `-0`, `NaN`, `''`, `null` and `false` send a PING while a string, a bare
+    `ArrayBuffer`, an `Array`, an object, a bigint and a symbol throw; the accepted shapes
+    are `isArrayBufferView` at `byteLength === 8`, so `new Uint16Array(4)` passes and a
+    7-byte `DataView` does not; `validateFunction` on the callback is **unconditional** —
+    unlike `settings()`, `ping(buf8)` with no callback throws.
+  - **A short payload put uninitialised pool octets on the wire.** The client session
+    built its body with `Buffer.allocUnsafe(8)` and copied `min(len, 8)` octets, so a raw
+    peer read `4142cfda77000000` — somebody else's frame bytes — for the input `'AB'`. The
+    length check now refuses the call before a body is built, and a caller-named payload
+    always goes out as the eight octets of the *view* (a view that starts at octet 8 of its
+    store is pinned).
+  - Answers are attributed **in submission order**, not by matching octets. Measured with a
+    raw peer that acknowledges only the second of two outstanding pings: node fires the
+    *first* callback with the second ping's octets as its pong and leaves the second to the
+    teardown cancellation. The payload-keyed registry here paired them the other way and
+    silently dropped a callback whenever an application pinged twice with the same octets.
+  - The `'ping'` event carries the payload alone (`(false, payload)` on the server half
+    before) and fires **only for a PING without the ACK flag** — a pong is a callback, not an
+    event. The client half emitted no `'ping'` at all for a peer PING; it now does.
+  - An answered ping callback is `(null, duration, pong)` with a millisecond number and the
+    echoed Buffer, and `destroy()` cancels the outstanding ones with
+    `ERR_HTTP2_PING_CANCEL` off the synchronous path — unfired in `destroy()` and on
+    `process.nextTick`, fired by `setImmediate`. The server half called back with
+    `(payload)`; outstanding pings are now a bounded queue on the session rather than one
+    `once('ping')` listener per ping, which both leaves the application's own handler alone
+    and stops eleven unanswered pings reaching `MaxListeners`.
+  - `ping()` returns node's submit result, the boolean `true` — not `this` (server) and not
+    the payload Buffer (client).
+  - Not pinned: the octets of a ping the caller did not name. node chooses them in its C++
+    layer and h2lean sends zeros; node's generator was observed to cost two of six same-tick
+    calls a frame on the wire, which is a property of that generator and not of any contract
+    an application can hold.
+
 ## [0.13.1] - 2026-11-25
 
 ### Measured
