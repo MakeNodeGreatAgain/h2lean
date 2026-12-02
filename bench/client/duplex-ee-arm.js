@@ -22,6 +22,13 @@
 const PORT = Number(process.env.PORT);
 const ARM = process.env.ARM || 'lean';
 const UP = Number(process.env.UP || 0);
+// TICK=batch connects with batchNextTick: true, the way an application that
+// passes that option runs. UNIQ=1 gives every request its own path and x-req
+// value in an unfrozen headers object, the way a client that never repeats a
+// header block runs; without it the shared frozen HEADERS below are used.
+const TICK = process.env.TICK === 'batch';
+const UNIQ = process.env.UNIQ === '1';
+let seq = 0;
 const DURATION = Number(process.env.DURATION || 5000);
 const CONN = Number(process.env.CONN || 8);
 const STREAMS = Number(process.env.STREAMS || 64);
@@ -53,7 +60,13 @@ function once(sess, slot) {
   slot.pending = true;
   let s;
   try {
-    s = sess.request(HEADERS, OPTIONS);
+    // UNIQ keeps the base keys and the same call shape; only the values that a
+    // real client would vary (path, request id) change, and the object is fresh
+    // and unfrozen each call.
+    const h = UNIQ
+      ? { ...HEADERS, ':path': upBody ? '/up/' + (++seq) : '/f/' + (++seq), 'x-req': String(seq) }
+      : HEADERS;
+    s = sess.request(h, OPTIONS);
   } catch {
     slot.pending = false;
     slot.fail++; slot.active = false;
@@ -78,7 +91,7 @@ function once(sess, slot) {
 }
 
 for (let c = 0; c < CONN; c++) {
-  const sess = impl.connect(origin);
+  const sess = impl.connect(origin, TICK ? { batchNextTick: true } : undefined);
   sess.on('error', () => {});
   for (let i = 0; i < STREAMS; i++) {
     const slot = { active: true, pending: false, done: 0, fail: 0 };

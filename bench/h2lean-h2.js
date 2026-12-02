@@ -22,6 +22,9 @@ const TLS = process.env.TLS === '1';
 // because the header path is the one the compat API pays per request, and the
 // interesting case is the one where the headers never repeat.
 const UNIQ = process.env.UNIQ === '1';
+// TICK=batch opts the session into the batched tick pump (lib/fast-tick.js), the
+// way an application that passes batchNextTick: true runs.
+const TICK = process.env.TICK === 'batch';
 let seq = 0;
 const certificates = require('../test/fixtures-tls');
 
@@ -63,7 +66,11 @@ if (process.env.GC === '1') {
   }).observe({ entryTypes: ['gc'] });
 }
 
-const OPTIONS = { shapeCache: SHAPE, shareHeaders: SHARE };
+const OPTIONS = {
+  shapeCache: SHAPE,
+  shareHeaders: SHARE,
+  ...(TICK ? { batchNextTick: true } : null)
+};
 if (TLS) {
   Object.assign(OPTIONS, certificates());
 }

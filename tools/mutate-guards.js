@@ -53,8 +53,8 @@ const anchors = [
   {
     file: 'lib/session.js',
     what: 'session.settings() answers nothing, the way node does',
-    from: '    this._sendSettings();\n    if (cb) {\n      this._tick(cb);\n    }\n  }',
-    to: '    this._sendSettings();\n    if (cb) {\n      this._tick(cb);\n    }\n    return this;\n  }'
+    from: '    this._flush();\n    if (cb) {\n      this._tick(cb);\n    }\n  }',
+    to: '    this._flush();\n    if (cb) {\n      this._tick(cb);\n    }\n    return this;\n  }'
   },
   {
     file: 'lib/session.js',
@@ -251,9 +251,9 @@ const anchors = [
   {
     file: 'lib/session.js',
     what: 'SETTINGS advertises only what the application set, not every local default',
-    from: '    const names = [...this._advertised].filter((k) => ID_BY_SETTING[k] !== undefined\n'
-      + '      && s[k] !== undefined);',
-    to: '    const names = Object.keys(ID_BY_SETTING).filter((k) => s[k] !== undefined);'
+    from: '      if (this._advertised.has(name) && s[name] !== undefined) {\n'
+      + '        values[name] = s[name];\n      }',
+    to: '      if (s[name] !== undefined) {\n        values[name] = s[name];\n      }'
   },
   {
     file: 'lib/session.js',

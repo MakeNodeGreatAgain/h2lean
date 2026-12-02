@@ -382,6 +382,22 @@ side.
     rest of that band is measured but unattributed. The technique stands on the per-frame number;
     the band is reported as a result, not as a mechanism.
 
+58. **`Buffer.concat` keeps both of its lib sites: the manual dispatcher only wins below ~16
+    octets per chunk.** concat has a floor of its own before any octet moves — argument
+    validation, the total pass unless the length is handed in, one `copy` call per chunk with
+    `copyImpl`'s JS-side validation (item 56) — so it looks like the losing arm exactly where the
+    stores win, and that is worth checking rather than assuming. Measured
+    (`bench/micro/concat-idioms.js`, 2- and 8-chunk shapes over 4..16384 octets per chunk, ABBA
+    ×3, medians, node v26.12.1): `allocUnsafe + copyInto` wins at 4–8 octets per chunk (2 chunks:
+    50 vs 64 ns at 4; 8 chunks: 87 vs 151 at 4, 125 vs 154 at 8) and loses from 16 up (8×16: 211
+    vs 151; 8×32: 198 vs 155; 2×4096: 422 vs 401). Passing the known total saves concat's sum
+    pass (~4 ns, stable across runs). Both lib sites sit outside the win zone: `pieceConcat`
+    (`lib/pieces.js`) assembles an inbound header block that arrived in pieces — HPACK fragments
+    of tens to hundreds of octets, at most `MAX_CONTINUATIONS` of them, decoded once per block —
+    and `lib/client-stream.js`'s `read()` gather collects queue entries whose sizes are DATA
+    frames. Both fire rarely and above 16 octets per part, so `Buffer.concat(list, total)` stays
+    and this item changed no line. The 64 KiB-per-chunk rows swing with GC and are not quoted.
+
 ## C. Measured and rejected — do not re-litigate without new evidence
 
 23. **SliderBuffer as an allocation arena, in every path considered.** Node 26

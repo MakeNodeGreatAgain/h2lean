@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.13.6] - 2026-11-25
+
+### Fixed
+
+- **`settings()` on a server session submits only the entries the current call names, as node
+  does.** Every call used to re-advertise the whole accumulated set: `settings({maxFrameSize})`
+  followed by `settings({maxConcurrentStreams})` put `5=32768` then `5=32768,3=5` on the wire,
+  where a node server puts `5=32768` then `3=5` (measured on a live node 26 pair). The delta is
+  node's shape for both halves; `localSettings` keeps the accumulated values the way node's
+  settings buffer slots do, and `settings(undefined)` now submits an empty frame on the server
+  half too. The entries of both halves' initial frames also go out in ascending setting-id order,
+  measured on node for both `createServer({settings})` and `updateSettings()` with two named
+  settings. Pinned as parity in `test/settings-validation.test.js`.
+
 ## [0.13.5] - 2026-11-25
 
 ### Fixed

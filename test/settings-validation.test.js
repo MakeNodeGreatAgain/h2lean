@@ -29,12 +29,10 @@
 // both stacks, and pass for the same reason: the test is `< min || > max`, and every comparison
 // with NaN is false.
 //
-// Two things are pinned as DIFFERENCES rather than as parity, because h2lean does not follow node
-// and asserting equality would hide them: node validates and submits a `customSettings` object of
-// raw id/value pairs (MAX_ADDITIONAL_SETTINGS = 10, internal/http2/util.js) while h2lean ignores
-// that key, and node submits only the entries the CURRENT call names while h2lean re-advertises
-// everything the session has ever been told to advertise. Both are written up in the affected
-// file (the lib/client-session.js header, the _advertised comment in lib/session.js).
+// One wire rule is pinned as parity at the bottom: node submits only the entries the
+// CURRENT call names -- on both stacks, now that lib/session.js does the same. The
+// `customSettings` divergence (node validates and submits raw id/value pairs,
+// MAX_ADDITIONAL_SETTINGS = 10, internal/http2/util.js) stays pinned as a difference.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -279,8 +277,24 @@ test('a call node refuses submits nothing: the throw comes before the SETTINGS f
   }
 });
 
-// The two standing divergences, pinned as differences so closing either one has to come through
-// this file. Both are on the wire, where the application cannot see them but the peer can.
+// The delta wire rule node's submissions take, pinned as parity on both stacks now that
+// lib/session.js does the same. The customSettings divergence stays pinned below as a
+// difference until it is closed. Both are on the wire, where the application cannot see
+// them but the peer can.
+test('a second settings() names only the current call on both stacks', async () => {
+  const two = async (session, frames) => {
+    session.settings({ maxFrameSize: 32768 });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    session.settings({ maxConcurrentStreams: 5 });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    return frames.slice(1).join('|');
+  };
+  const node = await withPeer(nodeHttp2, two);
+  const ours = await withPeer(h2lean, two);
+  assert.strictEqual(node, '5=32768|3=5', `the reference arm: ${node}`);
+  assert.strictEqual(ours, '5=32768|3=5', `ours: ${ours}`);
+});
+
 test('KNOWN DIVERGENCE: customSettings is node-validated and node-submitted, ignored here',
   async () => {
     const once = async (s, fr) => {
@@ -297,19 +311,4 @@ test('KNOWN DIVERGENCE: customSettings is node-validated and node-submitted, ign
     assert.strictEqual(ours[0], 'ok undefined');
     assert.ok(node[1].includes('60000=1'), `the reference arm hid the custom id: ${node[1]}`);
     assert.ok(!ours[1].includes('60000=1'), 'h2lean now advertises a custom setting');
-  });
-
-test('KNOWN DIVERGENCE: a second settings() re-advertises everything here, only the new entry on node',
-  async () => {
-    const two = async (session, frames) => {
-      session.settings({ maxFrameSize: 32768 });
-      await new Promise((resolve) => setTimeout(resolve, 120));
-      session.settings({ maxConcurrentStreams: 5 });
-      await new Promise((resolve) => setTimeout(resolve, 120));
-      return frames.slice(1).join('|');
-    };
-    const node = await withPeer(nodeHttp2, two);
-    const ours = await withPeer(h2lean, two);
-    assert.strictEqual(node, '5=32768|3=5', `the reference arm: ${node}`);
-    assert.strictEqual(ours, '5=32768|5=32768,3=5', `ours: ${ours}`);
   });
