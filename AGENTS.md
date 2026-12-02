@@ -260,3 +260,7 @@ One line each; the measurements, the tried fixes and the standing instruction li
 * `req.pause()`/`req.read()` do not slow the peer down: stream credit is released as the
   buffered body is consumed and connection credit in half-window steps, not per `read()`.
   Documented in `lib/server/compat.js`; closing it would need partial credit accounting.
+* **A refused server push** ends with node throwing `ERR_HTTP2_INVALID_STREAM` on
+  `respond()` and reporting the push request in `sentHeaders`, while h2lean accepts the
+  call and reports the response. The wire and the HPACK table agree; node's own verdict
+  races with the reset, so this is documented in `CONTRIBUTING.md` §5, not pinned.

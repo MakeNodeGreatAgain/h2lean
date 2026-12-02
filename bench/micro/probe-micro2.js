@@ -1,5 +1,4 @@
-// Same three questions as out/probe-micro.js, measured without the noise of the
-// surrounding operations:
+// Three encoder/name questions measured without the noise of the surrounding operations:
 //   1. the pseudo-header test alone, on one string, three spellings;
 //   2. the token test alone, on the field names a request really carries (no
 //      pseudo-headers -- those never reach this check), regex vs the VALID_NAMES cache;
@@ -14,6 +13,14 @@ const { isFieldName } = require('../../lib/headers');
 
 const SINK = { n: 0 };
 const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+// The concat arm needs the announcement as a standalone buffer, the way the old
+// encode path built it. takeSizeUpdate() left lib/hpack.js once the direct write
+// became the only production path.
+function takeStandalone(encoder) {
+  const bytes = Buffer.allocUnsafe(5);
+  return bytes.subarray(0, encoder.takeSizeUpdateInto(bytes, 0));
+}
 
 function time(label, iters, fn) {
   for (let i = 0; i < iters / 10; i++) {
@@ -77,7 +84,7 @@ enc.pendingSize = 4096;
 console.log(`\nsize-update prefix cost, ${N3} requests per arm`);
 time('concat arm: encode + Buffer.concat', N3, () => {
   enc.pendingSize = 4096;
-  const update = enc.takeSizeUpdate();
+  const update = takeStandalone(enc);
   let cap = 0;
   for (let i = 0; i < LIST.length; i += 2) {
     cap += Encoder.maxBytesOf(LIST[i], LIST[i + 1]);

@@ -1,7 +1,9 @@
 // Does the concat-free size-update prefix produce the same octets as before, and does
 // a peer decoder read it correctly? Builds the same block twice for one encoder --
-// once the way _encodeRequest used to (takeSizeUpdate + Buffer.concat), once the way
-// it does now (reserve 5, sizeUpdate in place) -- and feeds both to a fresh Decoder.
+// once the way _encodeRequest used to (standalone announcement + Buffer.concat), once
+// the way it does now (reserve 5, write the announcement in place) -- and feeds both
+// to a fresh Decoder. The old arm keeps its allocation shape locally: takeSizeUpdate()
+// left lib/hpack.js when the direct write became the only production path.
 //   node bench/micro/probe-sizeupdate.js
 'use strict';
 
@@ -21,9 +23,17 @@ function cap(list) {
   return n;
 }
 
+// The historical baseline: a standalone 5-octet announcement, then a concat. The
+// octets still come from the production encoder; only their destination differs.
+function takeStandalone(enc) {
+  const bytes = Buffer.allocUnsafe(5);
+  const end = enc.takeSizeUpdateInto(bytes, 0);
+  return end === 0 ? null : bytes.subarray(0, end);
+}
+
 // old: take + concat
 function encodeOld(enc, list) {
-  const update = enc.takeSizeUpdate();
+  const update = takeStandalone(enc);
   const buf = Buffer.allocUnsafe(cap(list));
   enc.unsettled = false;
   let off = 0;
@@ -33,20 +43,15 @@ function encodeOld(enc, list) {
   return update === null ? buf.subarray(0, off) : Buffer.concat([update, buf.subarray(0, off)]);
 }
 
-// new: take first, reserve its length, encode behind it, copy the update to the front
+// new: reserve the largest announcement, write it in place, encode behind it — the
+// shape both the server's block() and the client's _encodeRequest() use now.
 function encodeNew(enc, list) {
-  const update = enc.takeSizeUpdate();
-  const ul = update === null ? 0 : update.length;
-  const buf = Buffer.allocUnsafe(ul + cap(list));
+  const buf = Buffer.allocUnsafe(5 + cap(list));
   enc.unsettled = false;
-  let off = ul;
+  let off = enc.takeSizeUpdateInto(buf, 0);
   for (let i = 0; i < list.length; i += 2) {
     off = enc.write(buf, off, list[i], list[i + 1], false);
   }
-  if (ul === 0) {
-    return buf.subarray(0, off);
-  }
-  update.copy(buf, 0);
   return buf.subarray(0, off);
 }
 

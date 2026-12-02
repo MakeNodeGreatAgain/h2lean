@@ -3,6 +3,34 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.4] - 2026-12-02
+### Changed
+- **HPACK size updates are written straight into the destination on both paths.** The
+  server's `block()` reserves five scratch octets and lets `takeSizeUpdateInto()` consume
+  the pending change there; the client's `_encodeRequest()` does the same in the staging
+  buffer. The octets on the wire are unchanged. `Encoder#takeSizeUpdate()` is removed: the
+  unit test and the microbenches were its only callers and now capture the same octets with
+  `takeSizeUpdateInto()` into a local five-octet buffer; the test still pins announce-once,
+  cache invalidation and peer decoding. This supersedes the 0.19.2 note that the client
+  request path still called it. `Encoder#literal()` and `hdr.encode()` stay for the
+  header-path microbenches. The otherwise unused `headers.hasBadValue` export and its stale
+  comment are gone too. No performance claim: neither path is in the paired matrix.
+- **A refused server push is now a documented KNOWN DIVERGENCE.** When the client resets a
+  promised stream before the callback answers it, node throws `ERR_HTTP2_INVALID_STREAM`
+  from `respond()` and keeps the push request in `sentHeaders`; h2lean accepts the call and
+  reports the response. node's own verdict changes with the reset timing, so the case is
+  written up in `CONTRIBUTING.md` §5 rather than pinned by a flaky differential test.
+
+### Fixed
+- **A refused PUSH_PROMISE no longer advances the HPACK encoder.** The promised stream's
+  `respond()` used to call `hdr.block()` even though its HEADERS can never reach the peer,
+  inserting a dynamic-table entry the client never saw; the parent's next block then
+  risked `COMPRESSION_ERROR`. It now calls `hdr.prepare()`, which fills `sentHeaders` from
+  the parsed block without encoding. Measured against a live node v26.12.1 server: with
+  the refusal known before `respond()`, the parent's next HEADERS is byte-identical to a
+  session that never built the discarded block; when node does get the pushed HEADERS onto
+  the wire, its encoder advances and the parent sends `88 be`. No speed claim.
+
 ## [0.19.3] - 2026-12-01
 ### Changed
 - **Client request HEADERS are HPACK-encoded straight into the session staging buffer.** The size update and every field line go into the stage, with the frame headers inserted in place from the last CONTINUATION backwards; the refusal path and the one owned cache snapshot per headers object keep their buffers. Paired ABBA x3, 8 x 64, 6 s with a fresh headers object per request (`UNIQUE_HEADERS=1`): 0 B `arrayBuffers` 2.61 against 0.86 MB and `external` 5.75 against 3.61 MB in all six pairs, RSS 157.92 against 154.45 MB in five; `cpuPerReq` 4.3627 against 4.3864 us/req in 0 B and 12.4189 against 12.3531 in 16 KiB, both inside the arms' spread, so no speed claim. This workload is the one where the old per-request block allocation existed; the usual shared-headers-object workload already avoided it. `test/client/client-direct-write.test.js`, `OPTIMIZATION.md` item 72.

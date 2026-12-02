@@ -640,8 +640,8 @@ const anchors = [
   {
     file: 'lib/headers.js',
     what: 'a dynamic table size update is written in front of the block it announces',
-    from: '  const at = update === null ? 0 : update.length;\n  const end = encodeAt(parsed, enc, at);\n  if (at !== 0) {\n    copyInto(scratch, 0, update, 0, update.length);\n  }\n  if (cacheable',
-    to: '  const at = 0;\n  const end = encodeAt(parsed, enc, at);\n  if (at !== 0) {\n    copyInto(scratch, 0, update, 0, update.length);\n  }\n  if (cacheable'
+    from: '  const at = enc.takeSizeUpdateInto(scratch, 0);\n  const end = encodeAt(parsed, enc, at);\n  if (cacheable',
+    to: '  enc.takeSizeUpdateInto(scratch, 0);\n  const at = 0;\n  const end = encodeAt(parsed, enc, at);\n  if (cacheable'
   },
   {
     file: 'lib/server/Http2ServerSession.js',

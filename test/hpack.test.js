@@ -6,6 +6,14 @@ const {
   nameBytesSize
 } = require('../lib/hpack');
 
+// The encoder writes the announcement straight into the caller's buffer now; keep a
+// local capture so the peer decoder can be fed exactly the octets that went on the wire.
+function takeUpdate(enc) {
+  const dst = Buffer.allocUnsafe(5);
+  const end = enc.takeSizeUpdateInto(dst, 0);
+  return end === 0 ? null : dst.subarray(0, end);
+}
+
 test('huffman: encoding of www.example.com matches RFC 7541 C.3', () => {
   const src = Buffer.from('www.example.com', 'latin1');
   const dst = Buffer.allocUnsafe(64);
@@ -268,17 +276,17 @@ test('encoder: a table size change is restated, an unchanged one is not', () => 
   }
   assert.ok(enc.size > 0);
   assert.deepStrictEqual(live(dec), live(enc), 'warm-up drifted');
-  assert.strictEqual(enc.takeSizeUpdate(), null, 'nothing pending before the change');
+  assert.strictEqual(takeUpdate(enc), null, 'nothing pending before the change');
 
   // The same number the peer already advertised: no announcement, no eviction.
   enc.setPeerTableSize(4096);
-  assert.strictEqual(enc.takeSizeUpdate(), null, 'an unchanged setting says nothing new');
+  assert.strictEqual(takeUpdate(enc), null, 'an unchanged setting says nothing new');
 
   // A smaller one: our table shrinks, and the peer's context has to be told where.
   enc.setPeerTableSize(64);
-  const update = enc.takeSizeUpdate();
+  const update = takeUpdate(enc);
   assert.ok(update !== null && (update[0] & 0xe0) === 0x20, 'a 001xxxxx size update');
-  assert.strictEqual(enc.takeSizeUpdate(), null, 'and it is announced once');
+  assert.strictEqual(takeUpdate(enc), null, 'and it is announced once');
   assert.strictEqual(enc.cache.size, 0, 'cached bytes may name an index that just moved');
 
   // the same peer decoder that has been tracking us: a fresh one would have an empty
@@ -297,7 +305,7 @@ test('encoder: a table size change is restated, an unchanged one is not', () => 
   const wide = new Encoder(4096, 1024);
   wide.setPeerTableSize(8192);
   assert.strictEqual(wide.maxSize, 1024, 'the cap holds');
-  const w = wide.takeSizeUpdate();
+  const w = takeUpdate(wide);
   assert.ok(w !== null && (w[0] & 0xe0) === 0x20, 'we announce the smaller table we keep');
 });
 

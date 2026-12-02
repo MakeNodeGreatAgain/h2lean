@@ -314,14 +314,21 @@ The convention in one paragraph: the paired matrix is the unit of proof; every c
     `package.json` plus both version fields in `package-lock.json` (the top-level one and
     `packages[""]`). The bump is not a separate later step and not conditional on some
     other release event — an entry committed without it is an unfinished change
-    (`AGENTS.md` §9). New public surface → minor, fixes and parity work only → patch, a
-    removed or renamed export or a changed default → major;
+    (`AGENTS.md` §9). Version by what the change adds, not by its commit prefix: a new
+    public function, option, event or constant → **minor** (`reuseBuffers` and
+    `stagingPool` were minors); a fix, a parity change, a performance change or an
+    internal cleanup in shipped code → **patch**, whether or not public surface is
+    added; a removed or renamed export or a changed default → **major**;
   * sections `Added` / `Changed` / `Fixed` / `Measured`;
   * record anything observable from outside: new API surface, changed event order, changed
     limit, changed wire behaviour, a performance result **with its paired numbers and its
-    noise**;
-  * do not record a pure internal refactor that changes nothing observable — that belongs
-    in the commit message only.
+    noise**. A performance change is recorded even when it adds no public surface and no
+    wire shape changes — including when the measured CPU difference is inside the noise;
+    `AGENTS.md` §2 still governs whether a speed claim may be made.
+  * every change to shipped code (`lib/`, `index.js`) is released: a dead-code removal or a
+    refactor with no observable effect is a patch, not a non-event. No bump and no entry go
+    to work confined to `test/`, `bench/`, `tools/`, documentation or generated artifacts —
+    that stays in the commit message only.
 * Do not commit generated artifacts: `out/`, `profs*/`, `*.cpuprofile`, `.DS_Store`.
   `lib/hpack-data.js` is generated but is committed on purpose — it is the table the
   encoder/decoder needs at require time and regenerating it needs the tools.
@@ -542,3 +549,27 @@ the decision, the measurements and the pins. None of them is a to-do list.
   responses whose `sentHeaders` is never read, and preserving the frozen-object identity
   the block cache needs — a hot-path change that has not been measured, so it stays here
   as a decision rather than an unfinished fix.
+* **A refused server push: node throws on `respond()`, h2lean accepts it.** When the client
+  resets a promised stream before the server's `pushStream()` callback answers it, node's
+  nghttp2 has already closed that stream: `respond()` throws `ERR_HTTP2_INVALID_STREAM`,
+  `headersSent` stays false and `sentHeaders` remains the push-promise request map. h2lean
+  sets `_blockRefused` on the promised stream at construction and lets the callback's
+  `respond()` and `end()` submit into nothing, so it answers normally, sets `headersSent`
+  true and reports the response map. Measured against a live node v26.12.1 server with a
+  raw client sending `RST_STREAM(7)` for the pushed id: when the refusal is known before
+  `respond()`, the parent stream's next HEADERS is byte-identical to a control session
+  that never built the discarded block; in a case where the callback's HEADERS for the
+  pushed id does reach the wire before the reset is processed, the parent's next HEADERS
+  is `88 be` — an indexed reference into the dynamic table — because node's encoder
+  advanced. h2lean now calls `hdr.prepare()` on the refused branch
+  (`lib/server/Http2ServerStream.js`), which fills `hdr.sent` for `sentHeaders` without
+  encoding a block, so the encoder does not advance when no HEADERS reaches the peer and
+  the peer cannot be desynchronised. The remaining difference is observable only through
+  the throw and the two getters; there is no extra frame and no wire-level divergence.
+  node's verdict is itself timing-dependent — a race of about a millisecond makes it
+  accept `respond()` and report the response map exactly as h2lean does — so a
+  deterministic differential pin is not available (`test/upstream/push.test.js` pins the
+  generic `ERR_HTTP2_INVALID_STREAM` after a session destroy, and
+  `test/server-push.test.js` pins the refused push's teardown, not this call). Making
+  h2lean throw on `_blockRefused` would match one timing outcome and break the other, so
+  this stays a documented divergence.
