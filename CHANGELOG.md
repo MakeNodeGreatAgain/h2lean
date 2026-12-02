@@ -3,6 +3,23 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.16.0] - 2026-11-28
+
+### Added
+
+- **`pending` and `sentInfoHeaders` on `ClientHttp2Stream`.** node's base-`Http2Stream`
+  getters, previously absent on the client stream. `pending` answers the question node's
+  `kID === undefined` answers (internal/http2/core.js:2264) from h2lean's own queueing
+  state: `true` while the request waits behind a connecting session or a concurrency
+  slot, `false` once the HEADERS are framed, and `false` stays through close. The queued
+  id itself (node `undefined`, h2lean a reserved number) remains a documented divergence.
+  `sentInfoHeaders` reads `undefined` for a client stream's whole life — node's
+  `kInfoHeaders` is populated only by the server's `additionalHeaders()` (core.js:3284),
+  and receiving a 103 or a 100 writes nothing there, measured on a live node client.
+  The server stream keeps its plain `pending` field and its live `sentInfoHeaders`
+  (both already matched node's observable values). Pinned differentially in
+  `test/client/client-stream-surface.test.js`.
+
 ## [0.15.0] - 2026-11-28
 
 ### Added

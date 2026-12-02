@@ -893,3 +893,72 @@ test('close() closes with the code, defers the teardown, validates like node', a
     ], `the measured verdicts, verbatim: ${JSON.stringify(r, null, 1)}`);
   });
 });
+
+test('pending and sentInfoHeaders read what node reads, queued and after the response', async () => {
+  // The drive() helper issues the request synchronously after connect(), so the
+  // stream is still queued at body() entry: node's id does not exist yet
+  // (pending true), h2lean has reserved the id but not opened the stream
+  // (the pending getter answers from _opened). The server arm sends a 103
+  // before the 200: node's sentInfoHeaders reads kInfoHeaders, which only the
+  // server's own additionalHeaders() populates -- receiving a 1xx writes
+  // nothing there, so the client getter reads undefined through the whole
+  // exchange on both stacks.
+  await both('pending and sentInfoHeaders', async (stream) => {
+    const queued = {
+      pending: stream.pending,
+      sentInfoHeaders: stream.sentInfoHeaders === undefined ? 'undef' : 'set',
+      pendingIn: 'pending' in stream,
+      infoIn: 'sentInfoHeaders' in stream
+    };
+    const status = await new Promise((resolve) => {
+      stream.on('response', (h) => resolve(h[':status']));
+    });
+    // the body is nobody's business here, but the close is: an unread response
+    // body keeps the stream open on both stacks, so release it before waiting
+    stream.resume();
+    await settleClose(stream);
+    return {
+      queued,
+      status,
+      after: {
+        pending: stream.pending,
+        sentInfoHeaders: stream.sentInfoHeaders === undefined ? 'undef' : 'set'
+      }
+    };
+  }, (node, label) => {
+    assert.strictEqual(node.queued.pending, true, `${label}: a queued request is pending`);
+    assert.strictEqual(node.queued.sentInfoHeaders, 'undef',
+      `${label}: no sentInfoHeaders before the response`);
+    assert.strictEqual(node.queued.pendingIn, true, `${label}: pending is on the prototype`);
+    assert.strictEqual(node.queued.infoIn, true,
+      `${label}: sentInfoHeaders is on the prototype`);
+    assert.strictEqual(node.status, 200, `${label}: the 103 did not end the exchange`);
+    assert.strictEqual(node.after.pending, false, `${label}: an opened stream is not pending`);
+    assert.strictEqual(node.after.sentInfoHeaders, 'undef',
+      `${label}: a received 103 does not fill sentInfoHeaders`);
+  }, (s) => {
+    s.additionalHeaders({ ':status': 103 });
+    s.respond({ ':status': 200 });
+    s.end('ok');
+  });
+});
+
+test('a queued stream destroyed before it opens reads pending true, like node', async () => {
+  // The comment on the pending getter carries this claim; here it is pinned:
+  // node's queued stream has no kID, and destroying it before requestOnConnect
+  // runs never assigns one, so pending stays true through the teardown;
+  // h2lean's _opened stays false for the same reason. The server arm never
+  // responds -- the reset is the client's doing.
+  await both('queued destroy pending', async (stream) => {
+    const queued = stream.pending;
+    stream.destroy();
+    await settleClose(stream);
+    return { queued, after: stream.pending };
+  }, (node, label) => {
+    assert.strictEqual(node.queued, true, `${label}: queued and pending at entry`);
+    assert.strictEqual(node.after, true,
+      `${label}: a stream destroyed before it opens never stops being pending`);
+  }, () => {
+    // no response: the client reset is the whole scenario
+  });
+});
