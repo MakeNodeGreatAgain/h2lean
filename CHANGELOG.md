@@ -3,6 +3,11 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.6] - 2026-12-02
+### Fixed
+- **`maxSessionMemory` charges the right stream size and the session's buffers.** The per-stream record was documented as ~800 octets from an indirect trip-point estimate; `sizeof(Http2Stream)` compiled against the v26.12.1 headers is 360, and node also charges nghttp2's own per-stream allocation to the same budget. h2lean now uses 491 for the record (360 plus a 131-octet allowance derived from the live trip point), opens the budget with its persistent buffers (`_fragHdr`, `_hdrPrefix`, the initial staging buffer) and charges the header assembly buffer when it is allocated or grown, as node charges `sizeof(Http2Session)` and the memory nghttp2 tracks. A first HEADERS larger than 8 KiB is now allocated at its final size instead of allocating 8 KiB and immediately discarding it for a doubled buffer; the client session had the same redundant allocation.
+- The `maxSessionMemory` differential test keeps node's ENHANCE_YOUR_CALM refusals pinned. On h2lean those refusals can share a fatal batch with the queued responses and be discarded with it, so the test pins the GOAWAY and the callback-failure error instead of requiring an RST on the wire.
+
 ## [0.19.5] - 2026-12-02
 ### Fixed
 - **`maxSessionMemory` now bounds inbound streams.** node charges `sizeof(Http2Stream)` per live stream and name + value + 32 per retained header (node_http2.cc); h2lean ignored the option. It now refuses a stream it cannot account for with `RST_STREAM(ENHANCE_YOUR_CALM)`, escalates after `maxSessionRejectedStreams` refusals to `ERR_HTTP2_ERROR` / "The user callback function failed" with GOAWAY(INTERNAL_ERROR) when one is sent, and releases the charge when the stream leaves. Default 10 decimal MB, `Math.max(1, …)` on the option, from util.js and node_http2.h. The exact trip point depends on node's C++ struct size and on how many frames shared one socket read, so `test/inbound-limits.test.js` pins the wire shape and the error rather than a stream count. A node 26 client with a 1 MB budget and 3000 unanswered requests refuses none of them, so the client keeps accepting the option without a budget of its own.
