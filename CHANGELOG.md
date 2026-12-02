@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.14.2] - 2026-11-28
+
+### Fixed
+
+- **The server session now emits `'localSettings'` on every SETTINGS ACK and fires its
+  callback on ACK instead of nextTick.** `settings()` queues callbacks in `_settingsAcks`;
+  the SETTINGS ACK handler applies ackValues, calls `cb(null, localSettings, duration)`
+  (monotonic clock ms), and emits `'localSettings'`. Pending entries are cancelled with
+  `ERR_HTTP2_SETTINGS_CANCEL` on destroy. Matches node's measured behaviour.
+
 ## [0.14.1] - 2026-11-28
 
 ### Fixed

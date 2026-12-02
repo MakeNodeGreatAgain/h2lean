@@ -53,8 +53,8 @@ const anchors = [
   {
     file: 'lib/session.js',
     what: 'session.settings() answers nothing, the way node does',
-    from: '    this._flush();\n    if (cb) {\n      this._tick(cb);\n    }\n  }',
-    to: '    this._flush();\n    if (cb) {\n      this._tick(cb);\n    }\n    return this;\n  }'
+    from: '    this._flush();\n    if (cb) {\n      // Queue the callback: it fires when THIS submit\'s ACK arrives, alongside\n      // \'localSettings\' emission. Measured on a live node 26 server: two ACKs\n      // produced two \'localSettings\' events and one callback, in the order event,\n      // callback. The duration is a monotonic clock reading in milliseconds.\n      this._settingsAcks.push({ cb, values: settings ? buildSubmission(\n        submissionValues(settings), settings.customSettings).ackValues : [] });\n    }\n  }',
+    to: '    this._flush();\n    if (cb) {\n      // Queue the callback: it fires when THIS submit\'s ACK arrives, alongside\n      // \'localSettings\' emission. Measured on a live node 26 server: two ACKs\n      // produced two \'localSettings\' events and one callback, in the order event,\n      // callback. The duration is a monotonic clock reading in milliseconds.\n      this._settingsAcks.push({ cb, values: settings ? buildSubmission(\n        submissionValues(settings), settings.customSettings).ackValues : [] });\n    }\n    return this;\n  }'
   },
   {
     file: 'lib/session.js',
