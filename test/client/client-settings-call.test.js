@@ -44,9 +44,9 @@
 //     ERR_HTTP2_INVALID_SESSION because the session is already gone.
 //
 // KNOWN DIVERGENCE, not pinned here: node also accepts a `customSettings` object of raw
-// id/value pairs and puts those entries on the wire; h2lean submits the seven standard
-// settings only (lib/client-session.js header). The destroy() GOAWAY that node sends and
-// h2lean does not is a separate gap, so the never-ACK case compares the SETTINGS frames
+// id/value pairs and puts those entries on the wire alongside the seven standard ones;
+// h2lean does the same now (lib/client-session.js). The destroy() GOAWAY that node sends
+// and h2lean does not is a separate gap, so the never-ACK case compares the SETTINGS frames
 // and the session error, not the whole wire.
 'use strict';
 const test = require('node:test');

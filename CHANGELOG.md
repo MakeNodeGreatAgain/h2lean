@@ -3,6 +3,55 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.14.0] - 2026-11-27
+
+### Added
+
+- **`customSettings` and `remoteCustomSettings`, node-shaped on both halves.** The option's
+  `{ id: value }` entries ride the SETTINGS frame with their raw numeric ids and are
+  validated the way node's `internal/http2/util.js` does: the value must be a plain object
+  with at most `MAX_ADDITIONAL_SETTINGS = 10` entries, ids `0..0xffff`, values
+  `0..kMaxInt` (`connect()`, `createServer()`, `session.settings()`; the error shapes are
+  node's — `RangeError` with `.min/.max/.actual` for range failures, plain
+  `ERR_HTTP2_TOO_MANY_CUSTOM_SETTINGS` for the count). The two known fold ids behave as
+  node's packer folds them: id 6 lands as maxHeaderListSize (and its maxHeaderSize mirror),
+  id 5 goes out as wire id 5, so `customSettings: { 5: 20000 }` and a named maxFrameSize
+  produce the same bytes node produces. `localSettings.customSettings` accumulates every
+  entry ever submitted, and `remoteSettings.customSettings` carries the received entries
+  whose ids were DECLARED via `remoteCustomSettings` (again booling id 8's value the way
+  node's getSettings does and double-reporting id 8 under both names).
+- **`getPackedSettings()` / `getUnpackedSettings()` accept and produce the custom section.**
+  Packing writes a plain-object `customSettings` into the wire payload in its for-in order,
+  after the named entries; unpacking turns unknown ids back into a `customSettings` object
+  under their numeric keys, turns the two flags into booleans and fills the id 6 pair. The
+  argument is any `ArrayBufferView` with a `length` (node's test; a DataView is refused),
+  and `options.validate` re-runs the full validation on the result.
+
+### Fixed
+
+- **A default `maxHeaderSize` no longer overwrites the caller's `maxHeaderListSize` through
+  the alias.** The settings-slot alias (maxHeaderSize wins whenever the two differ) read a
+  merged defaults bag on an initial submission: node v26's `getDefaultSettings()` carries
+  `maxHeaderSize: 65535`, and a server created with `settings: {maxHeaderListSize: 48}`
+  then advertised `6=65535` and enforced no list limit at all, where node advertises
+  `6=48` and refuses the oversized blocks (measured both stacks, RST\(ENHANCE_YOUR_CALM\)).
+  The alias now moves only a `maxHeaderSize` the application named itself; the deprecation
+  warning and the alias-first rule in `settings()` are unchanged.
+- **`createServer()` lets a caller-mutated `settings` object through cleanly.** The option
+  bag is copied before the value reaches the sessions, so a caller mutating the object
+  between `createServer()` and the next connection no longer changes that session's
+  initial SETTINGS frame.
+- **A numeric `settings.maxHeaderSize` is mirrored into `localSettings.maxHeaderListSize`,**
+  the way node's settings buffer slots do, instead of the mirror staying undefined.
+- **`enableConnectProtocol` reaches `localSettings` as a boolean** in both directions.
+- **`getPackedSettings()` refuses `customSettings` that cannot survive packing** (values
+  above the 32-bit wire ceiling), instead of silently truncating them.
+- **`getUnpackedSettings()` accepts DataView and TypedArray input alike** against node's
+  own check, and a `Uint8Array` argument reads the same octets a `Buffer` over the same
+  memory does.
+- **session.settings(customSettings) verdicts match node for 14 input shapes, measured on a
+  live node 26 pair** (pinned as parity in `test/custom-settings.test.js`).
+
 ## [0.13.6] - 2026-11-25
 
 ### Fixed

@@ -251,9 +251,9 @@ const anchors = [
   {
     file: 'lib/session.js',
     what: 'SETTINGS advertises only what the application set, not every local default',
-    from: '      if (this._advertised.has(name) && s[name] !== undefined) {\n'
-      + '        values[name] = s[name];\n      }',
-    to: '      if (s[name] !== undefined) {\n        values[name] = s[name];\n      }'
+    from: '    if (advertised !== undefined && !advertised.has(name)) {'
+      + '\n      continue;\n    }',
+    to: ''
   },
   {
     file: 'lib/session.js',

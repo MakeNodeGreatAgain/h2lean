@@ -30,9 +30,7 @@
 // with NaN is false.
 //
 // One wire rule is pinned as parity at the bottom: node submits only the entries the
-// CURRENT call names -- on both stacks, now that lib/session.js does the same. The
-// `customSettings` divergence (node validates and submits raw id/value pairs,
-// MAX_ADDITIONAL_SETTINGS = 10, internal/http2/util.js) stays pinned as a difference.
+// CURRENT call names -- on both stacks, now that lib/session.js does the same.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -278,8 +276,7 @@ test('a call node refuses submits nothing: the throw comes before the SETTINGS f
 });
 
 // The delta wire rule node's submissions take, pinned as parity on both stacks now that
-// lib/session.js does the same. The customSettings divergence stays pinned below as a
-// difference until it is closed. Both are on the wire, where the application cannot see
+// lib/session.js does the same. Both are on the wire, where the application cannot see
 // them but the peer can.
 test('a second settings() names only the current call on both stacks', async () => {
   const two = async (session, frames) => {
@@ -295,20 +292,18 @@ test('a second settings() names only the current call on both stacks', async () 
   assert.strictEqual(ours, '5=32768|3=5', `ours: ${ours}`);
 });
 
-test('KNOWN DIVERGENCE: customSettings is node-validated and node-submitted, ignored here',
-  async () => {
-    const once = async (s, fr) => {
-      const before = fr.length;
-      const verdict = shape(() => s.settings({ customSettings: { 60000: 1 } }));
-      await new Promise((resolve) => setTimeout(resolve, 120));
-      return [verdict, fr.slice(before).join('|')];
-    };
-    const node = await withPeer(nodeHttp2, once);
-    const ours = await withPeer(h2lean, once);
-    // neither stack throws, so the difference is only visible on the wire: node puts the raw
-    // id/value pair in the frame, h2lean sends the frame without it
-    assert.strictEqual(node[0], 'ok undefined');
-    assert.strictEqual(ours[0], 'ok undefined');
-    assert.ok(node[1].includes('60000=1'), `the reference arm hid the custom id: ${node[1]}`);
-    assert.ok(!ours[1].includes('60000=1'), 'h2lean now advertises a custom setting');
-  });
+test('customSettings submits raw id/value pairs on both stacks', async () => {
+  const once = async (s, fr) => {
+    const before = fr.length;
+    const verdict = shape(() => s.settings({ customSettings: { 60000: 1 } }));
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    return [verdict, fr.slice(before).join('|')];
+  };
+  const node = await withPeer(nodeHttp2, once);
+  const ours = await withPeer(h2lean, once);
+  // neither stack throws; both stacks put the raw id/value pair on the wire
+  assert.strictEqual(node[0], 'ok undefined');
+  assert.strictEqual(ours[0], 'ok undefined');
+  assert.ok(node[1].includes('60000=1'), `the reference arm should contain the custom id: ${node[1]}`);
+  assert.ok(ours[1].includes('60000=1'), `h2lean must also submit the custom id: ${ours[1]}`);
+});

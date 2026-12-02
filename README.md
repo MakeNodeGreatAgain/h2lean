@@ -101,7 +101,7 @@ Where behavior deliberately differs from node, it is **documented, measured, and
 npm install h2lean
 ```
 
-Requires Node.js **≥ 20** (verified against v26.12.1). Zero runtime dependencies — `lib/` imports nothing but `node:` builtins.
+Requires Node.js **≥ 20** (verified against v22, 24 and 26). Zero runtime dependencies — `lib/` imports nothing but `node:` builtins.
 
 ## 🚀 Getting Started
 

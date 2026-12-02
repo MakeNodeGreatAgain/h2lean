@@ -12,38 +12,98 @@
 const nodeHttp2 = require('node:http2');
 const { createServer, createSecureServer, performServerHandshake, Http2Server, Http2SecureServer,
   Http2ServerRequest, Http2ServerResponse } = require('./lib/server');
-const { Http2Session, OUR_DEFAULTS, PEER_DEFAULTS, SETTINGS_BY_ID, ID_BY_SETTING } = require('./lib/session');
+const { Http2Session, OUR_DEFAULTS, PEER_DEFAULTS, SETTINGS_BY_ID, ID_BY_SETTING,
+  checkSettings, buildSubmission, submissionValues, extError, received } = require('./lib/session');
 const { DATA, HEADERS, PRIORITY, RST_STREAM, SETTINGS, PUSH_PROMISE, PING, GOAWAY,
   WINDOW_UPDATE, CONTINUATION } = require('./lib/frames');
 const { Decoder, Encoder, HPackError } = require('./lib/hpack');
 const { connect } = require('./lib/client');
 
-// The packed SETTINGS blob node's getPackedSettings produces: id/value pairs.
-function getPackedSettings(settings) {
-  const names = Object.keys(settings).filter((k) => ID_BY_SETTING[k] !== undefined);
-  const body = Buffer.alloc(names.length * 6);
-  let n = 0;
-  for (const name of names) {
-    const value = typeof settings[name] === 'boolean' ? (settings[name] ? 1 : 0) : settings[name];
-    body.writeUInt16BE(ID_BY_SETTING[name], n);
-    body.writeUInt32BE(value >>> 0, n + 2);
-    n += 6;
+// node's getPackedSettings (core.js): assertIsObject + validateSettings, then
+// updateSettingsBuffer -- the same packer every submission uses -- so the blob carries
+// the folded customSettings entries, refuses a custom id of 0 with the packer's
+// RangeError and warns on the maxHeaderSize alias, all where node's do. The octet order
+// is the C++ Http2Settings::Init's: named entries ascending by wire id, then the custom
+// section in for-in order.
+// nghttp2's own packer validates the settings it knows (nghttp2_pack_settings_payload,
+// lib/nghttp2_session.c) and node's getPackedSettings surfaces a refusal as
+// `undefined` rather than an error -- measured on v26.12.1: {customSettings: {1: 2}}
+// (ENABLE_PUSH), {customSettings: {6: 2}} (ENABLE_CONNECT_PROTOCOL) and
+// {customSettings: {3: 16383}} (MAX_FRAME_SIZE) all return undefined with no throw. The
+// same values through session.settings() abort node natively instead; that divergence is
+// the one lib/client-session.js writes down. The named ranges are already enforced by
+// checkSettings, so what can reach here out of definition is a value folded out of
+// customSettings -- and a named value in the same call replaces its fold.
+function nghttp2Accepts(folded) {
+  for (const [name, value] of folded) {
+    switch (name) {
+      case 'enablePush':
+      case 'enableConnectProtocol':
+        if (value !== 0 && value !== 1) {
+          return false;
+        }
+        break;
+      case 'initialWindowSize':
+        if (value > 0x7fffffff) {
+          return false;
+        }
+        break;
+      case 'maxFrameSize':
+        if (value < 16384 || value > 0xffffff) {
+          return false;
+        }
+        break;
+    }
   }
-  return body;
+  return true;
 }
 
-function getUnpackedSettings(buf) {
-  const out = {};
-  if (!Buffer.isBuffer(buf)) throw new TypeError('a Buffer is required');
+function getPackedSettings(settings) {
+  checkSettings(settings);
+  const built = buildSubmission(submissionValues(settings), settings?.customSettings);
+  return nghttp2Accepts(built.folded) ? built.body : undefined;
+}
+
+// node's getUnpackedSettings walks the payload once: named ids turn into their settings,
+// the two flags as booleans (`value !== 0`), id 6 fills maxHeaderListSize AND its
+// maxHeaderSize mirror, and everything else -- including id 0, which no submission can
+// produce -- lands in customSettings under its numeric id. The argument is any
+// ArrayBufferView with a `length`, which is node's test (a Buffer or a TypedArray; a
+// DataView has no length and is refused), and options.validate re-runs validateSettings
+// on the result.
+function getUnpackedSettings(buf, options) {
+  if (!ArrayBuffer.isView(buf) || buf.length === undefined) {
+    throw extError('ERR_INVALID_ARG_TYPE',
+      'The "buf" argument must be an instance of Buffer or TypedArray. ' +
+      `Received ${received(buf)}`);
+  }
   if (buf.length % 6 !== 0) {
-    const err = new Error('buffer length must be a multiple of 6');
+    const err = new RangeError('Packed settings length must be a multiple of six');
     err.code = 'ERR_HTTP2_INVALID_PACKED_SETTINGS_LENGTH';
     throw err;
   }
+  // The octets are read through a Buffer over the same memory: a Uint8Array is the same
+  // bytes, and nothing is copied either way.
+  const src = Buffer.isBuffer(buf)
+    ? buf
+    : Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength);
+  const out = {};
   for (let i = 0; i + 6 <= buf.length; i += 6) {
-    const name = SETTINGS_BY_ID[buf.readUInt16BE(i)];
-    if (name === undefined) continue;
-    out[name] = buf.readUInt32BE(i + 2);
+    const id = src.readUInt16BE(i);
+    const value = src.readUInt32BE(i + 2);
+    switch (id) {
+      case 1: out.headerTableSize = value; break;
+      case 2: out.enablePush = value !== 0; break;
+      case 3: out.maxConcurrentStreams = value; break;
+      case 4: out.initialWindowSize = value; break;
+      case 5: out.maxFrameSize = value; break;
+      case 6: out.maxHeaderListSize = out.maxHeaderSize = value; break;
+      case 8: out.enableConnectProtocol = value !== 0; break;
+      default: (out.customSettings ||= {})[id] = value;
+    }
+  }
+  if (options !== undefined && options !== null && options.validate) {
+    checkSettings(out);
   }
   return out;
 }
