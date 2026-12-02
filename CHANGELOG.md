@@ -3,6 +3,19 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.1] - 2026-12-01
+### Fixed
+- **A generic server socket no longer reuses a staging buffer the peer may still hold.**
+  `performServerHandshake` over a `stream.duplexPair()` whose readable side is paused
+  returned each completed stage to the pool at the write callback, while the peer was
+  still holding the very view: 2 of 4 issued buffers were rewritten and the client
+  failed with `ERR_HTTP2_ERROR` (frame larger than its advertised max frame size).
+  Pooling now applies only to `net.Socket` (which includes `tls.TLSSocket`); generic
+  streams keep the original allocate-per-batch path, and `reuseBuffers: false` is
+  unchanged. Paired ABBA x3, 64 clients x 8 threads, 6 s, tree against tree: `plain`
+  1.105 against 1.090 us/req and `--uniq` 1.750 against 1.750 — inside the arms' spread,
+  so this is a correctness fix with no speed claim. `test/server-buffer-ownership.test.js`.
+
 ## [0.19.0] - 2026-12-01
 ### Added
 - **`reuseBuffers` and `stagingPool` options on `connect()`.** `reuseBuffers` defaults to

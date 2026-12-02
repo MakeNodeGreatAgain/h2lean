@@ -525,3 +525,20 @@ the decision, the measurements and the pins. None of them is a to-do list.
   that is every compat response) or a reordering of node's own guards, which then gets the
   after-`'close'` case wrong. Pinned as two explicit expectations in
   `test/upstream/trailers.test.js` rather than folded into a general tolerance.
+* **A caller that mutates its headers object after `respond()` sees the mutation in
+  h2lean's `sentHeaders`, not in node's.** node copies the map in
+  `prepareResponseHeadersObject()` and stores that copy in `kSentHeaders` synchronously
+  inside `respond()` (`internal/http2/core.js:2677-2708`, `:2665`); an array is kept raw and
+  the getter builds the object from it later (`:2225-2253`). h2lean keeps the caller's map
+  in `Http2ServerStream._sentSrc` and builds `hdr.responseView()` lazily at the first
+  getter read, so the getter reflects later writes. Measured in one session against both
+  live servers: `respond({ abc: 'one' })`, then `h.abc = 'TWO'; h.late = 'LATE'` before the
+  first read gives `sentHeaders.abc === 'one'`, `sentHeaders.late === undefined` on node
+  and `'TWO'` / `'LATE'` on h2lean (both null-prototype objects, both with the resolved
+  `:status`). The same laziness keeps the caller's object reachable until the getter runs
+  or the stream is collected; `_sentDate` is not a duplicate calculation — `respond()`
+  already reads `hdr.sent.date` right after the encoder, which also covers a cache hit.
+  Closing this means an eager null-prototype copy on **every** `respond()`, including the
+  responses whose `sentHeaders` is never read, and preserving the frozen-object identity
+  the block cache needs — a hot-path change that has not been measured, so it stays here
+  as a decision rather than an unfinished fix.
