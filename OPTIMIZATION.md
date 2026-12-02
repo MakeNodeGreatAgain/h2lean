@@ -318,6 +318,33 @@ side.
     poolSize buys the request path nothing and risks retention through response
     chunks; left at the default.
 
+56. **An eight-octet payload is filled by stores, not by `buf.copy`.** Item 55 priced a
+    counted loop against `copy` over a size sweep; at the one size the library actually
+    copies with a fixed length, the gap is bigger than the sweep suggested and the shape
+    of the winner is different. Measured (`bench/micro/small-copy-idioms.js`, node
+    v26.12.1, 7 ABBA rounds, medians, src offset 17 so the reads are unaligned):
+    **unroll8 12.1 ns, loop8 13.3 ns, `src.copy(dst, 0, a, a + 8)` 26.0 ns**; at four
+    octets loop4 13.3 against copy4 29.1. Unroll won every round, by ~1 ns over the
+    counted loop, so the fixed form is the one shipped.
+    The idioms that look cheaper and are not, measured in the same run: a raw
+    word copy `writeUInt32LE(readUInt32LE(a))` twice is 26.3–29.8 ns — no better than
+    `copy`, because each read/write pair costs more than the four byte stores it replaces
+    (the single-word `w4` is 16.9, still behind `loop4`); `writeBigUInt64LE(readBigUInt64LE(a))`
+    is 60.9–70.7 ns, dominated by boxing the BigInt. Byte order is irrelevant to these —
+    read LE and write LE is a raw copy — the calls' own validation is what costs.
+    Applied at the two sites whose payload is statically eight octets and whose frame
+    length is guarded to exactly 8 (so a fixed read cannot run off the end, which a
+    truncating `copy` never could): the server PING payload in `lib/session.js` and the
+    client PING ACK pong in `lib/client-session.js`. The guard is load-bearing for the
+    change and is named in both comments.
+    Scope, stated honestly: this is **not** a throughput result. A PING round-trip is not
+    in any bench traffic, so the paired matrix cannot see ~14 ns once per ping — the
+    evidence is the micro at the granularity where the effect acts (§7), and the claim is
+    only that the call is cheaper. What the sweep in item 55 said about the *hot* path
+    stands unchanged: the per-request copies are header blocks of tens of octets, the
+    crossover zone where a loop is a wash and `copy` wins from ~32 up, so `_frame`,
+    `_appendHdr` and the block-cache fill keep their `copy`.
+
 ## C. Measured and rejected — do not re-litigate without new evidence
 
 23. **SliderBuffer as an allocation arena, in every path considered.** Node 26
@@ -869,3 +896,182 @@ side.
    repeated shapes hash ≥16 octets (a shape whose block outgrows the HPACK dynamic table
    re-encodes literals and grows the block): that crossover, not a law, is what this
    item rests on.
+52. **Reusing stream instances through a pool + `_reset()` measures at parity with
+   constructing them — rejected.** The proposal: park spent `Http2Stream` /
+   `ClientHttp2Stream` instances in a WeakRef pool at `_streams.delete` and rebuild a
+   reclaimed one at the accept path instead of running `new Http2Stream(session, sid)`.
+   The idea is dead on three measurements and one hazard:
+   - **The reset ceiling is the constructor.** A `_reset()` cannot re-run `super()`:
+     node's Stream base builds `_readableState`/`_writableState`, which are not
+     exported and hold the inbound buffer lists — reusing one across requests hands
+     stream N's parked octets to stream N+1. The best faithful reset therefore
+     allocates a throwaway base per reuse and copies the two state objects, then
+     rewrites the ~45 own fields. Measured against the real constructor, identical
+     call shapes, ABBA ×4 (`bench/micro/stream-construct.js`, node v26.12.1,
+     3M ops/arm): reset 37.2–41.4 ns against ctor 37.5–42.6 — parity in every round;
+     `new Stream()` alone is 21.3–24.3, so h2lean's own field list is ~16 ns of a ~40 ns
+     construction. The pool lookup (WeakRef deref + validity check) would only add.
+   - **GC halves only because the outer shell is skipped** — ctor 1019/509 collections
+     over 3M ops against reset 488/242 (two rounds each way; absolute counts move with
+     the heap, the ≈2:1 ratio holds in each round pair). At the request level the
+     component is ~40 ns against 2.67 µs/req on the 0 B case — ~1.5% — so even the
+     GC-only win is inside the matrix's drift.
+   - **Identity bleed is app-visible.** A WeakRef pool derefs instances the
+     application may still hold (listener closures, a stream kept in a map); reusing
+     one mutates fields under a live object. node never does that — every open site
+     constructs a fresh stream (core.js:396 server accept, :420 client push, :1902
+     client request, :3037 server push) — and surface-level parity forbids inventing
+     the behavior.
+   - **The field list is a maintenance trap.** Beyond the constructor's ~45 fields the
+     stream grows lazy state (`_flowing`, `_dataRead`, `_decoder`,
+     `_resumeScheduled`, ...); every later field added to either class must be added
+     to the reset too, and one miss is a cross-request state leak of exactly the class
+     SECURITY.md exists for. Inlining node's state construction to dodge the throwaway
+     base duplicates internal/streams for a ~20 ns ceiling.
+   Re-open only with a profile that shows construction as a visible fraction of
+   cpuPerReq — nothing measured so far does.
+53. **Pre-shaping the header object — declare every key, then fill — measures
+   slower than the one-pass build. Rejected.** The reasoning behind the idea holds
+   for an object whose shape is reused: a store to an existing property skips the
+   transition lookup. On a fresh object per request it does not hold — the "first
+   write" happens exactly once either way, and the pre-declaration round turns it
+   into two writes (one with the `null` marker, one with the value) plus a second
+   full pass of name lookups. Measured against the real
+   `ClientHttp2Session.prototype._toObject`, builders verified to agree on values,
+   key order and the sensitive list, ABBA ×4, 5M calls/arm
+   (`bench/micro/hdr-object-preshape.js`, node v26.12.1): the 6-field static
+   response 153.4–159.8 one-pass against 203.8–209.9 ns two-pass, the 8-field GET
+   188.8–195.2 against 249.1–259.9, the 10-field POST with a repeated cookie
+   214.0–240.3 against 283.3–287.5 — the two-pass arm loses every case in every
+   round, by ~50–70 ns. The `null` marker itself is safe (field values are strings,
+   `:status` a number), so the verdict is purely the extra pass: nothing to reuse
+   the shape against. An object retained across requests and refilled would change
+   the arithmetic — and would hand stream N's keys to stream N+1, the same
+   identity-bleed class item 52 rejects.
+54. **The client h2c read path through net.Socket's `onread` option — the real
+   socket-layer win does not compose into cpuPerReq. Rejected.** The idea: since
+   node v12 a Socket may be constructed with `onread`, which installs a user
+   buffer at the C++ handle and calls the callback INSTEAD of building a
+   FastBuffer and pushing it — the whole push → addChunk → 'data' emit machinery
+   is skipped, and node:http2 consumes its reads inside nghttp2's handle and
+   never pays that machinery. The facts that scope it, read out of the bundled
+   net.js and internal/stream_base_commons.js: `onread` is a Socket
+   **constructor** option applied once at `initSocketHandle` — it cannot be
+   retrofitted onto an accepted socket, and the server's `onconnection` builds
+   sockets with a fixed option list while the buffer symbols are module-private,
+   so the server side is unreachable through any public path; the scope is
+   h2lean's own h2c socket in `connect()` only.
+   The raw layer measured (`bench/micro/onread-socket.js`, loopback TCP, ABBA
+   ×4, identical writer, node v26.12.1): the fixed-buffer onread arm moves
+   128 MiB in 19.8–23.6 ms against the 'data' arm's 36.7–38.9 at 16 KiB writes —
+   ~40% under per delivery, 0.17–0.20 against 0.29–0.31 ms/MiB — and 38.2–41.8
+   against 43.3–47.7 per 64 MiB at 1.4 KiB writes (0.58–0.64 against
+   0.66–0.75 ms/MiB). The buffer-as-function arm (a fresh `allocUnsafe` per
+   read, the shape that would spare h2lean the copy-out) lands **at parity with
+   'data'** — and that parity is what pins WHERE the saving lives: it pays the
+   same allocation 'data' pays and still loses nothing to push machinery, so
+   the machinery measures as ≈ nothing at these sizes and the whole delta is
+   the skipped per-read backing allocation. What node allocates per read is
+   measured against the reference binary, not recalled: the 'data' backing is
+   sized to the octets AVAILABLE at the read event, capped at 65536 — a
+   100-octet delivery carries an exactly-100 backing, 8192 available → 8192, a
+   full-buffer 65068-octet delivery still carries 65536 — fresh every delivery,
+   never shared, never pooled. The micro's 40% is that allocation at the
+   streaming shape (socket buffer full → 64 KiB backings: malloc plus
+   first-touch faults plus GC churn); a small response's read allocates a few
+   hundred octets and is already cheap, which is why the gate's header-only
+   cases (GET 0B, POST-up) measured flat. The viable shape is therefore the
+   FIXED buffer, which rewrites octets under anything retained.
+   One interpretation trap the bench now prints past: the two granularities do
+   not measure the same bottleneck, and absolute ns/delivery is not comparable
+   across them — at 1.4 KiB writes every ~64 KiB read implies 45.8 write()
+   calls on the writer against 4.0 at 16 KiB, and the writer (identical across
+   arms within a case) dominates the clock. The within-case arm deltas stay
+   the valid reader-side comparison.
+   The prototype wired the option, copied out at every retention point
+   (`_ownSlice`) and passed the whole suite — and the shipped gate measured
+   **nothing**: three paired runs in one session (conn=8 streams=64 LOAD=5000
+   ROUNDS=4; baseline, prototype, prototype again), the node/lean ratios
+   straddling the baseline on every case — GET 16KB down ×1.832 baseline
+   against ×2.083 and ×1.637 prototype, GET 256KB down ×1.102 against ×1.143
+   and ×1.100, GET 0B ×3.377/×3.370/×3.368 and POST 1KB up ×2.529/×2.607/×2.521
+   flat as expected. The reason the micro saving does not compose: `'data'`
+   semantics promise each delivered chunk is a distinct stable buffer the
+   application may hold for the process lifetime, so with a reused user buffer
+   every octet that outlives the read batch must be copied — and the one
+   retention point that fires on every response body is the DATA hand-over
+   (`_onDataFrame`), one exact-size `allocUnsafe` + `memcpy` per response.
+   The composed arithmetic, once the allocation is attributed correctly: the
+   copy-out re-pays the same exact-size backing allocation the 'data' path
+   would have paid for the same octets, and what onread removes instead —
+   the push/FastBuffer machinery — measured as ≈ nothing. Net ≈ −push + memcpy
+   ≈ +memcpy: nothing to slightly negative, inside the gate's drift, exactly
+   what the three runs straddling the baseline show. Header-only batches copy
+   zero octets, but their reads allocate a few hundred octets and are already
+   cheap, so there is nothing for onread to save there either (POST-up flat).
+   Re-open only with a variant that avoids the copy without breaking the
+   stability contract — inside net.Socket's `onread` shape none exists
+   (buffer-as-function measured at parity above).
+   Two facts learned on the way out, for whoever re-opens this: (a) a header
+   block may span reads with every frame arriving whole — `_hdrPieces` then
+   holds views of two different read chunks (`_appendHdr`), safe today only
+   because 'data' chunks are never rewritten; a reused-buffer read path has
+   three retention points, not two (DATA hand-over, straddling-frame pieces,
+   open header block at `_endBatch`). (b) The old client design that
+   accumulated every read into a shared reused buffer and copied out ALL octets
+   was removed as slow before any item recorded it — this item is not that
+   design's re-litigation: it copies nothing on header-only batches and only
+   retained octets otherwise, and still measures even.
+55. **Native `buf.copy` vs manual copy loops: the ~21 ns floor is the JS
+   validation preamble, and a byte loop only wins below ~50 octets.** Read out
+   of the bundled buffer.js first: `Buffer.prototype.copy` runs `copyImpl`
+   (an `ArrayBufferIsView` test on each side, three integer normalizations with
+   their branches, the start/end range checks) before `_copyActual` hands the
+   range to the C++ `_copy` — so the native arm prices as validation + the
+   JS→C++ transition per call, and memmove only in its per-octet part.
+   Measured (`bench/micro/copy-loop-vs-native.js`, one fixed 64 KiB src/dst,
+   identical call shapes, ABBA ×3, node v26.12.1): **copy** 20.2–20.9 ns flat
+   to 128 octets, 22.8 at 256, 70 at 4096, 690–940 at 65536 — 0.011–0.017
+   ns/octet in the KiB range, ~30× under any JS loop; **byte loop** ~4 ns +
+   ~0.34 ns/octet (5.1 at 4, 13.5 at 32, 45 at 128, 181 at 512, 2.7 µs at
+   8192) — wins while 0.34·n + 4 < copy, i.e. **up to ~48 octets**, loses from
+   64; **word loop** (4 octets/iteration through `Uint32Array` views built
+   inside the timed call — the honest shape, since a varying src's view cannot
+   be hoisted) never wins: ~55 ns fixed for the two view objects, and 0.125
+   ns/octet steady is still 11× above memmove. Run-to-run spread ≤0.7 ns on
+   every row except the two largest sizes, where the 64 KiB arms swing 690–940
+   with GC. What it prices in the lib: the 9-octet `_fragHdr` straddle
+   completions and the 8-octet PING pong would each save ~14 ns from a hand
+   loop — both fire on rare shapes (a frame split across reads, a ping
+   round-trip), far below matrix resolution; the bulk sites (the outbound
+   staging copy, retained-payload copies of item 54's shape) live in the KiB
+   range, which is memmove's side of the line by 30×. `buf.copy` stays the
+   rule; hand-rolled loops belong only under ~50 octets, and only where the
+   shape is hot enough to matter at all.
+   The same question at a RETENTION point — where the product is a fresh buffer
+   and the fill idiom is one of three (`bench/micro/own-slice-idioms.js`, the
+   alloc is inside the timed cost, ABBA ×3): a view `src.subarray(0, n)` ~31–33
+   ns flat; `allocUnsafe(n) + src.copy(o, 0, 0, n)` ~55 ns flat to 128 octets;
+   `allocUnsafe(n) + o[j] = src[j]` ~39–46 ns at 4–16, ~56 at 32, ~77 at 64. Two
+   readings. (1) The view IS cheaper than allocate-and-copy (by the ~24 ns
+   allocUnsafe) — but it is not the same operation: it ALIASES the source and
+   pins its whole backing, so it is legal only where the source never moves.
+   That is exactly the branch the code already takes: h2lean hands `subarray`
+   views wherever the chunk is stable (AGENTS.md §5 — DATA slices, header blocks,
+   `_ownSlice`'s non-owned branch) and reaches for allocate-and-copy ONLY where
+   the buffer must be owned because the app may keep it across a reuse of the
+   source (the PING payload `lib/session.js:1931`, the GOAWAY debug data
+   `lib/session.js:3361`, both pinned by `test/buffer-lifetime.test.js`, both
+   with the choice written in their own comments). On the onread read buffer
+   (item 54) a view there would be rewritten by the next read — ownership is the
+   whole point, so the view is not an available cheaper option, it is a different
+   (wrong) operation. (2) Within the allocate-and-fill path the hand loop beats
+   `.copy` below ~32 octets (39–46 against 55 at 8–16, tie at 32, loses from 64)
+   — so the 8-octet PING and the small GOAWAY debug could save ~10–16 ns each,
+   but both fire once per control frame (a ping round-trip, a session-ending
+   GOAWAY), the same cold-shape class as `_fragHdr`, far below matrix resolution.
+   Net: `subarray` where a view is legal (already done), allocate-and-copy where an
+   owned buffer is required (already done, already priced in the site comments); the
+   loop-into-allocUnsafe saving is real at ≤32 octets and lands only on cold sites, so
+   this item changed no line. The one site later taken on the strength of its own
+   fixed-size measurement is the eight-octet PING payload — see item 56.

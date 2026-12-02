@@ -609,7 +609,11 @@ const anchors = [
     // test/buffer-lifetime.test.js pins the invariant the other way -- it would catch a reused
     // parse buffer through the same four payloads.
     what: 'the PING payload the application keeps is copied out of the frame it arrived in',
-    from: '        const payload = Buffer.allocUnsafe(8);\n        buf.copy(payload, 0, start, start + 8);',
+    from: '        const payload = Buffer.allocUnsafe(8);\n' +
+      '        payload[0] = buf[start]; payload[1] = buf[start + 1];\n' +
+      '        payload[2] = buf[start + 2]; payload[3] = buf[start + 3];\n' +
+      '        payload[4] = buf[start + 4]; payload[5] = buf[start + 5];\n' +
+      '        payload[6] = buf[start + 6]; payload[7] = buf[start + 7];',
     to: '        const payload = buf.subarray(start, start + 8);'
   },
   {
@@ -621,7 +625,11 @@ const anchors = [
   {
     file: 'lib/client-session.js',
     what: 'the pong a ping callback keeps is copied out of the frame it arrived in',
-    from: '            const pong = Buffer.allocUnsafe(8);\n            buf.copy(pong, 0, start, start + 8);',
+    from: '            const pong = Buffer.allocUnsafe(8);\n' +
+      '            pong[0] = buf[start]; pong[1] = buf[start + 1];\n' +
+      '            pong[2] = buf[start + 2]; pong[3] = buf[start + 3];\n' +
+      '            pong[4] = buf[start + 4]; pong[5] = buf[start + 5];\n' +
+      '            pong[6] = buf[start + 6]; pong[7] = buf[start + 7];',
     to: '            const pong = buf.subarray(start, start + 8);'
   },
   {
