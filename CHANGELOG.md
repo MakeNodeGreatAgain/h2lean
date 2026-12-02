@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.15.0] - 2026-11-28
+
+### Added
+
+- **`clientError` on `Http2SecureServer`.** A failed TLS handshake — and a client that
+  disconnects before the handshake completes — now reaches the application the way node's does:
+  the `tls.Server` machinery's `tlsClientError` (err, tlsSocket) is re-emitted as `clientError`
+  (err, socket), and the socket is destroyed with the error when nothing listens for
+  `clientError` (node's `onErrorSecureServerSession`, `internal/http2/core.js`, subscribed in
+  the constructor). `tlsClientError` itself was already emitted — h2lean's secure server
+  extends `tls.Server` — the bridge was the missing piece. Measured against live node 22, 24
+  and 26 servers: both events fire, `clientError` first, `ERR_SSL_HTTP_REQUEST` for garbage
+  bytes, `ECONNRESET` ("socket hang up") for the early close. Pinned in `test/tls.test.js`.
+
 ## [0.14.3] - 2026-11-28
 
 ### Fixed

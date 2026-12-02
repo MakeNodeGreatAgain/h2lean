@@ -27,6 +27,7 @@ const f = require('../lib/frames');
 const h2lean = require('../index');
 const http2 = require('node:http2');
 const { listen, closeServer } = require('./diff-harness');
+const { NODE_MAJOR } = require('./node-version');
 
 function frame(type, flags, sid, payload) {
   const head = Buffer.alloc(f.HEADER_LEN);
@@ -132,9 +133,13 @@ const CASES = [
   // rule win over the value shape above, so a value that fails BOTH is the hard error
   // (measured on node: bench/micro/probe-value-order.js for the class,
   // tools/probe-validation-parity.js te-lead-ws / cl-lead-ws for the edges).
-  ['te with a leading space', Buffer.concat([GOOD, lit('te', ' trailers')]), 'rst'],
+  // The RST verdict is node 24+ (nghttp2 1.70.0): 20.20.2 and 22.23.5 (1.61.0/1.69.0)
+  // served both cases, so the node arm's want is gated below 24; h2lean follows 26 on
+  // every major (AGENTS.md 1).
+  ['te with a leading space', Buffer.concat([GOOD, lit('te', ' trailers')]), 'rst',
+    { nodeServesBelow: 24 }],
   ['content-length with a leading space',
-    Buffer.concat([GOOD, lit('content-length', ' 5')]), 'rst'],
+    Buffer.concat([GOOD, lit('content-length', ' 5')]), 'rst', { nodeServesBelow: 24 }],
   // the value shapes: RFC 9110 9 method token, RFC 3986 3.1 scheme, RFC 3986 3.2
   // authority. Measured on node, which refuses all three rather than normalising them.
   [':method containing a space',
@@ -169,9 +174,12 @@ const CASES = [
   // check_authority() in nghttp2_http.c is the helper's table without '@' -- userinfo is
   // an HTTP/1.1 shape. Measured on node: :authority with '@' is refused, and a host with
   // '@' is dropped (the field never reaches the handler) while the request is served --
-  // pinned by the field-set test below.
+  // pinned by the field-set test below. The refusal is node 22+ (nghttp2 1.69.0):
+  // 20.20.2 (1.61.0) served the request, so the node arm's want is gated below 22;
+  // h2lean follows 26 on every major (AGENTS.md 1).
   [':authority containing @',
-    Buffer.concat([B(0x82, 0x84, 0x86), lit(':authority', 'user@example.com')]), 'rst'],
+    Buffer.concat([B(0x82, 0x84, 0x86), lit(':authority', 'user@example.com')]), 'rst',
+    { nodeServesBelow: 22 }],
   // host runs through the pseudo-header rules in nghttp2 (the HOST flag of
   // http_request_on_header), where an empty value is the hard error rather than a dropped
   // field -- measured on node (tools/probe-validation-parity.js host-empty). Unlike an empty
@@ -257,11 +265,16 @@ const expect = (v, reached) => (v === 'headers+data' && reached.length === 1 ? '
 for (const impl of [{ name: 'h2lean', mod: h2lean }, { name: 'node', mod: require('node:http2') }]) {
   test(`${impl.name}: ${CASES.length} inbound request cases answer as measured`, async () => {
     const fails = [];
-    for (const [name, block, want] of CASES) {
+    for (const [name, block, want, gate] of CASES) {
+      // h2lean follows the 26 verdict on every major (AGENTS.md 1); the node arm's own
+      // verdict moved with nghttp2 on the gated entries -- below the named major node
+      // serves what 24+/22+ refuses (test/node-version.js records the measurement).
+      const wantHere = impl.name === 'node' && gate && NODE_MAJOR < gate.nodeServesBelow
+        ? 'serve' : want;
       const { verdict, reached } = await drive(impl.mod, block);
       const got = expect(verdict, reached);
-      if (got !== want) {
-        fails.push(`${name}: wanted ${want}, got ${got} (${verdict})`);
+      if (got !== wantHere) {
+        fails.push(`${name}: wanted ${wantHere}, got ${got} (${verdict})`);
       }
     }
     assert.deepStrictEqual(fails, []);

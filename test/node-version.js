@@ -54,6 +54,19 @@ const SAME_TURN_HEADERS_DISCARDED = NODE_MAJOR >= 26;
 // with the same Transform tail. h2lean follows 24/26.
 const COMPOSE_24_SHAPE = NODE_MAJOR >= 24;
 
+// stream.close(0) on a stream whose writable is still open tears the JS stream down on
+// 20/22/26: 'aborted', 'finish', the unread-body EOF, 'close', destroyed true. On 24.22.3
+// the RST_STREAM(NO_ERROR) reaches the peer but the JS stream never finishes -- no 'end',
+// no 'close', state stays OPEN until the session dies (measured on live clients of all
+// four binaries against an h2lean server). The bundled internal/http2/core.js close path
+// (closeStream/finishCloseStream) is byte-identical on 24 and 26; the divergence is in
+// src/node_http2.cc Http2Stream::SubmitRstStream: 24 defers every non-CALM/REFUSED reset
+// through AddPendingRstStream whenever is_receiving(), 26 added
+// `&& available_outbound_length_ == 0` and flushes inline otherwise -- on 24 the deferred
+// flush sends the frame but the stream-close teardown never runs. h2lean tears down on
+// every major (follows 26, AGENTS.md 1).
+const CLOSE0_TEARS_DOWN = NODE_MAJOR !== 24;
+
 module.exports = {
   NODE_MAJOR,
   DEFERRED_REQUEST_ERROR,
@@ -65,5 +78,6 @@ module.exports = {
   STREAM_HWM_64K,
   WINDOW_OVERFLOW_FATAL,
   SAME_TURN_HEADERS_DISCARDED,
-  COMPOSE_24_SHAPE
+  COMPOSE_24_SHAPE,
+  CLOSE0_TEARS_DOWN
 };

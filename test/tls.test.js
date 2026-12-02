@@ -397,3 +397,95 @@ test('retained upload chunks stay intact over TLS', async () => {
   assert.ok(result.chunks > 4, `expected the body split over frames, got ${result.chunks}`);
   assert.strictEqual(result.mismatch, -1, 'a retained chunk was overwritten by a later frame');
 });
+
+// -- TLS handshake failure events --
+
+// What the server emits when the TLS handshake fails (garbage bytes) or the client
+// hangs up before it completes (early close). node's tls.Server machinery emits
+// 'tlsClientError' (err, tlsSocket) -- onSocketTLSError for the handshake error, a
+// synthesized ConnResetException('socket hang up') from onSocketClose for the early
+// close -- and node's Http2SecureServer re-emits it as 'clientError' (err, socket)
+// through onErrorSecureServerSession (internal/http2/core.js), destroying the socket
+// when nothing listens for 'clientError'. Measured on live node servers (22, 24 and
+// 26): both events fire, 'clientError' first (the bridge is the constructor's first
+// listener), the handshake error is ERR_SSL_HTTP_REQUEST, the early close ECONNRESET.
+async function handshakeRun(impl, scenario, listenClientError) {
+  const { key, cert } = certificates();
+  const srv = impl.createSecureServer({ key, cert });
+  const events = [];
+  const sockets = [];
+  const note = (name) => (...args) => {
+    const shaped = args.map((a) => {
+      if (a instanceof Error) {
+        return `Error ${a.code}`;
+      }
+      if (a && typeof a === 'object') {
+        return a.constructor.name;
+      }
+      return String(a);
+    });
+    // the same socket object is pushed once per event that carries it (up to
+    // twice when 'clientError' is listened for); only the no-listener test
+    // reads this array, where each run records exactly one entry
+    if (args[1] && typeof args[1] === 'object') {
+      sockets.push(args[1]);
+    }
+    events.push([name, ...shaped]);
+  };
+  srv.on('tlsClientError', note('tlsClientError'));
+  if (listenClientError) {
+    srv.on('clientError', note('clientError'));
+  }
+  srv.on('session', () => events.push(['session']));
+  srv.on('request', () => events.push(['request']));
+  const port = await listen(srv);
+  await new Promise((resolve) => {
+    const sock = net.connect(port, '127.0.0.1', () => {
+      if (scenario === 'garbage') {
+        sock.write('GET / HTTP/1.1\r\nHost: x\r\n\r\n');
+      } else {
+        sock.end();
+      }
+    });
+    sock.on('error', () => {});
+    sock.on('close', resolve);
+  });
+  await new Promise((r) => setTimeout(r, 100));
+  srv.close();
+  await new Promise((r) => setTimeout(r, 30));
+  return { events, sockets };
+}
+
+test('a failed TLS handshake is reported as clientError and tlsClientError like node', async () => {
+  const node = await handshakeRun(http2, 'garbage', true);
+  const ours = await handshakeRun(h2lean, 'garbage', true);
+  assert.deepStrictEqual(ours.events, node.events);
+  assert.deepStrictEqual(node.events, [
+    ['clientError', 'Error ERR_SSL_HTTP_REQUEST', 'TLSSocket'],
+    ['tlsClientError', 'Error ERR_SSL_HTTP_REQUEST', 'TLSSocket']
+  ]);
+});
+
+test('a client that hangs up before the handshake reports ECONNRESET like node', async () => {
+  const node = await handshakeRun(http2, 'earlyclose', true);
+  const ours = await handshakeRun(h2lean, 'earlyclose', true);
+  assert.deepStrictEqual(ours.events, node.events);
+  assert.deepStrictEqual(node.events, [
+    ['clientError', 'Error ECONNRESET', 'TLSSocket'],
+    ['tlsClientError', 'Error ECONNRESET', 'TLSSocket']
+  ]);
+});
+
+test('with no clientError listener the failed socket is destroyed, like node', async () => {
+  const node = await handshakeRun(http2, 'garbage', false);
+  const ours = await handshakeRun(h2lean, 'garbage', false);
+  assert.deepStrictEqual(ours.events, node.events);
+  // no session and no request ever came into being; the bridge's default
+  // (socket.destroy(err)) plus the handshake failure leave the socket destroyed
+  assert.deepStrictEqual(node.events, [
+    ['tlsClientError', 'Error ERR_SSL_HTTP_REQUEST', 'TLSSocket']
+  ]);
+  for (const socket of [...node.sockets, ...ours.sockets]) {
+    assert.strictEqual(socket.destroyed, true);
+  }
+});

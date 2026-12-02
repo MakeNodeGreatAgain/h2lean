@@ -36,6 +36,7 @@ const { Writable, Transform, PassThrough } = require('node:stream');
 const nodeHttp2 = require('node:http2');
 const h2lean = require('../../index');
 const { closeServer } = require('../diff-harness');
+const { CLOSE0_TEARS_DOWN } = require('../node-version');
 
 // The close of a stream whose exchange already finished can land before the
 // scenario's next await on either stack -- h2lean closes at the EOF that ends
@@ -771,7 +772,13 @@ test('close() closes with the code, defers the teardown, validates like node', a
   // (which finishes -- nothing pending), and the transcript is the pair plus the
   // unread-body EOF ('end' -- node's push(null) on a JS buffer empty at the close)
   // and close.
-  await both('close(0) on a POST with an open body', async (stream) => {
+  // On 24 node's own client submits the RST(NO_ERROR) -- the peer sees it -- but never
+  // finishes the JS teardown (test/node-version.js CLOSE0_TEARS_DOWN: the deferred
+  // SubmitRstStream path sends the frame and skips the stream-close destroy), so the
+  // drive deadline answers and there is no node report to agree with. On that major
+  // h2lean is driven alone and pinned against the 26-measured shape directly; the
+  // differential still runs on 22 and 26.
+  const close0Body = async (stream) => {
     await new Promise((res) => stream.once('response', res));
     const events = [];
     stream.on('aborted', () => events.push('aborted'));
@@ -786,17 +793,27 @@ test('close() closes with the code, defers the teardown, validates like node', a
       events, rst: stream.rstCode, aborted: stream.aborted,
       writableFinished: stream.writableFinished
     };
-  }, (r) => {
+  };
+  const close0Pin = (r) => {
     assert.deepStrictEqual(r.events, ['aborted', 'finish', 'end', 'close'],
       `an open body aborts, finishes and delivers the unread EOF: ${JSON.stringify(r)}`);
     assert.strictEqual(r.rst, 0, 'NO_ERROR');
     assert.strictEqual(r.aborted, true, 'aborted true');
     assert.strictEqual(r.writableFinished, true, 'the end() took');
-  }, null, { ':method': 'POST', ':path': '/' });
+  };
+  if (CLOSE0_TEARS_DOWN) {
+    await both('close(0) on a POST with an open body', close0Body, close0Pin,
+      null, { ':method': 'POST', ':path': '/' });
+  } else {
+    close0Pin(await drive(h2lean, close0Body, null, { ':method': 'POST', ':path': '/' }));
+  }
 
   // The second call is a silent no-op on a closed stream: no second RST, no second
   // teardown, the first code stands.
-  await both('a second close() is a no-op', async (stream) => {
+  // The first call here is close(0), which on 24 never finishes the JS teardown
+  // (CLOSE0_TEARS_DOWN above), so the node arm would ride to the deadline; on that
+  // major h2lean is driven alone against the 26-measured shape.
+  const secondCloseBody = async (stream) => {
     await new Promise((res) => stream.once('response', res));
     const events = [];
     stream.on('error', (e) => events.push(`error:${e.code}`));
@@ -810,11 +827,17 @@ test('close() closes with the code, defers the teardown, validates like node', a
     });
     await closed;
     return { events, rst: stream.rstCode, cbCalls };
-  }, (r) => {
+  };
+  const secondClosePin = (r) => {
     assert.deepStrictEqual(r.events, ['close'], `one teardown: ${JSON.stringify(r)}`);
     assert.strictEqual(r.rst, 0, 'the first code stands');
     assert.strictEqual(r.cbCalls, 0, 'a callback on a closed stream never rides');
-  });
+  };
+  if (CLOSE0_TEARS_DOWN) {
+    await both('a second close() is a no-op', secondCloseBody, secondClosePin);
+  } else {
+    secondClosePin(await drive(h2lean, secondCloseBody));
+  }
 
   // The callback rides 'close' and receives no arguments (measured: cb(0) on node).
   await both('close(code, callback) rides close with no arguments', async (stream) => {
