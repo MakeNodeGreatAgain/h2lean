@@ -3,6 +3,26 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.17.0] - 2026-11-29
+### Added
+- **`writeEarlyHints(hints)` on `Http2ServerResponse`.** node's compat API for a 103
+  informational block (internal/http2/compat.js:944, v26.12.1). The `link` key is
+  validated first, by node's own rules (internal/validators.js:528): a string or an
+  array of strings matching the link-value grammar, joined with `', '`; an empty array
+  means "nothing to send" and returns `false` without a frame; anything else — including
+  a hints object without `link` — is `ERR_INVALID_ARG_VALUE` with the value formatted by
+  `util.inspect`, as node formats it. The remaining keys are trimmed, lowercased and
+  carried through the same refusal rules an application sees from node, measured against
+  a live node server: a non-token name `ERR_INVALID_HTTP_TOKEN`, a pseudo-header
+  `ERR_HTTP2_PSEUDOHEADER_NOT_ALLOWED`, an undefined or null value
+  `ERR_HTTP2_INVALID_HEADER_VALUE`, a connection-specific field
+  `ERR_HTTP2_INVALID_CONNECTION_HEADERS` (that one from `additionalHeaders()`' own
+  validation, which the call reaches through `writeInformation(103, ...)`). After the
+  response has started the call returns `false` without a frame, like node's
+  `writeInformation`. node before v24 lacks the name and value checks and does not trim
+  the key; the test pins the v24+ behavior and lets the node arm answer with whichever
+  its version produces. Pinned differentially in `test/early-hints.test.js`.
+
 ## [0.16.0] - 2026-11-28
 
 ### Added
