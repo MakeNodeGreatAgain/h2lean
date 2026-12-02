@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.13.5] - 2026-11-25
+
+### Fixed
+
+- **`origin()` and `altsvc()` on a destroyed session throw a plain `Error`, as node does.** Both
+  methods raised `ERR_HTTP2_INVALID_SESSION` through `extError`, whose constructor is always
+  `TypeError` -- the class the code keeps for the argument validators of the same methods. node's
+  `ERR_HTTP2_INVALID_SESSION` is defined off plain `Error` in `internal/errors.js` (the same
+  constructor `ping()` and `settings()` already reuse here through `invalidSession()`), so
+  `session.origin(...)` after `destroy()` reported `TypeError ERR_HTTP2_INVALID_SESSION` where node
+  reports `Error ERR_HTTP2_INVALID_SESSION`. Measured on a live node 26 pair for both methods, both
+  classes and the message string identical after the fix. `test/altsvc-origin.test.js` now runs the
+  two calls against a destroyed server session on both stacks and pins the `{code, kind}` pair.
+
 ## [0.13.4] - 2026-11-25
 
 ### Measured

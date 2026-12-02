@@ -58,6 +58,14 @@ const VALIDATION_CASES = [
   { fn: 'origin', args: ['http://' + ('o'.repeat(20000)) + '.com'] }
 ];
 
+// The destroyed-session prologue is its own verdict family, because node builds
+// ERR_HTTP2_INVALID_SESSION off plain Error (internal/errors.js) while its argument
+// validators are TypeErrors -- so the class, not only the code, is the observable.
+const DESTROYED_CASES = [
+  { fn: 'origin', args: ['http://example.com'] },
+  { fn: 'altsvc', args: ['h3=":443"', 'http://example.com'] }
+];
+
 function validationProbe(lib) {
   return new Promise((resolve) => {
     let sess;
@@ -85,9 +93,22 @@ function validationProbe(lib) {
             results.push({ code: e.code, kind: e.constructor.name });
           }
         }
+        // a destroyed session refuses before validating, so every call reports the same
+        // verdict; node's is a plain Error, which the {code, kind} pair pins
         client.destroy();
-        srv.close();
-        resolve(results);
+        sess.destroy();
+        setTimeout(() => {
+          for (const c of DESTROYED_CASES) {
+            try {
+              sess[c.fn](...c.args);
+              results.push({ ok: true });
+            } catch (e) {
+              results.push({ code: e.code, kind: e.constructor.name });
+            }
+          }
+          srv.close();
+          resolve(results);
+        }, 50);
       });
     });
   });
@@ -96,9 +117,10 @@ function validationProbe(lib) {
 test('altsvc()/origin() validation: h2lean matches node codes and error types', async () => {
   const a = await validationProbe(http2);
   const b = await validationProbe(h2lean);
-  for (let i = 0; i < VALIDATION_CASES.length; i++) {
+  for (let i = 0; i < VALIDATION_CASES.length + DESTROYED_CASES.length; i++) {
+    const c = i < VALIDATION_CASES.length ? VALIDATION_CASES[i] : DESTROYED_CASES[i - VALIDATION_CASES.length];
     assert.deepStrictEqual(b[i], a[i],
-      `case ${i} ${VALIDATION_CASES[i].fn}(${JSON.stringify(VALIDATION_CASES[i].args)}) ` +
+      `case ${i} ${c.fn}(${JSON.stringify(c.args)}) ` +
       `h2lean=${JSON.stringify(b[i])} node=${JSON.stringify(a[i])}`);
   }
 });
