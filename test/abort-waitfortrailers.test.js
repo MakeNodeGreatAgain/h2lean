@@ -1,11 +1,10 @@
-// Differential tests for TODO 4.3: options.signal (AbortSignal) and
+// Differential tests: options.signal (AbortSignal) and
 // options.waitForTrailers on the client request path.
 //
 // Both features live on ClientHttp2Session.request() in node's own core.js --
 // nowhere else. Node's stream.respond() does NOT read a signal (grep of
 // internal/http2/core.js finds one hit inside `request()`'s body and none in
-// the respond path); the TODO's claim that signal applies on the server respond
-// path was wrong, and the h2lean surface mirrors node's.
+// the respond path).
 //
 // Node's shape (read from core.js in the same session):
 //   * signal → validateAbortSignal; aborter destroys the stream with

@@ -220,47 +220,8 @@ body explains why and includes the measurement or source that justified the chan
 
 ## 10. Open problems and known divergences (do not "fix" blind; they need a decision)
 
-One line each; the measurements, the tried fixes and the standing instruction live in
-`CONTRIBUTING.md` §5. None of these is a to-do list.
-
-* **Graceful close: who is allowed to finish it.** The predicates differ (h2lean counts
-  owed write callbacks; node drains nghttp2 first) and three fixes were tried and measured
-  red. A decision, not an oversight — pinned by `test/goaway.test.js`.
-* **An `end()` with no body on a stream that never responded.** node puts nothing on the
-  wire; h2lean answers `200` with an empty `DATA/ES`. KNOWN DIVERGENCE in
-  `test/response-start.test.js`.
-* **An answer queued in the same read batch as a refusal** goes out here and is discarded
-  by node; the codes agree, only whether a HEADERS reaches the peer differs. KNOWN
-  DIVERGENCE in `test/inbound-limits.test.js`; it explains the two h2lean-only
-  `npm run spec` arms (http2/8.1.2.6). The **destroy** side is the same decision: a
-  response started and destroyed in the same turn of the loop reaches the peer here,
-  where node's queued HEADERS are discarded and only `RST_STREAM` goes out — the trigger
-  is the turn, not an empty `write()`. The discard is node 26's norm and the older majors
-  send the queued response, but either verdict has been seen under load (node 22
-  discarded the `write("")` shape in CI, node 26 answered a refusal-batch shape once), so
-  the test pins the rule — the reset of a started response with `headersSent` true — plus
-  h2lean's exact wire, not node's transcript. KNOWN DIVERGENCE in
-  `test/response-start.test.js`, measured by `tools/probe-zero-write.js`.
-* **The h2spec arms both stacks fail are not ours to fix — do not bend the code to the
-  tool.** They check RFC 7540 wording RFC 9113 changed or dropped. Encoded in the
-  `DOCUMENTED` map in `tools/check-h2spec.js`; add a §5 write-up before adding a key.
-* **h2spec's `http2/5.1` half-closed(remote) arms are a segmentation race** on both
-  stacks, not a verdict; one read vs two decides it.
-* **Which of two broken rules a header frame reports** (over-sized undecodable
-  CONTINUATION: `COMPRESSION_ERROR` on node vs `FRAME_SIZE_ERROR` here). KNOWN
-  DIVERGENCE beside the parity case in `test/inbound-limits.test.js`.
-* **Teardown event order** for a request nobody read: all events fire, the order within
-  the teardown turn differs; tolerated by exactly two allowances in
-  `test/event-order.test.js`.
-* **Which guard refuses a second `sendTrailers()` in the turn of the first**:
-  `ERR_HTTP2_TRAILERS_ALREADY_SENT` on node, `ERR_HTTP2_INVALID_STREAM` here, because node
-  defers the trailer submit to a `setImmediate` and h2lean frames it in the call. The call
-  is refused by both, and after `'close'` both report the same code. KNOWN DIVERGENCE in
-  `test/upstream/trailers.test.js`.
-* `req.pause()`/`req.read()` do not slow the peer down: stream credit is released as the
-  buffered body is consumed and connection credit in half-window steps, not per `read()`.
-  Documented in `lib/server/compat.js`; closing it would need partial credit accounting.
-* **A refused server push** ends with node throwing `ERR_HTTP2_INVALID_STREAM` on
-  `respond()` and reporting the push request in `sentHeaders`, while h2lean accepts the
-  call and reports the response. The wire and the HPACK table agree; node's own verdict
-  races with the reset, so this is documented in `CONTRIBUTING.md` §5, not pinned.
+The full record of every known divergence — the scenario, node's measured
+behaviour, h2lean's behaviour and the reason it is not implemented — lives in
+`DIVERGENCES.md`. That file is a decision record, not a to-do list: do not
+"fix" anything in it blind. This section is only the map; it carries no
+divergence text of its own.

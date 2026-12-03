@@ -33,7 +33,7 @@ Up to **8× less CPU per request** and **6.8× more requests per second** than `
   - [Monkey-patching for frameworks without injection](#monkey-patching-for-frameworks-without-injection)
 - 🛠️ [Advanced Tuning](#️-advanced-tuning)
 - 🔒 [Security](#-security)
-- ⚠️ [Not Implemented — Said Loudly](#️-not-implemented--said-loudly)
+- ⚠️ [Known Divergences](#️-known-divergences)
 - 📚 [Documentation](#-documentation)
 - 🤝 [Contributing](#-contributing)
 - ⚖️ [License](#️-license)
@@ -93,7 +93,7 @@ Compatibility target is the **public surface** of `node:http2`: names, argument 
 
 Same class names (`Http2Session`, `Http2Stream`, `Http2ServerRequest`, `Http2ServerResponse`), same event names, same `Http2Session` and settings semantics, all 240 protocol constants re-exported from `node:http2` itself — user code that compares `error.code !== http2.constants.NGHTTP2_ENHANCE_YOUR_CALM` keeps working unchanged. Both transports on both sides: `createServer` (h2c), `createSecureServer` (h2s), `connect()` over cleartext and TLS with node's ALPN rules, and `performServerHandshake()` to run a server session over a socket you already hold.
 
-Where behavior deliberately differs from node, it is **documented, measured, and pinned by tests** — never silent. Known divergences: [CONTRIBUTING.md](./CONTRIBUTING.md) §5.
+Where behavior deliberately differs from node, it is **documented, measured, and pinned by tests** — never silent. Known divergences: [DIVERGENCES.md](./DIVERGENCES.md).
 
 ## 📦 Installation
 
@@ -266,40 +266,30 @@ nodeHttp2.connect = h2lean.connect;
 h2lean terminates **untrusted bytes from the internet** and turns them into objects your application trusts — the threat model is treated as the primary design constraint ([SECURITY.md](./SECURITY.md)):
 
 - 🛡️ **Every denial-of-service limit matches nghttp2** (the engine inside node) or was measured against a live node server — a peer's budget against node is its budget against h2lean: SETTINGS-entry cap (CVE-2020-11080), CONTINUATION cap (CVE-2024-28182), rapid-reset budget (CVE-2023-44487), outbound staging, parked-stream and history bounds.
-- 🚫 **Request-smuggling defense by construction** (RFC 9113 §10.3): field names must be lower-case tokens, values may not carry NUL/CR/LF, connection-specific fields are refused in both directions — all refused at encode time, *before a single octet reaches the wire*. h2lean is stricter than node here, deliberately and measurably.
+- 🚫 **Request-smuggling defense by construction** (RFC 9113 §10.3): field names must be lower-case tokens, values may not carry NUL/CR/LF, connection-specific fields are refused in both directions — all refused at encode time, *before a single octet reaches the wire*. This is a deliberate, measured divergence from node in the strict direction ([DIVERGENCES.md](./DIVERGENCES.md), entry 19).
 - ✅ **Verified, not assumed:**
   - **300+ differential tests** — application scripts run against both `node:http2` and h2lean, transcripts compared;
   - **h2spec 146/146** — full RFC 9113/7541 conformance, same verdict as node's own HTTP/2 (`npm run spec`);
   - **mutation-tested guards** — every defensive limit is rewritten in place and proven to fail the suite ([tools/mutate-guards.js](./tools/mutate-guards.js)).
 
-## ⚠️ Known Divergences From node:http2 — Said Loudly
+## ⚠️ Known Divergences
 
 The core surface is implemented: server (stream + compat), client (`connect`),
-`performServerHandshake`, and server push (`pushStream` / PUSH_PROMISE reception). The
-remaining gaps against the documented `node:http2` API are enumerated below — each was read
-out of node's docs and confirmed against the current tree (a `in`-probe over live objects).
-None silently returns a wrong answer: a missing method is `undefined`, so calling it throws
-`TypeError`, never a fabricated result.
+`performServerHandshake`, and server push (`pushStream` / PUSH_PROMISE reception).
+None of the remaining gaps silently returns a wrong answer: a missing method is
+`undefined`, so calling it throws `TypeError`, never a fabricated result.
 
-**Missing methods / properties** (the compat `(req, res)` request side is complete):
-
-- 🌊 **`ServerHttp2Stream` is not a `stream.Duplex`** — its base is `stream.Stream`, but `pipe()`, `read()`, `cork()/uncork()`, `setEncoding()` and the `readable*`/`writable*` getters are carried as methods/getters over the hand-rolled core. Deliberate: a Duplex base costs ~1.4 µs/req of intrinsic machinery ([OPTIMIZATION.md](./OPTIMIZATION.md) item 41). `on('data'/'end')`, `pause/resume`, `write/end`, `setTimeout`, `priority`, `sendTrailers` all work.
-- ⏱️ **`server.timeout`** getter is absent (`setTimeout()` is present).
-
-**Events not emitted:**
-
-- 🪤 **`'ready'`** on a stream (node emits it when the stream id is assigned).
-
-**Behavioural differences** (full reasoning in the header comment of the affected file and [AGENTS.md](./AGENTS.md) §10):
-
-- 🎛️ **Options accepted but ignored:** `headerHintTimeout`/`headerHintSize` (no 1xx informational-flood guard). `paddingStrategy` (0/1/2, with node's 8-octet-aligned and 255-octet-pad wire shapes) and `maxSessionMemory` (per-stream and retained-header budget with node's ENHANCE_YOUR_CALM refusal and callback-failure teardown) are now implemented; see [SECURITY.md](./SECURITY.md).
-- 🚪 The **graceful-close predicate**, the **spurious `200` on `end()` with no body**, a **response queued in the same batch as a refusal**, the **`COMPRESSION_ERROR` vs `FRAME_SIZE_ERROR`** verdict, the **teardown event order**, and **`req.pause()/read()` not slowing the peer** (credit is window-bounded, not per-`read()`) differ from node — each pinned as a KNOWN DIVERGENCE in the test suite.
+Every known divergence — its scenario, node's measured behaviour, h2lean's
+behaviour and the reason it is not implemented — is recorded in
+[DIVERGENCES.md](./DIVERGENCES.md). That file is the single home for this
+material; it is a decision record, not a to-do list.
 
 ## 📚 Documentation
 
 | Document | What it holds |
 |---|---|
 | [PERFORMANCE.md](./PERFORMANCE.md) | 🏎️ Benchmarks: methodology, full tables, caveats, re-run commands |
+| [DIVERGENCES.md](./DIVERGENCES.md) | 🔀 Every known divergence from node, measured and explained |
 | [SECURITY.md](./SECURITY.md) | 🔒 Threat model, every hardening limit, known gaps — stated plainly |
 | [OPTIMIZATION.md](./OPTIMIZATION.md) | 🔬 All 35 measured optimization techniques (and rejected ones) |
 | [CHANGELOG.md](./CHANGELOG.md) | 📋 Release history, Keep-a-Changelog format |

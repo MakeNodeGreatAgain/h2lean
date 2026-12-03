@@ -173,12 +173,7 @@ Stated plainly so that nobody assumes coverage that does not exist:
   `out/probe-client-cr.js`), so such a value can split a field for a server behind the
   client. The server side of this library refuses to *send* such a value and drops one
   that arrives; the client keeps node's behaviour, which is a stated gap rather than a
-  divergence.
-* **A stream whose request body nobody read is held until the peer or the idle timeout
-  lets it go.** node closes it as soon as the response is finished; h2lean does not yet, so
-  a peer that sends HEADERS without END_STREAM occupies a `maxConcurrentStreams` slot and a
-  session for as long as the keep-alive timeout allows. This is the open item recorded in
-  `AGENTS.md` section 10, and the timeout is the current mitigation.
+  divergence (the encode-time strictness is recorded in `DIVERGENCES.md`, entry 19).
 * **The inbound validator caches are never-evict, so an early peer can spend them.**
   `lib/server/Http2ServerSession.js` remembers up to 1024 strings per predicate that passed validation and
   replaces nothing once the bound is reached. A client that sends 1024 distinct legal
@@ -192,8 +187,8 @@ Stated plainly so that nobody assumes coverage that does not exist:
 * **Guard coverage is measured, not assumed.** `tools/mutate-guards.js` rewrites each
   guard in place and runs the suite; four of its 87 anchors are reported as having no
   observable test, each with the reason written next to it — all four are live guards whose shape
-  the peer or the scheduler will not pin (§10's FIN-vs-`destroy()` race, an event that always
-  re-runs a check, a rule node itself reports two ways, a frame payload the mutation makes
+  the peer or the scheduler will not pin (`DIVERGENCES.md`'s FIN-vs-`destroy()` race, an event
+  that always re-runs a check, a rule node itself reports two ways, a frame payload the mutation makes
   the reader skip before the test can observe it). A
   guard that no test can reach is a candidate for deletion, not for confidence.
 
