@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.11] - 2026-12-03
+### Fixed
+- A client `rawHeaders` ownership bug is fixed: on a decode miss the shape-cache snapshot and the stream's field list were the same array, so mutating one response's raw fields poisoned every later response of that shape. They are now separate; a differential test pins node's per-response ownership. A listener-gated (lazy) copy was measured and rejected — `listenerCount` costs more than the small-array slice it would save, and a paired matrix showed no CPU change.
+
+### Measured
+- Client matrix (h2lean/native `cpuPerReq`): 0 B **0.306 → 0.332**, 16 kB **0.595 → 0.603**, 256 kB **1.634 → 1.668** in a three-round pass; the 0 B difference was first reported as a regression from copying the shape-cached flat header array per response, but a five-round pass did not reproduce it (**0.316 → 0.323**, spread up to 16.8%), so the attribution is not established and no regression is claimed. The copy is kept because sharing the cached array would let a later response mutate an earlier event's fields, which node never does; a listener-gated variant was measured and rejected. Both are recorded in `OPTIMIZATION.md` item 73.
+
 ## [0.19.10] - 2026-12-02
 ### Fixed
 - **Twelve `node:http2` surface gaps found while porting the first forty upstream tests are closed, and their `DIVERGENCES.md` entries are gone.** The remaining entry is the deliberately unimplemented Writable base of the compat response stream, a measured cost trade. Every verdict was read out of node's bundled source or measured against a live v26.12.1 server/client in the same session; the differential ports now assert the same transcript on both stacks instead of pinning two different ones.
