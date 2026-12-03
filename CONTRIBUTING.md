@@ -54,6 +54,13 @@ numbered performance knowledge; `SECURITY.md` is the outward-facing threat model
   the upstream source it ports, so a reader can diff the scenario against the original.
   Everything else in `test/` is written for h2lean's own behaviour and does not belong
   there. `npm test` runs the folder as part of the server suite.
+* **Every divergence found while porting must be written down in `DIVERGENCES.md`** with
+  the scenario, the measured node and h2lean behaviour, and the reason it is not
+  implemented — including the standing decision or the measurement that would justify
+  changing it. A `KNOWN DIVERGENCE` label in a test is the pin for the transcript, not
+  the explanation: it is not a substitute for the entry. Conversely, when a gap is
+  fixed, remove its entry in the same change. An entry carries no date or host
+  (AGENTS.md §2).
 * A late `'error'` event on a stream after the test body finished fails the file silently.
   Stress tests must destroy their clients and clear their timers.
 
