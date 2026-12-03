@@ -18,9 +18,10 @@
 // name 'Error', code ERR_HTTP2_ERROR, message 'Protocol error' and a session whose constructor
 // is ServerHttp2Session; no server 'error' event; no 'goaway' event. A control run with
 // Last-Stream-ID 0 produced no error, so the value 1 is what trips validation.
-// KNOWN DIVERGENCE: h2lean accepts the same GOAWAY and emits no 'sessionError' at all; it is
-// recorded beside node's value and is not compared. This is an inbound GOAWAY validation gap,
-// not an event-name difference: h2lean also emits 'goaway' and keeps the session alive.
+// h2lean now applies the same inbound rule. Live v26.12.1 probing (`out/probe-goaway-odd.js`,
+// 21 cases) shows the verdict turns on the parity of Last-Stream-ID: every odd id is a
+// protocol error and every even id -- including one above the highest received stream -- is
+// accepted, independent of the streams the peer opened. The check sits in nghttp2, not core.js.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -101,10 +102,25 @@ test('upstream invalid-last-stream-id: a client GOAWAY naming stream 1 is a prot
     }],
     serverErrors: [], goaways: []
   }, 'read off the running v26.12.1 binary');
-  // KNOWN DIVERGENCE: h2lean records an empty sessionErrors array and a 'goaway'
-  // event instead. It is recorded in facts.ours, not compared.
+  assert.deepStrictEqual(ours, {
+    ...node,
+    sessionErrors: [{
+      ...node.sessionErrors[0], sessionCtor: 'Http2ServerSession'
+    }]
+  }, 'h2lean applies the same nghttp2 parity rule');
 
-  const control = await arm(http2, 0);
-  assert.deepStrictEqual(control.sessionErrors, [],
-    'Last-Stream-ID 0 is accepted; only the invalid value 1 is refused');
+  for (const lastId of [0, 2, 4]) {
+    assert.deepStrictEqual(await arm(http2, lastId), {
+      sessionErrors: [], serverErrors: [], goaways: []
+    }, `node accepts the even id ${lastId}`);
+    assert.deepStrictEqual(await arm(h2lean, lastId), {
+      sessionErrors: [], serverErrors: [], goaways: []
+    }, `h2lean accepts the even id ${lastId}`);
+  }
+  for (const lastId of [3, 5]) {
+    const oddNode = await arm(http2, lastId);
+    assert.strictEqual(oddNode.sessionErrors[0].code, 'ERR_HTTP2_ERROR', `node rejects ${lastId}`);
+    const oddOurs = await arm(h2lean, lastId);
+    assert.strictEqual(oddOurs.sessionErrors[0].code, 'ERR_HTTP2_ERROR', `h2lean rejects ${lastId}`);
+  }
 });

@@ -27,10 +27,8 @@
 //   client: typeof req.additionalHeaders === 'undefined', two 'headers' events with :status 100,
 //           response 200 / text/html, body 'hello world'.
 //
-// KNOWN DIVERGENCE (transcript pins below, not a substitute for the written explanation):
-// h2lean's server throws different names/codes/messages for all three invalid blocks, and its
-// client stream exposes an additionalHeaders array where node's is undefined. The after-respond
-// throw, the wire-visible 1xx blocks and the final 200 agree.
+// The three invalid blocks now throw node's exact class/code/message on h2lean too, and
+// the client stream no longer exposes an additionalHeaders array; all four pairs agree.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -184,27 +182,9 @@ test('upstream info-headers: informational blocks and validation on the server',
     clientError: null
   }, 'all values were read off the running v26.12.1 binary');
 
-  // What both stacks agree on: the two wire-visible 1xx blocks and the final response.
-  for (const key of ['infoStatuses', 'status', 'contentType']) {
-    assert.deepStrictEqual(ours[key], node[key], key);
-  }
-  // KNOWN DIVERGENCE, transcript pins measured off h2lean on the running binary. Three
-  // validation errors differ in name/code/message; the after-respond call now throws like
-  // node, so the final response and its body reach the node peer unchanged.
-  assert.deepStrictEqual(ours.status201, {
-    name: 'Error', code: 'ERR_HTTP2_INVALID_INFO_STATUS',
-    message: 'invalid informational status code: 201'
-  });
-  assert.deepStrictEqual(ours.status101, {
-    name: 'Error', code: 'ERR_HTTP2_STATUS_101', message: 'HTTP status code 101 is disallowed'
-  });
-  assert.deepStrictEqual(ours.pseudo, {
-    name: 'Error', code: 'ERR_HTTP2_PSEUDOHEADER_NOT_ALLOWED',
-    message: 'cannot send :method in a response'
-  });
-  assert.deepStrictEqual(ours.afterRespond, node.afterRespond, 'afterRespond');
-  assert.strictEqual(ours.body, 'hello world', 'the node peer sees the final body');
-  assert.strictEqual(ours.clientError, null, 'no stream error from the peer');
+  // Both stacks now agree on the three error shapes, the wire-visible 1xx blocks
+  // and the final response.
+  assert.deepStrictEqual(ours, node);
 });
 
 test('upstream info-headers: the client stream has no additionalHeaders method', async () => {
@@ -218,10 +198,5 @@ test('upstream info-headers: the client stream has no additionalHeaders method',
     body: 'hello world',
     error: null
   }, 'all values were read off the running v26.12.1 binary');
-  // KNOWN DIVERGENCE: h2lean's client stream carries an additionalHeaders array.
-  // Everything the client observes on the wire still agrees with node.
-  assert.strictEqual(ours.additionalHeadersType, 'object');
-  for (const key of ['infoStatuses', 'status', 'contentType', 'body', 'error']) {
-    assert.deepStrictEqual(ours[key], node[key], key);
-  }
+  assert.deepStrictEqual(ours, node);
 });

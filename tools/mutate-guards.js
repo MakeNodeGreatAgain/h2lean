@@ -77,9 +77,9 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'sending a GOAWAY is not an event; only receiving one is',
-    from: '    const tail = reason ? Buffer.byteLength(reason) : 0;\n    const body = Buffer.alloc(8 + tail);',
-    to: '    this.emit("goaway", code, lastStreamID, reason);\n'
-      + '    const tail = reason ? Buffer.byteLength(reason) : 0;\n    const body = Buffer.alloc(8 + tail);'
+    from: '    const tail = opaque === undefined ? 0 : opaque.length;\n    const body = Buffer.allocUnsafe(8 + tail);',
+    to: '    this.emit("goaway", lastStreamID, code, reason);\n'
+      + '    const tail = opaque === undefined ? 0 : opaque.length;\n    const body = Buffer.allocUnsafe(8 + tail);'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
@@ -262,8 +262,8 @@ const anchors = [
   },
   {
     file: 'lib/server/Http2ServerSession.js',
-    what: 'the hold ceiling refuses a new stream when the parked cost exceeds the bound',
-    from: '    if (this._heldCost() >= MAX_SESSION_HOLD) {\n      this.sendRst(sid, REFUSED_STREAM);',
+    what: 'the hold ceiling refuses a new stream when the parked cost exceeds maxSessionMemory',
+    from: '    if (this._heldCost() >= this._holdLimit) {\n      this.sendRst(sid, REFUSED_STREAM);',
     to: '    if (false) {\n      this.sendRst(sid, REFUSED_STREAM);'
   },
 

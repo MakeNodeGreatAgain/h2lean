@@ -21,9 +21,7 @@
 // 'TEST', 'test_' and ' test' are all accepted and reach the client as 'test' and 'test_' with
 // status 200. A client request with 't est', ' test' or ':test' throws TypeError with codes
 // ERR_INVALID_HTTP_TOKEN, ERR_INVALID_HTTP_TOKEN and ERR_HTTP2_INVALID_PSEUDOHEADER respectively.
-// KNOWN DIVERGENCE: on the client arm h2lean throws a plain Error with a different message and
-// uses ERR_HTTP2_PSEUDOHEADER_NOT_ALLOWED for the unknown pseudo-header; node's shape is pinned
-// and h2lean's is recorded beside it, not compared.
+// The client arm now throws those exact shapes on h2lean too.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -133,25 +131,20 @@ test('upstream invalidheaderfield: client request rejects a spaced or leading-sp
   for (const name of ['t est', ' test']) {
     const node = await requestArm(http2, { [name]: 123 });
     const ours = await requestArm(h2lean, { [name]: 123 });
-    // KNOWN DIVERGENCE: both arms agree on the code, but h2lean's error is a plain
-    // Error with a different message. Pin node's full shape; record h2lean's beside it.
-    const facts = { node, ours };
-    assert.deepStrictEqual(facts.node, {
+    assert.deepStrictEqual(node, {
       name: 'TypeError', code: 'ERR_INVALID_HTTP_TOKEN',
       message: `Header name must be a valid HTTP token ["${name}"]`
-    });
-    assert.strictEqual(facts.ours.code, 'ERR_INVALID_HTTP_TOKEN');
+    }, 'read off the running v26.12.1 binary');
+    assert.deepStrictEqual(ours, node);
   }
 });
 
 test('upstream invalidheaderfield: client request rejects an unknown pseudo-header', async () => {
   const node = await requestArm(http2, { ':test': 123 });
   const ours = await requestArm(h2lean, { ':test': 123 });
-  const facts = { node, ours };
-  assert.deepStrictEqual(facts.node, {
+  assert.deepStrictEqual(node, {
     name: 'TypeError', code: 'ERR_HTTP2_INVALID_PSEUDOHEADER',
     message: '":test" is an invalid pseudoheader or is used incorrectly'
-  });
-  // KNOWN DIVERGENCE: h2lean reports ERR_HTTP2_PSEUDOHEADER_NOT_ALLOWED from a
-  // plain Error instead; its value is recorded in facts.ours and is not compared.
+  }, 'read off the running v26.12.1 binary');
+  assert.deepStrictEqual(ours, node);
 });

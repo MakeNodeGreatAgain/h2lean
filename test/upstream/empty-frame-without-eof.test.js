@@ -22,10 +22,10 @@
 // message 'Too many invalid HTTP/2 frames', :status 200, request events
 // ['response', 'close'] with 1334 body octets and no 'end'; limit 2 -> no errors,
 // events ['response', 'end', 'close'] with all 3419 body octets. The chunk count
-// is not pinned: node delivers 5 chunks at limit 0 and 7 at limit 2. h2lean has
-// no verdict for this option: it delivers the full 3419 octets and no error at
-// both limits, so the limit-0 case is a KNOWN DIVERGENCE transcript pin while
-// limit 2 agrees on every recorded fact.
+// is not pinned: node delivers 5 chunks at limit 0 and 7 at limit 2. h2lean now
+// applies the same session-lifetime budget to zero-length DATA without END_STREAM
+// (default 1000; the (limit+2)-th counted frame trips), so both limits produce
+// node's exact transcript.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -137,11 +137,7 @@ test('upstream empty-frame-without-eof: limit 0 rejects the captured frames', as
   const native = await arm(http2, 0);
   assert.deepStrictEqual(native, NODE_LIMIT_0);
   const ours = await arm(h2lean, 0);
-  // KNOWN DIVERGENCE: h2lean accepts maxSessionInvalidFrames but has no invalid
-  // frame count for this byte stream, so no error is reported and the whole body
-  // arrives. Node's verdict above is the expectation; h2lean's is recorded here
-  // only so a change to that verdict is a decision rather than drift.
-  assert.deepStrictEqual(ours, NODE_LIMIT_2);
+  assert.deepStrictEqual(ours, NODE_LIMIT_0, 'h2lean counts the same frames at the same point');
 });
 test('upstream empty-frame-without-eof: limit 2 delivers the whole response', async () => {
   for (const [label, clientLib] of [

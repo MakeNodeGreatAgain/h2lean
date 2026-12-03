@@ -9,23 +9,15 @@
 //
 // Adaptations: `common` helpers become recorded facts and bounded promises, and
 // `localhost` becomes a loopback port. The bytes are compared as hex so the transcript
-// never depends on a string encoding. Two measured h2lean gaps are pinned as KNOWN
-// DIVERGENCE transcripts rather than papered over: h2lean's goaway() rejects a Buffer
-// reason (it writes it as a string and an internal session error sends
-// GOAWAY(PROTOCOL_ERROR) with the text "argument must be a string" instead), so the
-// second case hands each arm the reason type it accepts -- a Buffer to node and the
-// same five bytes as a latin1 string to h2lean; and with an explicit zero lastStreamID
-// h2lean sends zero and tears the session down before the response, where node sends 1
-// and lets the stream finish. The last case passes lastStreamID 1 on both arms to
-// show that the remaining h2lean behaviour agrees once the id is explicit.
+// never depends on a string encoding. The 'buffer' case now hands every arm a Buffer:
+// h2lean accepts Buffer/TypedArray opaque data and substitutes the highest received
+// stream id for a non-positive lastStreamID, as node's C++ layer does. The 'string'
+// case is kept as the explicit-id control; h2lean preserves its older string form.
 //
 // Node values pinned (read off the running v26.12.1 binary): with a Buffer reason and
 // lastStreamID 0 the client sees { code: 0, lastStreamID: 1, data: '0102030405',
 // isBuffer: true } and request events ['response', 'end', 'close'] with no errors.
-// h2lean with a Buffer reason was measured three of three times at code 2 with the
-// error text as opaque data; h2lean with a string reason and lastStreamID 0 was
-// measured three of three times at lastStreamID 0 with request events ['close'] and
-// ERR_HTTP2_STREAM_ERROR. With lastStreamID 1 all four pairs matched node.
+// All four pairs now produce that same transcript.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -47,7 +39,6 @@ const GOAWAY_SKIP = GOAWAY_CLOSE_DRAINS ? false
   : 'node 22 leaves GOAWAY sessions and their sockets refd after close';
 
 const DATA = Buffer.from([0x1, 0x2, 0x3, 0x4, 0x5]);
-const BUFFER_REASON_DATA = Buffer.from('argument must be a string').toString('hex');
 
 async function arm(serverLib, clientLib, lastStreamID, reasonKind) {
   const facts = {
@@ -74,8 +65,8 @@ async function arm(serverLib, clientLib, lastStreamID, reasonKind) {
       }
     });
     session.on('close', () => {});
-    // node refuses a string opaqueData; h2lean refuses a Buffer. The 'buffer' kind
-    // deliberately hands h2lean a Buffer so its rejection is part of the transcript.
+    // node only accepts a view as opaqueData, so it gets the Buffer in both kinds;
+    // the 'string' control keeps h2lean's older string form.
     const reason = serverLib === nodeHttp2 || reasonKind === 'buffer'
       ? DATA : DATA.toString('latin1');
     session.goaway(0, lastStreamID, reason);
@@ -150,28 +141,6 @@ const nodeFacts = {
   timedOut: false
 };
 
-const h2leanBufferFacts = {
-  serverStreams: 1,
-  sessionErrors: ['ERR_HTTP2_SESSION_ERROR'],
-  goaway: { code: 2, lastStreamID: 1, data: BUFFER_REASON_DATA, isBuffer: true },
-  argTypes: ['number', 'number', 'object'],
-  reqEvents: ['close'],
-  reqErrors: ['ERR_HTTP2_SESSION_ERROR'],
-  clientErrors: ['ERR_HTTP2_SESSION_ERROR'],
-  timedOut: false
-};
-
-const h2leanZeroIdFacts = {
-  serverStreams: 1,
-  sessionErrors: [],
-  goaway: { code: 0, lastStreamID: 0, data: '0102030405', isBuffer: true },
-  argTypes: ['number', 'number', 'object'],
-  reqEvents: ['close'],
-  reqErrors: ['ERR_HTTP2_STREAM_ERROR'],
-  clientErrors: [],
-  timedOut: false
-};
-
 test('upstream: GOAWAY(0, 0, Buffer) carries opaque bytes on node', {
   skip: GOAWAY_SKIP
 }, async () => {
@@ -179,28 +148,15 @@ test('upstream: GOAWAY(0, 0, Buffer) carries opaque bytes on node', {
     'read off the running v26.12.1 binary');
 });
 
-test('upstream: KNOWN DIVERGENCE -- h2lean rejects a Buffer GOAWAY reason', {
+test('upstream: all pairs carry a Buffer GOAWAY reason and substitute a zero id', {
   skip: GOAWAY_SKIP
 }, async () => {
-  for (const clientLib of [nodeHttp2, h2lean]) {
-    const ours = await arm(h2lean, clientLib, 0, 'buffer');
-    assert.deepStrictEqual(ours, h2leanBufferFacts,
-      `client=${clientLib === h2lean ? 'h2lean' : 'node'}`);
-    assert.notDeepStrictEqual(ours, nodeFacts);
+  for (const [serverLib, clientLib] of [
+    [nodeHttp2, nodeHttp2], [h2lean, nodeHttp2], [nodeHttp2, h2lean], [h2lean, h2lean]
+  ]) {
+    assert.deepStrictEqual(await arm(serverLib, clientLib, 0, 'buffer'), nodeFacts,
+      `client=${clientLib === h2lean ? 'h2lean' : 'node'} server=${serverLib === h2lean ? 'h2lean' : 'node'}`);
   }
-  assert.deepStrictEqual(await arm(nodeHttp2, h2lean, 0, 'buffer'), nodeFacts);
-});
-
-test('upstream: KNOWN DIVERGENCE -- h2lean does not substitute a zero lastStreamID', {
-  skip: GOAWAY_SKIP
-}, async () => {
-  for (const clientLib of [nodeHttp2, h2lean]) {
-    const ours = await arm(h2lean, clientLib, 0, 'string');
-    assert.deepStrictEqual(ours, h2leanZeroIdFacts,
-      `client=${clientLib === h2lean ? 'h2lean' : 'node'}`);
-    assert.notDeepStrictEqual(ours, nodeFacts);
-  }
-  assert.deepStrictEqual(await arm(nodeHttp2, h2lean, 0, 'string'), nodeFacts);
 });
 
 test('upstream: with lastStreamID 1 the opaque GOAWAY data agrees on all pairs', {

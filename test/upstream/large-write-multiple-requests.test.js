@@ -20,11 +20,10 @@
 //
 // Node values pinned (read off the running v26.12.1 binary, four rounds per pair):
 // server stream count 100, request ends 100, mismatched bodies 0, no request
-// errors, no session errors. h2lean's server accepts only 61 of the 100 requests
-// under the same option: 39 are answered RST_STREAM(REFUSED_STREAM, code 7) and
-// the client reports ERR_HTTP2_STREAM_ERROR with zero body octets. That is a
-// KNOWN DIVERGENCE pin, not an expectation for node; both client libraries show
-// it against the h2lean server and neither shows it against the node server.
+// errors, no session errors. h2lean's parked-body ceiling now follows the same
+// maxSessionMemory option (nghttp2 charges queued output against that budget),
+// so all four pairs produce that transcript; before the change the fixed 8 MiB
+// ceiling refused 39 of the 100 with RST_STREAM(REFUSED_STREAM, code 7).
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -125,32 +124,14 @@ const NODE_FACTS = {
   clientErrors: [],
   sessionErrors: []
 };
-// KNOWN DIVERGENCE: 39 requests never reach a server handler and come back with
-// RST_STREAM(7) instead of the body. Both facts are read off the running binary.
-const H2LEAN_SERVER_FACTS = {
-  serverStreams: 61,
-  ends: 61,
-  mismatches: 0,
-  errorCodes: { ERR_HTTP2_STREAM_ERROR: 39 },
-  rstCodes: { 7: 39 },
-  clientErrors: [],
-  sessionErrors: []
-};
-test('upstream large-write-multiple-requests: node server delivers every body', async () => {
+test('upstream large-write-multiple-requests: every body is delivered on all four pairs', async () => {
   for (const [label, clientLib, serverLib] of [
     ['node client / node server', http2, http2],
-    ['h2lean client / node server', h2lean, http2]
-  ]) {
-    const measured = await arm(serverLib, clientLib);
-    assert.deepStrictEqual(measured, NODE_FACTS, label);
-  }
-});
-test('upstream large-write-multiple-requests: h2lean server refuses 39 of 100', async () => {
-  for (const [label, clientLib, serverLib] of [
+    ['h2lean client / node server', h2lean, http2],
     ['node client / h2lean server', http2, h2lean],
     ['h2lean client / h2lean server', h2lean, h2lean]
   ]) {
     const measured = await arm(serverLib, clientLib);
-    assert.deepStrictEqual(measured, H2LEAN_SERVER_FACTS, label);
+    assert.deepStrictEqual(measured, NODE_FACTS, label);
   }
 });

@@ -409,8 +409,10 @@ test('two chunks in the outbound queue never cover the same bytes', async (t) =>
 test('a stalled flood beyond the hold ceiling is refused with RST(REFUSED_STREAM) and the '
   + 'connection survives', async (t) => {
   // Each stream parks 1 MiB after the first one drains the initial 65535-byte connection window.
-  // The ceiling fires at k where heldCost(k) = (65535 - k*1MiB) + k*STREAM_HOLD_CHARGE >= 8MiB.
-  // With k=9: 983041 + 8*1048576 + 9*1024 = 9380865 > 8388608, so the 10th HEADERS is refused.
+  // The ceiling is maxSessionMemory (10 MB by default) and fires at k where
+  // heldCost(k) = k*1MiB - 65535 + k*STREAM_HOLD_CHARGE >= 10 MB.
+  // With k=9: 9437184 - 65535 + 9*1024 = 9380865 < 10000000; with k=10 it is
+  // 10430465 > 10000000, so the 11th HEADERS is refused.
   const PARK = 1024 * 1024;
   const parkBody = Buffer.alloc(PARK, 0x62);
   const srv = h2lean.createServer();

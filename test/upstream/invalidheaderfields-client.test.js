@@ -15,9 +15,8 @@
 //
 // Node values pinned (read off the running v26.12.1 binary): all three calls throw a TypeError
 // ERR_INVALID_HTTP_TOKEN with 'Header name must be a valid HTTP token ["<name>"]'; the server
-// answers 200 with body 'done' after the refused setHeader/writeHead. KNOWN DIVERGENCE: the
-// client-side request() throw on h2lean is a plain Error with a different message (same code);
-// node's shape is pinned and h2lean's is recorded beside it, not compared.
+// answers 200 with body 'done' after the refused setHeader/writeHead. The client-side
+// request() throw on h2lean now has node's exact class, code and message too.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -104,14 +103,11 @@ async function clientArm(clientLib) {
 test('upstream invalidheaderfields-client: request() rejects a spaced header name', async () => {
   const node = await clientArm(http2);
   const ours = await clientArm(h2lean);
-  const facts = { node, ours };
-  assert.deepStrictEqual(facts.node, {
+  assert.deepStrictEqual(node, {
     name: 'TypeError', code: 'ERR_INVALID_HTTP_TOKEN',
     message: 'Header name must be a valid HTTP token ["no underscore"]'
   }, 'read off the running v26.12.1 binary');
-  // KNOWN DIVERGENCE: h2lean throws a plain Error with the message
-  // 'no underscore is an invalid header token'; its value is recorded, not compared.
-  assert.strictEqual(facts.ours.code, 'ERR_INVALID_HTTP_TOKEN');
+  assert.deepStrictEqual(ours, node);
 });
 
 test('upstream invalidheaderfields-client: res.setHeader rejects a spaced header name', async () => {

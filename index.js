@@ -82,15 +82,15 @@ function getUnpackedSettings(buf, options) {
     err.code = 'ERR_HTTP2_INVALID_PACKED_SETTINGS_LENGTH';
     throw err;
   }
-  // The octets are read through a Buffer over the same memory: a Uint8Array is the same
-  // bytes, and nothing is copied either way.
-  const src = Buffer.isBuffer(buf)
-    ? buf
-    : Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength);
+  // node passes the view straight to internal/buffer's readUInt16BE/readUInt32BE, which
+  // index the view by element. For a Buffer (a Uint8Array) element and octet coincide; for
+  // a wider typed array node reads word-sized values. Match that instead of wrapping the
+  // view in a Buffer, which would change a Uint16Array's meaning (getpackedsettings.test.js).
   const out = {};
   for (let i = 0; i + 6 <= buf.length; i += 6) {
-    const id = src.readUInt16BE(i);
-    const value = src.readUInt32BE(i + 2);
+    const id = buf[i] * 2 ** 8 + buf[i + 1];
+    const value = buf[i + 2] * 2 ** 24 + buf[i + 3] * 2 ** 16 +
+      buf[i + 4] * 2 ** 8 + buf[i + 5];
     switch (id) {
       case 1: out.headerTableSize = value; break;
       case 2: out.enablePush = value !== 0; break;

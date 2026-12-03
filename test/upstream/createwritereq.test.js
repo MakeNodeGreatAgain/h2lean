@@ -20,10 +20,8 @@
 // ascii/latin1/binary and 6100a10000013dd800de for ucs2/ucs-2/utf16le/utf-16le;
 // every write returns true and every request has _writableState.decodeStrings false.
 //
-// KNOWN DIVERGENCE: h2lean's client stream has a private _writableState object without
-// a decodeStrings field (the getter reads undefined), while node's is explicitly
-// false. The bytes on the wire agree on both stacks, so the comparison covers the
-// observable surface and pins the private-field difference separately.
+// h2lean's client stream now carries decodeStrings:false in its private _writableState,
+// so all four pairs agree on the surface fact as well as the bytes on the wire.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -122,7 +120,6 @@ const NODE_BYTES = {
 };
 const TRUE = Object.fromEntries(Object.keys(NODE_BYTES).map((key) => [key, true]));
 const FALSE = Object.fromEntries(Object.keys(NODE_BYTES).map((key) => [key, false]));
-const UNDEFINED = Object.fromEntries(Object.keys(NODE_BYTES).map((key) => [key, 'undefined']));
 
 test('upstream createwritereq: node transcript', async () => {
   const native = await writeArm(http2, http2);
@@ -141,10 +138,6 @@ test('upstream createwritereq: all pairs agree on the wire', async () => {
       `client=${clientLib === h2lean ? 'h2lean' : 'node'} server=${serverLib === h2lean ? 'h2lean' : 'node'}`);
     assert.deepStrictEqual(ours.writeReturns, TRUE);
     assert.deepStrictEqual(ours.errors, []);
-    if (clientLib === h2lean) {
-      assert.deepStrictEqual(ours.decodeStrings, UNDEFINED);
-    } else {
-      assert.deepStrictEqual(ours.decodeStrings, FALSE);
-    }
+    assert.deepStrictEqual(ours.decodeStrings, FALSE);
   }
 });

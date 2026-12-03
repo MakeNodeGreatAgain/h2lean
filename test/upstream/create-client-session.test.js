@@ -20,10 +20,7 @@
 // 100 complete bodies, 100 ends, first response status 200 / content-type text/html /
 // date present, and no errors.
 //
-// KNOWN DIVERGENCE: node's third 'stream' argument is nghttp2's numeric flags mask (5
-// here); h2lean passes its own options object { endStream: true }. The surface facts
-// agree, so the comparison excludes the third argument and pins both transcript values
-// separately rather than inventing a numeric mask on the h2lean server.
+// h2lean now passes the HEADERS frame flags (5 here) as the third argument, as node does.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -121,20 +118,10 @@ async function sessionArm(serverLib, clientLib) {
   }
 }
 
-function withoutFlags(facts) {
-  return {
-    headers: facts.headers,
-    client: facts.client,
-    firstResponse: facts.firstResponse,
-    responses: facts.responses,
-    bodiesOk: facts.bodiesOk,
-    ends: facts.ends,
-    errors: facts.errors
-  };
-}
-
 const NODE = {
   headers: { scheme: 'http', authorityPresent: true, method: 'GET' },
+  flags: 5,
+  thirdType: 'number',
   client: { encrypted: false, alpnProtocol: 'h2c', originSet: 'undefined' },
   firstResponse: { status: 200, contentType: 'text/html', hasDate: true },
   responses: 100,
@@ -145,9 +132,7 @@ const NODE = {
 
 test('upstream create-client-session: node transcript', async () => {
   const native = await sessionArm(http2, http2);
-  assert.deepStrictEqual(withoutFlags(native), NODE, 'read off the running v26.12.1 binary');
-  assert.deepStrictEqual([native.flags, native.thirdType], [5, 'number'],
-    'read off the running v26.12.1 binary');
+  assert.deepStrictEqual(native, NODE, 'read off the running v26.12.1 binary');
 });
 
 test('upstream create-client-session: all pairs', async () => {
@@ -155,13 +140,7 @@ test('upstream create-client-session: all pairs', async () => {
     [http2, h2lean], [h2lean, http2], [h2lean, h2lean]
   ]) {
     const ours = await sessionArm(serverLib, clientLib);
-    assert.deepStrictEqual(withoutFlags(ours), NODE,
+    assert.deepStrictEqual(ours, NODE,
       `client=${clientLib === h2lean ? 'h2lean' : 'node'} server=${serverLib === h2lean ? 'h2lean' : 'node'}`);
-    if (serverLib === h2lean) {
-      assert.deepStrictEqual(ours.flags, { endStream: true });
-      assert.strictEqual(ours.thirdType, 'object');
-    } else {
-      assert.deepStrictEqual([ours.flags, ours.thirdType], [5, 'number']);
-    }
   }
 });

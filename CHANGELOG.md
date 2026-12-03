@@ -3,6 +3,23 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.13] - 2026-12-03
+### Fixed
+- **Eleven `node:http2` gaps found while porting upstream tests are closed, and their `DIVERGENCES.md` entries are gone.** Every verdict was read from node v26.12.1's bundled source or measured against a live node server/client in the same session. Two more entries were removed because they no longer reproduce on the live binary, not because code changed for them.
+  - `getUnpackedSettings()` indexes typed arrays by element, as node's `readUInt16BE`/`readUInt32BE` on the view does; a `Uint16Array` no longer reads the same bytes as a `Uint8Array`.
+  - Encode-time failures use node's error classes, codes and messages (`ERR_HTTP2_INVALID_PSEUDOHEADER`, `ERR_HTTP2_STATUS_101`, `ERR_HTTP2_INVALID_INFO_STATUS`, `ERR_INVALID_HTTP_TOKEN`) on both the server and the client. The client no longer exposes `additionalHeaders`; the server's `'stream'` third argument is the raw HEADERS flags.
+  - An inbound GOAWAY with an odd last stream id is refused as node's C layer refuses it (even ids, including ones above the highest received, are accepted). `goaway()` accepts Buffer/TypedArray/DataView opaque data and substitutes the highest received stream id for a non-positive last id, keeping the older string form.
+  - The client honours `maxSessionInvalidFrames`: zero-length DATA without END_STREAM counts against the session-lifetime budget (default 1000, trip on the (limit+2)-th counted frame) with node's error code, message and GOAWAY(INTERNAL_ERROR).
+  - The client write pump is flat: a trampoline replaces the recursion that overflowed the stack at ~1700 small writes, and `write()` answers node's high-water-mark backpressure signal instead of reporting false for every queued chunk.
+  - A burst of requests now puts every HEADERS on the wire before any body DATA, matching node's frame order, so a peer advertising `SETTINGS_MAX_CONCURRENT_STREAMS=1` refuses the second stream instead of dispatching a second handler.
+  - The parked-body ceiling follows `maxSessionMemory` (10 decimal MB by default), the same budget nghttp2 charges for queued outbound bytes, instead of a fixed 8 MiB. A 100 x 139837-byte response run now delivers every body on all four client/server pairs; the DoS guard remains and callers can still lower it. `SECURITY.md` records the new bound.
+- The affected upstream ports now assert node's transcript on all four library pairs instead of pinning a `KNOWN DIVERGENCE` for h2lean.
+
+### Measured
+- Paired ABBA matrices against the frozen `e9ac993` worktree, three samples per tree per case in one session (base/current/current/base/base/current), `cpuPerReq` in µs/req; the native arm is the drift sensor. Within-arm spreads were 0.3–4.4% on the server matrix and 0.8–5.3% on the client matrix.
+  - Server showcase, h2lean stream / baseline: 0 B **1.500 → 1.500**, 16 kB **3.880 → 3.880**, 256 kB **36.530 → 38.280**. node:http2 stream moved **7.320 → 7.290**, **12.490 → 12.360**, **36.260 → 38.000** over the same runs; the 256 kB rise is shared drift, not a change attributable to h2lean. Compat: **5.010 → 5.020**, **8.080 → 8.040**, **40.100 → 42.520** against node's **11.070 → 11.160**, **13.910 → 14.020**, **39.700 → 41.630**.
+  - Client matrix, h2lean / baseline: 0 B **3.276 → 3.261**, 16 kB **11.041 → 11.042**, 256 kB **164.030 → 166.862**. node client: **9.901 → 9.867**, **17.977 → 17.982**, **106.484 → 105.484**. Every case is inside its spread; no win or regression is claimed for the client pump or HEADERS ordering changes.
+
 ## [0.19.12] - 2026-12-03
 ### Fixed
 - **Three `node:http2` surface gaps found while porting the first fifty upstream tests are closed, and their `DIVERGENCES.md` entries are gone.** Every verdict was read from node v26.12.1's bundled `internal/http2/core.js` or measured against a live binary in the same session; no performance claim is made — these are parity fixes, not matrix cases.

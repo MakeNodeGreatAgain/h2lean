@@ -21,10 +21,9 @@
 // bad customSettings ids/values raise the same code with "customSettings:id"/"customSettings:value";
 // more than ten custom entries raise ERR_HTTP2_TOO_MANY_CUSTOM_SETTINGS; a non-view buf raises
 // ERR_INVALID_ARG_TYPE and a non-multiple-of-six length raises
-// ERR_HTTP2_INVALID_PACKED_SETTINGS_LENGTH. KNOWN DIVERGENCE: for a Uint16Array node indexes
-// the view by element, producing the seven named settings upstream expects, while h2lean reads
-// the underlying octets and reports a single custom setting; node's value is pinned, h2lean's
-// is recorded but not compared.
+// ERR_HTTP2_INVALID_PACKED_SETTINGS_LENGTH. For a Uint16Array node indexes the view by
+// element, producing the seven named settings upstream expects; h2lean now reads the view
+// the same way (the element-indexed read agrees on all three measured major versions).
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -297,8 +296,8 @@ test('upstream getpackedsettings: Uint16Array and DataView arguments', () => {
       enablePush: true, enableConnectProtocol: false
     }
   }, 'node indexes a typed array by element, so these 42 words are seven settings');
-  // KNOWN DIVERGENCE: h2lean reads octets through a Buffer view, so it parses the
-  // low bytes of the words as one custom setting. Recorded, not compared.
+  assert.deepStrictEqual(facts.ours, facts.node,
+    'h2lean indexes the view by element too (measured on 22, 24 and 26)');
 
   const dataView = new DataView(Buffer.from('000100000064', 'hex').buffer);
   const viewNode = call(() => http2.getUnpackedSettings(dataView));

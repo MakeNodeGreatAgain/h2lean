@@ -10,20 +10,13 @@
 //
 // Adaptations: `common.mustCall` and the log become recorded facts, `localhost`
 // becomes a loopback port, and the transcript is asserted as plain objects. The
-// 4000-write case fixes the client to node's on both arms: measured on the h2lean
-// client, 4000 synchronous write() calls recurse through Http2ClientSession._pump and
-// Http2ClientStream._driveW until the process dies with RangeError: Maximum call stack
-// size exceeded (stable at 1600 writes, failing at 1800). A second case uses 1200
-// writes so that the h2lean client can be exercised too -- see the KNOWN DIVERGENCE
-// note in the report; it is a real crash and not a transcript that can be pinned in a
-// test file without aborting the runner.
+// write queue now uses a trampoline instead of recursing through _pump/_driveW
+// once per write, so the full 4000-write case runs on all four client/server pairs.
 //
 // Node values pinned (read off the running v26.12.1 binary): one server request, all
-// 4000 writes accepted (write() returns true), request events ['response', 'end',
-// 'close'], no request, client, server-request or server-response error. The 1200-write
-// case has the same delivery transcript on all four pairs; h2lean's client reports
-// backpressure (write() returns false) on all of them, which is pinned as a KNOWN
-// DIVERGENCE in the second test.
+// writes accepted (write() returns true), request events ['response', 'end',
+// 'close'], no request, client, server-request or server-response error. h2lean's
+// write() now uses node's high-water-mark signal, so all four pairs agree.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -116,33 +109,20 @@ function nodeFacts(writes) {
   };
 }
 
-test('upstream: 4000 small writes and a mid-stream destroy with a node client', async () => {
-  assert.deepStrictEqual(await arm(nodeHttp2, nodeHttp2, 4000), nodeFacts(4000),
-    'read off the running v26.12.1 binary');
-  const ours = await arm(h2lean, nodeHttp2, 4000);
-  assert.deepStrictEqual(ours, nodeFacts(4000), 'h2lean server with the node client');
+test('upstream: 4000 small writes and a mid-stream destroy on all four pairs', async () => {
+  for (const [serverLib, clientLib] of [
+    [nodeHttp2, nodeHttp2], [h2lean, nodeHttp2], [nodeHttp2, h2lean], [h2lean, h2lean]
+  ]) {
+    const label = `client=${clientLib === h2lean ? 'h2lean' : 'node'} server=${serverLib === h2lean ? 'h2lean' : 'node'}`;
+    assert.deepStrictEqual(await arm(serverLib, clientLib, 4000), nodeFacts(4000), label);
+  }
 });
-
-// KNOWN DIVERGENCE: node's client returns true from every one of these 6-byte
-// write() calls, while h2lean's client returns false for all of them (measured on
-// both servers, five of five single-write probes and both 1200-write arms). That is a
-// backpressure signal, not a delivery failure -- the body still arrives and the
-// transcript below agrees -- so it is pinned separately instead of being hidden in
-// the shared comparison.
-function deliveryFacts(facts) {
-  const copy = { ...facts };
-  delete copy.writesRejected;
-  return copy;
-}
 
 test('upstream: 1200 small writes and a mid-stream destroy on all four pairs', async () => {
   for (const [serverLib, clientLib] of [
     [nodeHttp2, nodeHttp2], [h2lean, nodeHttp2], [nodeHttp2, h2lean], [h2lean, h2lean]
   ]) {
     const label = `client=${clientLib === h2lean ? 'h2lean' : 'node'} server=${serverLib === h2lean ? 'h2lean' : 'node'}`;
-    const facts = await arm(serverLib, clientLib, 1200);
-    assert.deepStrictEqual(deliveryFacts(facts), deliveryFacts(nodeFacts(1200)), label);
-    assert.strictEqual(facts.writesRejected, clientLib === h2lean ? 1200 : 0,
-      `write() backpressure signal, ${label}`);
+    assert.deepStrictEqual(await arm(serverLib, clientLib, 1200), nodeFacts(1200), label);
   }
 });

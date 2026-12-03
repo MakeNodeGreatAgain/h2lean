@@ -10,12 +10,12 @@
 //
 // Adaptations: common.mustCall/mustNotCall/expectsError become recorded facts;
 // Countdown becomes a bounded wait on the two 'close' events and remoteSettings;
-// `localhost` becomes a loopback port from the harness. The client is node's on both
-// arms: the server's concurrency limit is what is under test, so only the server
-// stack varies. This matters for the timing of the second HEADERS frame — a node
-// client puts both HEADERS in one write, which is what makes the server see two
-// concurrent streams. The second request is deliberately never ended, as upstream
-// leaves it; ending it changes which event the client emits on the refusal.
+// `localhost` becomes a loopback port from the harness. All four client/server
+// pairs now agree: h2lean's client holds a request's body pump until after every
+// HEADERS framed in the same turn, which is node's order on the wire, so the
+// second stream is over the limit when its HEADERS arrives. The second request
+// is deliberately never ended, as upstream leaves it; ending it changes which
+// event the client emits on the refusal.
 //
 // Node values pinned (read off the running v26.12.1 binary): remoteSettings
 // maxConcurrentStreams 1, one server 'stream' call, first request status 200 body
@@ -40,7 +40,7 @@ function withTimeout(promise, ms, label) {
   });
 }
 
-async function arm(serverLib) {
+async function arm(serverLib, clientLib) {
   const facts = {
     remoteMaxConcurrentStreams: null, serverStreams: 0, requests: []
   };
@@ -55,7 +55,7 @@ async function arm(serverLib) {
   });
   server.on('error', () => {});
   const port = await listen(server);
-  const client = http2.connect(`http://127.0.0.1:${port}`);
+  const client = clientLib.connect(`http://127.0.0.1:${port}`);
   client.on('error', () => {});
 
   let markSettings;
@@ -118,9 +118,13 @@ async function arm(serverLib) {
 }
 
 test('upstream max concurrent streams: a second live stream is refused with REFUSED_STREAM', async () => {
-  const nodeFacts = await arm(http2);
-  const h2leanFacts = await arm(h2lean);
-  assert.deepStrictEqual(h2leanFacts, nodeFacts);
+  const nodeFacts = await arm(http2, http2);
+  for (const [serverLib, clientLib] of [
+    [h2lean, http2], [http2, h2lean], [h2lean, h2lean]
+  ]) {
+    assert.deepStrictEqual(await arm(serverLib, clientLib), nodeFacts,
+      `client=${clientLib === h2lean ? 'h2lean' : 'node'} server=${serverLib === h2lean ? 'h2lean' : 'node'}`);
+  }
   assert.strictEqual(nodeFacts.remoteMaxConcurrentStreams, 1,
     'the advertised value was read off the running node binary');
   assert.strictEqual(nodeFacts.serverStreams, 1);
