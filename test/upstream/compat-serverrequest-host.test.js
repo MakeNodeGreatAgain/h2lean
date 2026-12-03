@@ -15,9 +15,8 @@
 // including the port); req.headers has no ':authority', req.rawHeaders has no ':authority'
 // entry, and the raw pair is ['host','localhost:1234']. node's getAuthority() in
 // internal/http2/util.js returns headers[':authority'] and otherwise headers['host']
-// unchanged. h2lean returns 'localhost' for the same request: lib/server/compat.js's
-// authority getter strips a trailing :digits from host. One named divergence; every
-// other recorded line is compared strictly.
+// unchanged. h2lean's authority getter now returns the host value verbatim, so
+// both arms are pinned to the same recorded object.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -87,8 +86,5 @@ test('upstream compat-serverrequest: host is the authority fallback', async () =
   const ours = await hostArm(h2lean);
   assert.deepStrictEqual(native.log[0], NODE_FACTS);
   assert.deepStrictEqual(native.result, { status: 200, body: 'x' });
-  // KNOWN DIVERGENCE: h2lean strips the port from a host-derived authority.
-  assert.strictEqual(ours.log[0].authority, 'localhost');
-  assert.deepStrictEqual({ ...ours.log[0], authority: NODE_FACTS.authority }, NODE_FACTS);
-  assert.deepStrictEqual(ours.result, native.result);
+  assert.deepStrictEqual(ours, native);
 });

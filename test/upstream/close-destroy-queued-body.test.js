@@ -23,22 +23,13 @@
 // Under the full suite's load the same node server reports 8 instead: the
 // socketOnClose sweep (internal/http2/core.js) closes the stream with CANCEL
 // when it wins the turn against closeSession's NO_ERROR. Both are measured node
-// values, so the pin accepts 0 or 8 on that one line. h2lean values, also 5/5
-// rounds: an h2lean server records the same three events with rstCode 3 and the
-// client reports a session error ERR_HTTP2_SESSION_ERROR. The gap is
-// server-side only. The wire capture in out/probe-close-destroy-wire2.js shows
-// no RST_STREAM from the node client before session teardown; the node server's
+// values, so the pin accepts 0 or 8 on that one line. h2lean now agrees: the
+// client drops a body still queued at close(0) instead of framing more DATA,
+// and its connection receive window stays at 65535 when only the per-stream
+// initialWindowSize is lowered (both measured off the running binaries). The
+// captured wire shows four DATA frames and no RST_STREAM from either client
+// before session teardown; the server's
 // rstCode is pinned after that teardown step, as measured.
-//
-// KNOWN DIVERGENCE: h2lean's client still pumps the queued DATA after close(0)
-// (lib/client/Http2ClientStream.js:1284-1291 defers the reset to 'finish'), and
-// h2lean's server counts the frames against the connection receive window; at
-// the 65535-octet default it answers GOAWAY(PROTOCOL_ERROR, 'connection flow
-// control window exceeded') from lib/server/Http2ServerSession.js:3817-3818.
-// node's bundled core.js:2095-2102 also defers when ending without a finished
-// writable, but its C layer drops the queued bytes; that part is in nghttp2 and
-// cannot be checked in node's JS source. The wire was captured with
-// out/probe-close-destroy-wire2.js in the same session.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -113,9 +104,8 @@ async function closeQueuedBodyArm(serverLib, clientLib) {
       rst: facts.client.rst
     };
     // A node server keeps this stream open until the client session's socket
-    // is torn down in this shape (measured at ~2005 ms by
-    // out/probe-close-destroy-queued-body3.js when teardown was left to the
-    // watchdog). Do it inside the measured window, bounded, so the server
+    // is torn down in this shape (measured at ~2005 ms when teardown was left
+    // to the watchdog). Do it inside the measured window, bounded, so the server
     // snapshot is identical on both stacks and late events in finally cannot
     // change a recorded fact.
     client.destroy();
@@ -152,17 +142,12 @@ async function closeQueuedBodyArm(serverLib, clientLib) {
 }
 
 const NODE_SERVER = { events: ['stream', 'aborted', 'close'], errors: [] };
-// KNOWN DIVERGENCE-class race on this one line: 0 from closeSession's NO_ERROR
-// (isolated runs), 8 from socketOnClose's CANCEL sweep (measured under full-suite
-// load). Both are node's values; the rest of the server facts stay strict.
-const NODE_SERVER_RST = [0, 8];
+// Race on this one line: 0 from closeSession's NO_ERROR (isolated runs), 8 from
+// socketOnClose's CANCEL sweep (measured under full-suite load). Both are
+// measured node values, and h2lean has the same two paths; the rest of the
+// server facts stay strict.
+const SERVER_RST = [0, 8];
 const NODE_CLIENT = { events: ['close'], errors: [], rst: 0 };
-// KNOWN DIVERGENCE: queued DATA after close(0) exhausts the h2lean server's
-// connection window; the resulting GOAWAY surfaces as this session error.
-const H2LEAN_SERVER = { events: ['stream', 'aborted', 'close'], errors: [], rst: 3 };
-const H2LEAN_CLIENT = {
-  events: ['close'], errors: ['session:ERR_HTTP2_SESSION_ERROR'], rst: 0
-};
 
 const PAIRS = [
   ['node client / node server', nodeHttp2, nodeHttp2],
@@ -178,15 +163,10 @@ test('upstream close-destroy-queued-body: close(0) + destroy with a queued body'
     }
     const measured = await closeQueuedBodyArm(serverLib, clientLib);
     assert.ifError(measured.failure, label);
-    if (serverLib === h2lean) {
-      assert.deepStrictEqual(measured.server, H2LEAN_SERVER, `${label}: server facts`);
-    } else {
-      const { rst, ...rest } = measured.server;
-      assert.deepStrictEqual(rest, NODE_SERVER, `${label}: server facts (rst aside)`);
-      assert.ok(NODE_SERVER_RST.includes(rst),
-        `${label}: node server rstCode was ${measured.server.rst}, expected 0 or 8`);
-    }
-    assert.deepStrictEqual(measured.client,
-      serverLib === h2lean ? H2LEAN_CLIENT : NODE_CLIENT, `${label}: client facts`);
+    const { rst, ...rest } = measured.server;
+    assert.deepStrictEqual(rest, NODE_SERVER, `${label}: server facts (rst aside)`);
+    assert.ok(SERVER_RST.includes(rst),
+      `${label}: server rstCode was ${rst}, expected 0 or 8`);
+    assert.deepStrictEqual(measured.client, NODE_CLIENT, `${label}: client facts`);
   }
 });

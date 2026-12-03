@@ -17,10 +17,10 @@
 // setStreamTimeout (internal/stream_base_commons.js) registers the callback as a
 // once('timeout') listener on the STREAM and its timer emits on that stream;
 // internal/http2/compat.js subscribes stream.on('timeout', onStreamTimeoutRequest),
-// which emits the compat request's 'timeout'. h2lean's setTimeout reaches the session's
-// idle timer (lib/server/Http2Stream.js -> lib/server/Http2ServerSession.js), so the
-// callback runs but the stream never emits 'timeout' and the compat request reports 0
-// timeout events. That single line is a KNOWN DIVERGENCE; the rest is compared strictly.
+// which emits the compat request's 'timeout'. h2lean's idle timer lives on the
+// session, so its compat setTimeout re-emits 'timeout' on the request (and the
+// response) before the application's callback; both arms are now pinned to the
+// same recorded facts.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -73,7 +73,9 @@ async function setTimeoutArm(lib) {
       setTimeout(() => {
         const later = req.setTimeout(1, () => (facts.laterCalls++));
         facts.laterReturnedSelf = later === req;
-        resolveFacts(facts);
+        // Snapshot here: the second 1 ms timer is still armed and both stacks
+        // may re-emit 'timeout' before the assertion reads the facts object.
+        resolveFacts({ ...facts });
       }, 30);
     });
   });
@@ -100,7 +102,5 @@ test('upstream compat-serverrequest: setTimeout fires once and stops after finis
   const native = await setTimeoutArm(nodeHttp2);
   const ours = await setTimeoutArm(h2lean);
   assert.deepStrictEqual(native, NODE_FACTS);
-  // KNOWN DIVERGENCE: one line, the compat request's 'timeout' event.
-  assert.strictEqual(ours.timeoutEvents, 0);
-  assert.deepStrictEqual({ ...ours, timeoutEvents: NODE_FACTS.timeoutEvents }, NODE_FACTS);
+  assert.deepStrictEqual(ours, native);
 });

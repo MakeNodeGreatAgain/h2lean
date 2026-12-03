@@ -28,6 +28,7 @@ const assert = require('node:assert');
 const nodeHttp2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+const { DEFERRED_REQUEST_ERROR } = require('../node-version');
 
 function withTimeout(promise, ms, label) {
   return new Promise((resolve, reject) => {
@@ -118,7 +119,9 @@ async function arm(serverLib, clientLib, mode) {
   return snapshot;
 }
 
-test('upstream: a request after close() is refused on the stream, not the session', async () => {
+test('upstream: a request after close() is refused on the stream, not the session', {
+  skip: DEFERRED_REQUEST_ERROR ? false : 'request() throws synchronously before node 24'
+}, async () => {
   const nodeFacts = await arm(nodeHttp2, nodeHttp2, 'closed');
   assert.deepStrictEqual(nodeFacts, {
     sessionErrors: [],

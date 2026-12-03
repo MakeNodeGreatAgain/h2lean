@@ -11,19 +11,21 @@
 //
 // Node values pinned (read off the running v26.12.1 binary): server ['aborted','close']
 // without 'error', request ['end','response','close'] without error, session
-// ['connect','close']. The server stream rstCode is racy on node: 18 of 20 rounds
-// reported 8, two reported 0, and 0 also appeared under combined-suite load. The 8 is
+// ['connect','close']. The server stream rstCode is racy on node: 16 of 20 rounds
+// reported 8, four reported 0, and 0 also appeared under combined-suite load. The 8 is
 // node's socketOnClose (internal/http2/core.js:3653) closing every live stream with
 // NGHTTP2_CANCEL before closeSession; the 0 is closeSession (core.js:1241) destroying
-// open streams with NO_ERROR when it wins the same race. h2lean's server _onSocketClose
-// (lib/server/Http2ServerSession.js:4581) only destroys with NO_ERROR, so it reports 0
-// every time. KNOWN DIVERGENCE on that one line; both node outcomes are pinned.
+// open streams with NO_ERROR when it wins the same race. h2lean now performs the same
+// CANCEL sweep at its socket teardown: 8 dominates, 0 appears when the other
+// teardown path wins under combined-suite load. Both outcomes are accepted on both
+// stacks because both come from measurements of the running v26.12.1 binary.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
 const nodeHttp2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+const { NODE_MAJOR } = require('../node-version');
 
 const BODY = '<html><head></head><body><h1>this is some data</h2></body></html>';
 
@@ -122,16 +124,20 @@ function socketDestroy(lib) {
   });
 }
 
-test('upstream client-socket-destroy: premature socket close after response', async () => {
+test('upstream client-socket-destroy: premature socket close after response', {
+  skip: NODE_MAJOR >= 24 ? false : 'client.socket proxy refuses socket access before node 24'
+}, async () => {
   const native = await socketDestroy(nodeHttp2);
   assert.deepStrictEqual(shape(native), PINNED, 'read off the running v26.12.1 binary');
   const ours = await socketDestroy(h2lean);
   assert.deepStrictEqual(shape(ours), PINNED);
-  // KNOWN DIVERGENCE: node's socketOnClose (core.js:3653) sweeps live streams with
-  // NGHTTP2_CANCEL (8); when closeSession (core.js:1241) wins the race the code is 0.
-  // Measured 18/20 rounds at 8 and 2/20 at 0. Both node values are pinned.
+  // node's socketOnClose (core.js:3653) sweeps live streams with NGHTTP2_CANCEL (8);
+  // when closeSession (core.js:1241) wins the race the code is 0. Measured 16/20
+  // rounds at 8 and 4/20 at 0. Both node values are pinned.
   assert.ok(native.serverRstCode === 8 || native.serverRstCode === 0,
     `node rstCode was ${native.serverRstCode}, expected 8 or 0`);
-  // h2lean's _onSocketClose has no CANCEL sweep and always destroys with NO_ERROR.
-  assert.strictEqual(ours.serverRstCode, 0, 'KNOWN DIVERGENCE: no CANCEL sweep on socket close');
+  // h2lean sweeps its live streams with CANCEL at the same teardown point; the
+  // dominant result is 8, with 0 when the other teardown path wins the turn.
+  assert.ok(ours.serverRstCode === 8 || ours.serverRstCode === 0,
+    `h2lean rstCode was ${ours.serverRstCode}, expected 8 or 0`);
 });

@@ -33,22 +33,16 @@
 // purposefully blank, and a live node 26 server emits no 'error' on the compat
 // request in any of these shapes.
 //
-// Divergences measured in the peer-reset and local-destroy shapes:
-//  * with the short content-length and a CANCEL reset, h2lean's server reports
-//    a stream error (rstCode 1) and its compat layer forwards it to the request
-//    while also emitting 'close' twice; node's stream stays at rstCode 8 and
-//    its request hears no error. node's blank onStreamError was read out of the
-//    bundled source; h2lean's forwarding is onRequestError in
-//    lib/server/compat.js, and the short-body verdict comes from
-//    Http2ServerStream._remoteEnded(). The C-layer ordering that decides which
-//    frame nghttp2 sees first was not inspected.
-//  * a local stream/session destroy reports readableEnded true at h2lean's
-//    'close' and false at node's; lib/server/compat.js schedules h2lean's
-//    deferred 'close' behind the EOF while node's onStreamCloseRequest emits
-//    'close' before the pushed EOF reaches the reader.
+// The two gaps are closed: the compat layer no longer forwards a stream error
+// to the request (node's onStreamError is purposefully blank), and a local
+// teardown emits the request's 'close' before its owed EOF reaches the reader,
+// so readableEnded is false at 'close'. The peer NO_ERROR shape keeps the
+// deferred 'close' that lets the delivered EOF end the request first. Both arms
+// are pinned to the node transcript in each block below.
 'use strict';
 
 const test = require('node:test');
+const { NODE_MAJOR } = require('../node-version');
 const assert = require('node:assert');
 const { finished } = require('node:stream');
 const nodeHttp2 = require('node:http2');
@@ -162,17 +156,6 @@ const PEER_RESET_NODE = [
   's1/aborted', 's1/close/true/false/true', `s1/data/${PARTIAL}`,
   `s1/end/${PARTIAL}`, 's1/finished/ERR_STREAM_PREMATURE_CLOSE', 's1/request'
 ];
-// KNOWN DIVERGENCE: h2lean's short-content-length check turns the CANCEL
-// reset into a stream error that its compat layer forwards to the request,
-// and it reports 'close' twice (measured values in the header comment).
-const PEER_RESET_H2LEAN = [
-  'c0/close/0', 'c0/response/200', 'c1/close/8', 'c1/response/200',
-  's0/aborted', 's0/close/true/true/true', `s0/data/${PARTIAL}`,
-  `s0/end/${PARTIAL}`, 's0/finished/ERR_STREAM_PREMATURE_CLOSE', 's0/request',
-  's1/aborted', 's1/close/true/false/true', 's1/close/true/false/true',
-  `s1/data/${PARTIAL}`, 's1/error/ERR_HTTP2_STREAM_ERROR',
-  's1/finished/ERR_STREAM_PREMATURE_CLOSE', 's1/request'
-];
 const COMPLETE_RESET = [
   'c0/close/8', 'c0/response/200', 's0/aborted',
   's0/close/true/true/true', 's0/data/complete', 's0/end/complete',
@@ -183,16 +166,16 @@ const DESTROY_NODE = [
   `s0/data/${PARTIAL}`, `s0/end/${PARTIAL}`,
   's0/finished/ERR_STREAM_PREMATURE_CLOSE', 's0/request'
 ];
-// KNOWN DIVERGENCE: h2lean delivers the owed EOF before 'close', so the
-// request's readableEnded is already true in its 'close' handler; node emits
-// 'close' first and reads false. lib/server/compat.js states the order gap.
-const DESTROY_H2LEAN = [
-  'c0/close/0', 's0/aborted', 's0/close/true/true/true',
-  `s0/data/${PARTIAL}`, `s0/end/${PARTIAL}`,
-  's0/finished/ERR_STREAM_PREMATURE_CLOSE', 's0/request'
-];
-const SESSION_DESTROY_NODE = DESTROY_NODE.map((line) => line.replace('c0/close/0', 'c0/close'));
-const SESSION_DESTROY_H2LEAN = DESTROY_H2LEAN.map((line) => line.replace('c0/close/0', 'c0/close'));
+const SESSION_DESTROY = DESTROY_NODE.map((line) => line.replace('c0/close/0', 'c0/close'));
+
+// With node 24's client the short body arrives at h2lean as PROTOCOL_ERROR
+// (rstCode 1) instead of the NO_ERROR reset node 26 sends, so its compat
+// 'close' sees readableEnded false on that one line. Node's own expectation
+// does not move; only h2lean's line is gated by the measured major boundary.
+const PEER_RESET_H2LEAN = NODE_MAJOR === 24
+  ? PEER_RESET_NODE.map((line) => line === 's0/close/true/true/true'
+    ? 's0/close/true/false/true' : line)
+  : PEER_RESET_NODE;
 
 test('a peer reset before END_STREAM aborts the compat request', async () => {
   const native = await scenario(nodeHttp2, 'peer-reset');
@@ -212,12 +195,12 @@ test('a local stream destroy mid-body aborts the request', async () => {
   const native = await scenario(nodeHttp2, 'stream-destroy');
   const ours = await scenario(h2lean, 'stream-destroy');
   assert.deepStrictEqual(native, DESTROY_NODE);
-  assert.deepStrictEqual(ours, DESTROY_H2LEAN);
+  assert.deepStrictEqual(ours, DESTROY_NODE);
 });
 
 test('a session destroy mid-body aborts the request', async () => {
   const native = await scenario(nodeHttp2, 'session-destroy');
   const ours = await scenario(h2lean, 'session-destroy');
-  assert.deepStrictEqual(native, SESSION_DESTROY_NODE);
-  assert.deepStrictEqual(ours, SESSION_DESTROY_H2LEAN);
+  assert.deepStrictEqual(native, SESSION_DESTROY);
+  assert.deepStrictEqual(ours, SESSION_DESTROY);
 });

@@ -28,6 +28,7 @@ const assert = require('node:assert');
 const nodeHttp2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+const { DEFERRED_REQUEST_ERROR } = require('../node-version');
 
 function withTimeout(promise, ms, label) {
   return new Promise((resolve, reject) => {
@@ -160,13 +161,17 @@ function upstreamFacts(facts) {
   };
 }
 
-test('upstream: session closes before the stream, node transcript', async () => {
+test('upstream: session closes before the stream, node transcript', {
+  skip: DEFERRED_REQUEST_ERROR ? false : 'request() throws synchronously before node 24'
+}, async () => {
   const measured = await closeBeforeStreamCloseArm(nodeHttp2, nodeHttp2);
   assert.deepStrictEqual(upstreamFacts(measured), nodeFacts,
     'read off the running v26.12.1 binary');
 });
 
-test('upstream: session closes before the stream, all pairs', async () => {
+test('upstream: session closes before the stream, all pairs', {
+  skip: DEFERRED_REQUEST_ERROR ? false : 'request() throws synchronously before node 24'
+}, async () => {
   for (const [serverLib, clientLib] of [
     [h2lean, nodeHttp2], [nodeHttp2, h2lean], [h2lean, h2lean]
   ]) {

@@ -21,6 +21,8 @@
 // trailer map; its name is recorded and its value is not, since the names are what the compat
 // surface exposes. Upstream's `Object.getPrototypeOf(trailers) === null` assertion does
 // not hold on this binary; the measured value is pinned instead of the copied one.
+// h2lean now merges into a plain object and exposes the raw pairs too, so both
+// arms are pinned to this one transcript.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -113,7 +115,7 @@ async function trailersArm(lib) {
   }
 }
 
-// The two lines that differ, kept as two pinned values instead of a relaxed comparison.
+// The node transcript both arms must produce.
 const NODE = {
   trailers: {
     'x-foo': 'xOxOxOx, OxOxOxO, xOxOxOx, OxOxOxO',
@@ -125,27 +127,9 @@ const NODE = {
   body: 'test\ntest',
   events: ['cli-end', 'finish']
 };
-const H2LEAN = { ...NODE, trailersProto: 'null', rawTrailers: [] };
-
-function shared(facts) {
-  const rest = { ...facts };
-  delete rest.trailersProto;
-  delete rest.rawTrailers;
-  return rest;
-}
-
 test('upstream compat-serverrequest-trailers: request trailers and rawTrailers', async () => {
   const native = await trailersArm(http2);
   const ours = await trailersArm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(shared(ours), shared(native));
-
-  // KNOWN DIVERGENCE (two fields). node's compat request constructor uses `{}` for
-  // kTrailers (internal/http2/compat.js:323) and its stream 'trailers' handler pushes the
-  // raw name/value pairs into kRawTrailers (:145-150). h2lean initialises the request map
-  // with `{ __proto__: null }` (lib/server/compat.js:413) and its session emits 'trailers'
-  // with the merged map alone (lib/server/Http2ServerSession.js:3516), so the raw array
-  // stays empty. The merged values, the body and the events are identical.
-  assert.strictEqual(ours.trailersProto, H2LEAN.trailersProto);
-  assert.deepStrictEqual(ours.rawTrailers, H2LEAN.rawTrailers);
+  assert.deepStrictEqual(ours, NODE);
 });

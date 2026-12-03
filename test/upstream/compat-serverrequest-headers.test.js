@@ -22,7 +22,7 @@
 // Received type boolean (true)'. Both the TypeError name and the full messages are
 // node's internal/errors.js E(..., TypeError) output, reached from `set method()` in
 // internal/http2/compat.js through validateString() and ERR_INVALID_ARG_VALUE. h2lean
-// throws plain Errors with the same two codes but terse messages: one named divergence.
+// now reproduces the same two errors; both arms are pinned to them.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -50,13 +50,6 @@ const NODE_ERRORS = [
   "ERR_INVALID_ARG_VALUE|TypeError|The argument 'method' is invalid. Received '   '",
   'ERR_INVALID_ARG_TYPE|TypeError|The "method" argument must be of type string. Received type boolean (true)'
 ];
-// KNOWN DIVERGENCE: h2lean's lib/server/compat.js `set method` builds its Errors with
-// `err()` (plain Error + code), so name and message differ while the codes agree.
-const H2LEAN_ERRORS = [
-  'ERR_INVALID_ARG_VALUE|Error|method must not be empty',
-  'ERR_INVALID_ARG_TYPE|Error|method must be a string'
-];
-
 const NODE_VIEW = {
   path: 'undefined',
   method: 'GET',
@@ -173,10 +166,7 @@ test('upstream compat-serverrequest: header helpers and the method/url setters',
   const expected = { ...NODE_VIEW, errors: NODE_ERRORS };
   assert.deepStrictEqual(native.log[0], expected);
   assert.deepStrictEqual(native.result, { status: 200, body: 'x' });
-  // Only the two error lines differ; the getters, header views and setter results
-  // are compared without an allowance.
-  assert.deepStrictEqual({ ...ours.log[0], errors: NODE_ERRORS }, expected);
-  assert.deepStrictEqual(ours.log[0].errors, H2LEAN_ERRORS);
+  assert.deepStrictEqual(ours.log[0], expected);
   assert.deepStrictEqual(ours.result, native.result);
 });
 

@@ -14,22 +14,15 @@
 // short turn before the transcript is taken, and the arm has a watchdog and a single
 // cleanup path.
 //
-// Node values pinned (read off the running v26.12.1 binary, scratch probes
-// out/probe-compat-errors.js and out/probe-compat-errors-order.js, 3/3 runs each):
+// Node values pinned (read off the running v26.12.1 binary in three probe runs):
 // 'aborted' fires on req with complete=true; the known Error reaches res.stream with the
 // same identity; res emits neither 'error' nor 'aborted'; req emits 'end' and exactly one
 // 'close' but NO 'error'; the client sees 'hello' and both of its closes.
 //
-// KNOWN DIVERGENCE (three effects of one mechanism): h2lean also delivers the Error to
-// req ('req-error' line), emits req 'close' twice and never emits req 'end'. node's
-// internal/http2/compat.js `onStreamError` is deliberately empty ("errors in compatibility
-// mode are not forwarded to the request and response objects", read out of the running
-// binary) and `onStreamCloseRequest` pushes the EOF, resumes an unread request and emits
-// one 'close'. h2lean subscribes `onRequestError` directly on the stream, which calls
-// req.destroy(error) (lib/server/compat.js:290-295, :433): the destroy forwards the error
-// and emits a 'close', prevents the queued EOF from reaching the application, and the
-// stream's later 'close' emits a second one through onRequestClose (:315-338, :378).
-// Reported for DIVERGENCES.md; the test pins both sides rather than loosening the compare.
+// The gap is closed: h2lean's stream 'error' handler is now blank, exactly like
+// node's `onStreamError` (internal/http2/compat.js, read out of the running
+// binary), and `onRequestClose` emits one 'close' with the queued EOF reaching
+// the reader. Both arms are pinned to the node transcript below.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -51,13 +44,8 @@ const COMMON = [
   'res-stream-error Error kaboom same=true code=undefined'
 ];
 
-// KNOWN DIVERGENCE: the three effects listed in the header comment. Every other line is
-// shared with COMMON; the two sorted line sets below are the exact measured transcripts.
-const NODE = [...COMMON, 'req-close', 'req-end'].sort();
-const H2LEAN = [
-  ...COMMON, 'req-close', 'req-close',
-  'req-error Error kaboom same=true code=undefined'
-].sort();
+// The exact node transcript, sorted; both arms must produce it.
+const EXPECTED = [...COMMON, 'req-close', 'req-end'].sort();
 
 function errorsArm(lib) {
   return new Promise((resolve) => {
@@ -128,6 +116,6 @@ function errorsArm(lib) {
 test('upstream compat-errors: where a stream error surfaces on req and res', async () => {
   const native = await errorsArm(http2);
   const ours = await errorsArm(h2lean);
-  assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(native, EXPECTED);
+  assert.deepStrictEqual(ours, EXPECTED);
 });
