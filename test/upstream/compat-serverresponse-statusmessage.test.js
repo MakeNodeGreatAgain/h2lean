@@ -1,0 +1,149 @@
+// Port of node's `test/parallel/test-http2-compat-serverresponse-statusmessage.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a (CONTRIBUTING.md §1: the
+// upstream file is a scenario source, node's measured value is the expectation).
+//
+// Upstream scenario: the compat handler calls writeHead(200, 'OK', {'foo-bar': 'abc123'})
+// and ends the response; node accepts the optional status message but warns that HTTP/2
+// has none, and the client must see :status 200 and the foo-bar header.
+//
+// Adaptations: `common.hasCrypto`/`skip` are dropped, `common.mustCall` becomes recorded
+// transcript lines, the writeHead call is wrapped so a throw is recorded, and the process
+// 'warning' hook becomes a clean-child probe (warnings are process-global and node
+// deduplicates them, so a second in-process arm would see none). The round trip uses
+// listen() port 0, a bounded watchdog and teardown in finally, with error sinks.
+//
+// Node values pinned off the running v26.12.1 binary (scratch probe with the same handler
+// and client script on both stacks): writeHead does not throw, :status is 200, foo-bar is
+// abc123, the response emits 'finish', and the client emits 'end' and 'close'. Exactly one
+// UnsupportedWarning is emitted with the message
+// "Status message is not supported by HTTP/2 (RFC7540 8.1.2.4)".
+//
+// KNOWN DIVERGENCE: node emits that warning once with name UnsupportedWarning when
+// writeHead receives a string status message; h2lean emits one plain Warning with the
+// message "HTTP/2 does not support a status message". The wire-visible headers and the
+// round trip agree on both stacks; the warning constants below pin each one.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { spawnSync } = require('node:child_process');
+const http2 = require('node:http2');
+const h2lean = require('../../index');
+const { listen, connect, closeServer } = require('../diff-harness');
+
+// The in-process arms still trigger the warnings; the assertions below read them from
+// clean child processes instead, so silence the parent's stderr here.
+process.on('warning', () => {});
+
+function withTimeout(promise, label) {
+  let timer;
+  const guard = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timeout: ${label}`)), 6000);
+  });
+  return Promise.race([promise, guard]).finally(() => clearTimeout(timer));
+}
+
+function attempt(fn, label, push) {
+  try {
+    fn();
+    push(`${label}:NO-THROW`);
+  } catch (err) {
+    push(`${label}:${err.code}:${err.name}:${err.message}`);
+  }
+}
+
+async function statusMessageWriteHeadArm(lib) {
+  const lines = [];
+  const push = (line) => lines.push(line);
+  const srv = lib.createServer((req, res) => {
+    attempt(() => {
+      res.writeHead(200, 'OK', { 'foo-bar': 'abc123' });
+    }, 'writeHead', push);
+    res.on('finish', () => push('res-finish'));
+    res.on('error', (err) => push(`res-error:${err.code}`));
+    res.end();
+  });
+  srv.on('error', () => {});
+  let client;
+  try {
+    const port = await listen(srv);
+    client = connect(port);
+    const req = client.request();
+    req.on('response', (headers) => {
+      push(`cli-status:${headers[':status']}`);
+      push(`cli-foo-bar:${headers['foo-bar']}`);
+    });
+    req.on('end', () => {
+      push('cli-end');
+      client.close();
+    });
+    req.on('close', () => push('cli-close'));
+    req.on('error', (err) => push(`cli-error:${err.code}`));
+    req.resume();
+    req.end();
+    await withTimeout(new Promise((resolve) => setTimeout(resolve, 250)), 'compat statusMessage writeHead');
+    return lines.sort();
+  } finally {
+    if (client) {
+      client.destroy();
+    }
+    await closeServer(srv);
+  }
+}
+
+// Each implementation needs its own process: node emits the warning at most once per
+// process, and process 'warning' listeners see what earlier arms already consumed.
+function warningsInChild(libPath) {
+  const script = `
+    const warnings = [];
+    process.on('warning', (w) => warnings.push({ name: w.name, code: w.code, message: w.message }));
+    const http2 = require(${JSON.stringify(libPath)});
+    const srv = http2.createServer((req, res) => {
+      res.writeHead(200, 'OK', { 'foo-bar': 'abc123' });
+      res.end();
+    });
+    srv.on('error', () => {});
+    srv.listen(0, '127.0.0.1', () => {
+      const c = http2.connect('http://127.0.0.1:' + srv.address().port);
+      c.on('error', () => {});
+      c.on('connect', () => {
+        const req = c.request();
+        req.resume();
+        req.on('end', () => setTimeout(() => {
+          process.stdout.write(JSON.stringify(warnings));
+          c.destroy();
+          srv.close();
+        }, 80));
+      });
+    });
+  `;
+  const run = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 10000 });
+  assert.strictEqual(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+const NODE = [
+  'cli-close', 'cli-end', 'cli-foo-bar:abc123', 'cli-status:200',
+  'res-finish', 'writeHead:NO-THROW'
+];
+
+const NODE_WARNINGS = [{
+  name: 'UnsupportedWarning',
+  message: 'Status message is not supported by HTTP/2 (RFC7540 8.1.2.4)'
+}];
+
+const H2LEAN_WARNINGS = [{
+  name: 'Warning',
+  message: 'HTTP/2 does not support a status message'
+}];
+
+test('upstream compat-serverresponse-statusmessage: writeHead takes a status message', async () => {
+  const native = await statusMessageWriteHeadArm(http2);
+  const ours = await statusMessageWriteHeadArm(h2lean);
+  assert.deepStrictEqual(native, NODE);
+  assert.deepStrictEqual(ours, native);
+});
+
+test('upstream compat-serverresponse-statusmessage: warning count and text', () => {
+  assert.deepStrictEqual(warningsInChild(require.resolve('node:http2')), NODE_WARNINGS);
+  assert.deepStrictEqual(warningsInChild(require.resolve('../../index')), H2LEAN_WARNINGS);
+});
