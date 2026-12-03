@@ -23,12 +23,19 @@
 // pair in all three option cases. Node passes rawHeaders as the fourth 'stream' argument and the
 // third 'response' argument.
 //
+// Measured on 22.23.5, 24.22.3 and 26.12.1 in the same session: node 22 has no
+// strictSingleValueFields option (absent from its internal/http2/core.js) and refuses array
+// values with ERR_HTTP2_HEADER_SINGLE_VALUE even at strictSingleValueFields:false; from 24 the
+// option exists and false sends the array as repeated fields. The node arm follows that measured
+// 22->24 boundary; h2lean keeps the v26 transcript on every major. Three runs per binary produced
+// identical transcripts, so the older node verdict is pinned rather than skipped.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
 const http2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+const { NODE_MAJOR } = require('../node-version');
 
 function withTimeout(promise, label) {
   let timer;
@@ -144,9 +151,42 @@ const NODE = [
   '{"strictSingleValueFields":false}/["gzip","gzip"]:srv:"gzip":["content-encoding","gzip","content-encoding","gzip"]'
 ];
 
+// node 22.23.5: no strictSingleValueFields option, so false still refuses array values.
+const NODE_BEFORE_24 = [
+  '{}/"gzip":cli:"gzip":["content-encoding","gzip"]',
+  '{}/"gzip":srv:"gzip":["content-encoding","gzip"]',
+  '{}/"gzip, br":cli:"gzip, br":["content-encoding","gzip, br"]',
+  '{}/"gzip, br":srv:"gzip, br":["content-encoding","gzip, br"]',
+  '{}/["gzip","br"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
+  '{}/["br","gzip"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
+  '{}/["gzip","gzip"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
+  '{"strictSingleValueFields":true}/"gzip":cli:"gzip":["content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/"gzip":srv:"gzip":["content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/"gzip, br":cli:"gzip, br":["content-encoding","gzip, br"]',
+  '{"strictSingleValueFields":true}/"gzip, br":srv:"gzip, br":["content-encoding","gzip, br"]',
+  '{"strictSingleValueFields":true}/["gzip","br"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
+  '{"strictSingleValueFields":true}/["br","gzip"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
+  '{"strictSingleValueFields":true}/["gzip","gzip"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
+  '{"strictSingleValueFields":false}/"gzip":cli:"gzip":["content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/"gzip":srv:"gzip":["content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/"gzip, br":cli:"gzip, br":["content-encoding","gzip, br"]',
+  '{"strictSingleValueFields":false}/"gzip, br":srv:"gzip, br":["content-encoding","gzip, br"]',
+  '{"strictSingleValueFields":false}/["gzip","br"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
+  '{"strictSingleValueFields":false}/["br","gzip"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
+  '{"strictSingleValueFields":false}/["gzip","gzip"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE'
+];
+const NODE_EXPECTED = NODE_MAJOR >= 24 ? NODE : NODE_BEFORE_24;
+
 test('upstream content-encoding: list-valued Content-Encoding and raw field pairs', async () => {
   const native = await arm(http2);
   const ours = await arm(h2lean);
-  assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, NODE);
+  assert.deepStrictEqual(native, NODE_EXPECTED,
+    'read off the running binary; node 22 refuses array values in every option case');
+  assert.deepStrictEqual(ours, NODE, 'h2lean follows v26.12.1 on every major');
+  if (NODE_MAJOR >= 24) {
+    assert.deepStrictEqual(ours, native);
+  } else {
+    assert.notDeepStrictEqual(ours, native,
+      'node 22 refuses array values even at strictSingleValueFields:false; h2lean keeps the v26 verdict');
+  }
 });

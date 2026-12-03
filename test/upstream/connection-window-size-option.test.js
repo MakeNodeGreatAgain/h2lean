@@ -25,12 +25,20 @@
 // ERR_OUT_OF_RANGE on createServer/createSecureServer/connect, '1024'/null/{} throw
 // ERR_INVALID_ARG_TYPE on createServer/connect, and 1/1024/65534 are accepted.
 //
+// Measured on 22.23.5, 24.22.3 and 26.12.1 in the same session: node 22 and 24 never read
+// options.connectionWindowSize (it is absent from their internal/http2/core.js), so all four
+// independent windows stay at 65535, the upload's client effective window stays at 65535, and
+// every invalid value is accepted. Node 26's core.js validates the option with validateInt32
+// and applies it. The node arm follows that measured 24->26 boundary; h2lean keeps the v26
+// transcript on every major. Three runs per binary produced identical transcripts, so the older
+// node verdict is pinned rather than skipped.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
 const http2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+const { NODE_MAJOR } = require('../node-version');
 
 function withTimeout(promise, label) {
   let timer;
@@ -205,9 +213,58 @@ const NODE = [
   'valid:{}:srv:ERR_INVALID_ARG_TYPE'
 ];
 
+// node 22.23.5 and 24.22.3: the option is ignored, so the windows stay at their defaults
+// and every value is accepted.
+const NODE_BEFORE_26 = [
+  'default:cli-close-remote:65535',
+  'default:cli-connect-eff:65535',
+  'default:srv-session-eff:65535',
+  'default:srv-stream-remote:65535',
+  'spec:cli-close-remote:65535',
+  'spec:cli-connect-eff:65535',
+  'spec:srv-session-eff:65535',
+  'spec:srv-stream-remote:65535',
+  'independent:cli-close-remote:65535',
+  'independent:cli-connect-eff:65535',
+  'independent:srv-session-eff:65535',
+  'independent:srv-stream-remote:65535',
+  'upload:cli-eff:65535',
+  'upload:srv-received:262144',
+  'upload:srv-remote:65535',
+  'valid:"1024":cli:ok',
+  'valid:"1024":srv:ok',
+  'valid:-1:cli:ok',
+  'valid:-1:secure:ok',
+  'valid:-1:srv:ok',
+  'valid:0:cli:ok',
+  'valid:0:secure:ok',
+  'valid:0:srv:ok',
+  'valid:1.5:cli:ok',
+  'valid:1.5:secure:ok',
+  'valid:1.5:srv:ok',
+  'valid:1024:small:ok',
+  'valid:1:small:ok',
+  'valid:2147483648:cli:ok',
+  'valid:2147483648:secure:ok',
+  'valid:2147483648:srv:ok',
+  'valid:65534:small:ok',
+  'valid:null:cli:ok',
+  'valid:null:srv:ok',
+  'valid:{}:cli:ok',
+  'valid:{}:srv:ok'
+];
+const NODE_EXPECTED = NODE_MAJOR >= 26 ? NODE : NODE_BEFORE_26;
+
 test('upstream connection-window-size-option: session windows and option validation', async () => {
   const native = await arm(http2);
   const ours = await arm(h2lean);
-  assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, NODE);
+  assert.deepStrictEqual(native, NODE_EXPECTED,
+    'read off the running binary; node 22/24 ignore connectionWindowSize');
+  assert.deepStrictEqual(ours, NODE, 'h2lean follows v26.12.1 on every major');
+  if (NODE_MAJOR >= 26) {
+    assert.deepStrictEqual(ours, native);
+  } else {
+    assert.notDeepStrictEqual(ours, native,
+      'node 22/24 ignore connectionWindowSize; h2lean applies and validates it');
+  }
 });

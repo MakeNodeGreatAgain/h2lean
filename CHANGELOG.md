@@ -3,6 +3,17 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.12] - 2026-12-03
+### Fixed
+- **Three `node:http2` surface gaps found while porting the first fifty upstream tests are closed, and their `DIVERGENCES.md` entries are gone.** Every verdict was read from node v26.12.1's bundled `internal/http2/core.js` or measured against a live binary in the same session; no performance claim is made — these are parity fixes, not matrix cases.
+  - `createServer()` / `createSecureServer()` now validate the option bag, `options.settings` and `maxSessionInvalidFrames` / `maxSessionRejectedStreams` synchronously the way node's `initializeOptions` does: `TypeError`/`ERR_INVALID_ARG_TYPE` and `RangeError`/`ERR_OUT_OF_RANGE` with node's parameter names and ranges. Node 22 reported bare option names; from 24 on it uses `options.<name>`; h2lean keeps the pinned v26 wording on every major (`test/node-version.js`).
+  - `stream.additionalHeaders()` now throws `ERR_HTTP2_HEADERS_AFTER_RESPOND` once a final block has been sent, so no extra HEADERS reaches the peer and the node client still receives the whole final body.
+  - `http2.connect()` derives `:authority` from an explicit `options.servername` or the host, as node's `kAuthority` derivation does. TLS SNI defaulting stays on the private options copy, so SNI behaviour is unchanged.
+- Four older upstream ports whose node verdict moves on 22/24 (`compat-write-early-hints-invalid-header`, `compat-write-information`, `connection-window-size-option`, `content-encoding`) now pin the measured per-major value instead of pinning v26 on all three. h2lean's expectations are unchanged and no case needed skipping; the full suites are green on 22, 24 and 26.
+
+### Added
+- The first fifty entries of the upstream HTTP/2 test list are represented in `test/upstream/`: 35 new differential ports (62 tests); four scenarios were already covered and eleven node-internal-only cases are skipped (`NODE_DEBUG` output, nghttp2 binding errors and C++ memory accounting). The gaps still open are recorded in `DIVERGENCES.md` entries 23–33.
+
 ## [0.19.11] - 2026-12-03
 ### Fixed
 - A client `rawHeaders` ownership bug is fixed: on a decode miss the shape-cache snapshot and the stream's field list were the same array, so mutating one response's raw fields poisoned every later response of that shape. They are now separate; a differential test pins node's per-response ownership. A listener-gated (lazy) copy was measured and rejected — `listenerCount` costs more than the small-array slice it would save, and a paired matrix showed no CPU change.
