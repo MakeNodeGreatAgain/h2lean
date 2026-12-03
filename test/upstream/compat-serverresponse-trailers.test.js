@@ -17,13 +17,6 @@
 // 'finish'. An empty name throws ERR_INVALID_HTTP_TOKEN/TypeError, undefined and null
 // values throw ERR_HTTP2_INVALID_HEADER_VALUE/TypeError, and a missing name throws
 // ERR_INVALID_ARG_TYPE/TypeError, all with the messages recorded in NODE below.
-//
-// KNOWN DIVERGENCE: node validates trailer names and values in setTrailer (reached from
-// addTrailers as well); h2lean's setTrailer only checks the argument type via checkName(),
-// so the four invalid-name/value calls do not throw and the 'test: null' trailer is also
-// sent on the wire (the extra cli-trailer:test:null line). Both stacks agree on
-// ERR_INVALID_ARG_TYPE for a missing name, on the valid trailers abc/abcd = 123, on the
-// body 'hello' and on :status 200. The H2LEAN constant pins the measured h2lean result.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -110,19 +103,9 @@ const NODE = [
   'undefined-value:ERR_HTTP2_INVALID_HEADER_VALUE:TypeError:Invalid value "undefined" for header "test"'
 ];
 
-const H2LEAN = [
-  'addTrailers-ok:NO-THROW',
-  'cli-body:hello', 'cli-end', 'cli-status:200',
-  'cli-trailer:abc:123', 'cli-trailer:abcd:123', 'cli-trailer:test:null',
-  'empty-name:NO-THROW', 'empty-set-name:NO-THROW', 'end:NO-THROW',
-  'null-value:NO-THROW', 'res-finish', 'setTrailer-ok:NO-THROW',
-  'undefined-name:ERR_INVALID_ARG_TYPE:TypeError:The "name" argument must be of type string. Received undefined',
-  'undefined-value:NO-THROW'
-];
-
 test('upstream compat-serverresponse-trailers: trailer registration and validation', async () => {
   const native = await trailersArm(http2);
   const ours = await trailersArm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(ours, native);
 });

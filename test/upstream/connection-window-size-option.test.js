@@ -25,13 +25,6 @@
 // ERR_OUT_OF_RANGE on createServer/createSecureServer/connect, '1024'/null/{} throw
 // ERR_INVALID_ARG_TYPE on createServer/connect, and 1/1024/65534 are accepted.
 //
-// KNOWN DIVERGENCE (measured on the same two arms): h2lean applies connectionWindowSize to the
-// *send* window, so its effectiveLocalWindowSize stays 65535 and its server-side remoteWindowSize
-// echoes its own option (1048576) instead of the peer's (2097152); node applies the option to
-// the receive window. For the upload h2lean reports client effective 65535 and server remote
-// 16384, the reverse of node. h2lean also performs no validation of connectionWindowSize:
-// every out-of-range or wrong-type value is accepted where node throws. The NODE constant pins
-// node's behaviour; H2LEAN records what h2lean actually does.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -212,50 +205,9 @@ const NODE = [
   'valid:{}:srv:ERR_INVALID_ARG_TYPE'
 ];
 
-// H2LEAN is the measured h2lean transcript for the same script. It differs from
-// NODE only in the KNOWN DIVERGENCE cases described in the header.
-const H2LEAN = [
-  'default:cli-close-remote:65535',
-  'default:cli-connect-eff:65535',
-  'default:srv-session-eff:65535',
-  'default:srv-stream-remote:65535',
-  'spec:cli-close-remote:65535',
-  'spec:cli-connect-eff:65535',
-  'spec:srv-session-eff:65535',
-  'spec:srv-stream-remote:65535',
-  'independent:cli-close-remote:65535',
-  'independent:cli-connect-eff:65535',
-  'independent:srv-session-eff:65535',
-  'independent:srv-stream-remote:1048576',
-  'upload:cli-eff:65535',
-  'upload:srv-received:262144',
-  'upload:srv-remote:16384',
-  'valid:"1024":cli:ok',
-  'valid:"1024":srv:ok',
-  'valid:-1:cli:ok',
-  'valid:-1:secure:ok',
-  'valid:-1:srv:ok',
-  'valid:0:cli:ok',
-  'valid:0:secure:ok',
-  'valid:0:srv:ok',
-  'valid:1.5:cli:ok',
-  'valid:1.5:secure:ok',
-  'valid:1.5:srv:ok',
-  'valid:1024:small:ok',
-  'valid:1:small:ok',
-  'valid:2147483648:cli:ok',
-  'valid:2147483648:secure:ok',
-  'valid:2147483648:srv:ok',
-  'valid:65534:small:ok',
-  'valid:null:cli:ok',
-  'valid:null:srv:ok',
-  'valid:{}:cli:ok',
-  'valid:{}:srv:ok'
-];
-
 test('upstream connection-window-size-option: session windows and option validation', async () => {
   const native = await arm(http2);
   const ours = await arm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(ours, NODE);
 });

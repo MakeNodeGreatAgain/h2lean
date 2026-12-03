@@ -19,14 +19,6 @@
 // sees `:status` 200, `foo` 'bar, baz' and `abc` '123', and the handler records
 // `writeHead-return:true` and `res-finish`; for the odd-length block the handler records
 // `writeHead-error:ERR_INVALID_ARG_VALUE` and the client sees an empty header block.
-//
-// KNOWN DIVERGENCE: for both duplicate-name forms h2lean's client sees `foo` as 'baz', not
-// node's 'bar, baz'. Measured on both stacks with the same handler and client script, four
-// runs each, no variation. The cause is in the compat header path: h2lean's `writeHead()`
-// array form calls `_setHeader()` for every pair, which overwrites a repeated name, while
-// node's compat layer accumulates repeated names as multiple values and puts both lines on
-// the wire (node's client decoder then joins them with ', '). Every other line matches.
-// h2lean's transcript is therefore pinned separately below rather than bent to node's.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -97,31 +89,27 @@ async function writeHeadArrayArm(lib, which) {
   }
 }
 
-const NODE_DUPLICATE = [
-  'cli-abc:123', 'cli-close', 'cli-end', 'cli-foo:bar, baz', 'cli-status:200',
-  'handler', 'res-finish', 'writeHead-return:true'
-];
-const H2LEAN_DUPLICATE = [
-  'cli-abc:123', 'cli-close', 'cli-end', 'cli-foo:baz', 'cli-status:200',
-  'handler', 'res-finish', 'writeHead-return:true'
-];
 const NODE_ODD = [
   'cli-abc:undefined', 'cli-close', 'cli-end', 'cli-foo:undefined', 'cli-status:200',
   'handler', 'res-finish', 'writeHead-error:ERR_INVALID_ARG_VALUE'
 ];
 
+const NODE_DUPLICATE = [
+  'cli-abc:123', 'cli-close', 'cli-end', 'cli-foo:bar, baz', 'cli-status:200',
+  'handler', 'res-finish', 'writeHead-return:true'
+];
 test('upstream compat-serverresponse-writehead-array: nested pairs', async () => {
   const native = await writeHeadArrayArm(http2, 1);
   const ours = await writeHeadArrayArm(h2lean, 1);
   assert.deepStrictEqual(native, NODE_DUPLICATE);
-  assert.deepStrictEqual(ours, H2LEAN_DUPLICATE);
+  assert.deepStrictEqual(ours, native);
 });
 
 test('upstream compat-serverresponse-writehead-array: flat pairs', async () => {
   const native = await writeHeadArrayArm(http2, 2);
   const ours = await writeHeadArrayArm(h2lean, 2);
   assert.deepStrictEqual(native, NODE_DUPLICATE);
-  assert.deepStrictEqual(ours, H2LEAN_DUPLICATE);
+  assert.deepStrictEqual(ours, native);
 });
 
 test('upstream compat-serverresponse-writehead-array: odd-length flat array', async () => {

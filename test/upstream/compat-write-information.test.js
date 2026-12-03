@@ -15,11 +15,6 @@
 // client script on both stacks): happy path returns true twice, the client sees 110/199 with
 // their fields and then 200 with body "done"; the three invalid statuses throw with node's
 // RangeError message and the client sees only a 200. The happy path matched h2lean.
-//
-// KNOWN DIVERGENCE: node's invalid-status errors are RangeErrors with the message
-// "Invalid status code: <code>", h2lean throws plain Errors with "invalid informational
-// status code: <code>". The code matches; NODE pins node's values and the h2lean assertion
-// records the measured ones.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -118,17 +113,6 @@ const NODE_ERRORS = [
   'throw:200:ERR_HTTP2_STATUS_INVALID|RangeError|Invalid status code: 200'
 ];
 
-const H2LEAN_ERRORS = [
-  'cli-body:',
-  'cli-close',
-  'cli-end',
-  'cli-status:200',
-  'handler',
-  'throw:100:ERR_HTTP2_STATUS_INVALID|Error|invalid informational status code: 100',
-  'throw:101:ERR_HTTP2_STATUS_INVALID|Error|invalid informational status code: 101',
-  'throw:200:ERR_HTTP2_STATUS_INVALID|Error|invalid informational status code: 200'
-];
-
 test('upstream compat-write-information: two informational responses before the 200', async () => {
   const native = await informationArm(http2, true);
   const ours = await informationArm(h2lean, true);
@@ -140,5 +124,5 @@ test('upstream compat-write-information: invalid informational statuses are refu
   const native = await informationArm(http2, false);
   const ours = await informationArm(h2lean, false);
   assert.deepStrictEqual(native, NODE_ERRORS);
-  assert.deepStrictEqual(ours, H2LEAN_ERRORS);
+  assert.deepStrictEqual(ours, native);
 });

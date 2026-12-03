@@ -13,11 +13,6 @@
 // Node values pinned off the running v26.12.1 binary (scratch probe with the same handler and
 // client script on both stacks): handler, close() and writeHead() both returned, client close
 // with no response and no error.
-//
-// KNOWN DIVERGENCE: after the local stream close, node's writeHead() is a no-op on the wire
-// (no HEADERS frame reaches the client), while h2lean still sends the 200 response headers.
-// Both stacks return from writeHead() without throwing and both close the client stream.
-// NODE is pinned to node's transcript; the h2lean assertion records the measured extra line.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -84,17 +79,9 @@ const NODE = [
 ];
 
 // h2lean's writeHead still stages a HEADERS frame after the local close.
-const H2LEAN = [
-  'cli-close',
-  'cli-status:200',
-  'handler',
-  'stream-close-called',
-  'writeHead-returned'
-];
-
 test('upstream compat-write-head-after-close: writeHead after a local stream close', async () => {
   const native = await headAfterCloseArm(http2);
   const ours = await headAfterCloseArm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(ours, native);
 });

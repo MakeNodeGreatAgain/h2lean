@@ -385,128 +385,7 @@ such a value on the wire.
 
 ## Found while porting node's upstream tests
 
-### 20. `connectionWindowSize` is applied to the send window and is not validated
-
-node treats the option as the connection-level **receive** window: an absent
-option leaves the effective and remote windows at 65535, and independent client
-(2097152) and server (1048576) choices appear as each side's
-`effectiveLocalWindowSize` and the peer's value as `remoteWindowSize`. h2lean
-assigns the option to the send side instead — its effective window stays 65535
-and its server's `remoteWindowSize` echoes its own option rather than the peer's;
-after an upload the two numbers are the reverse of node's (node 16384/65535,
-h2lean 65535/16384). node also refuses -1, 0, 1.5 and 2147483648 with
-`ERR_OUT_OF_RANGE` and strings, null and objects with `ERR_INVALID_ARG_TYPE`;
-h2lean accepts all of them. Found while porting
-`test/upstream/connection-window-size-option.test.js`; the send-window path and
-flow-control accounting are shared with the hot path, so neither the reassignment
-nor a validation gate has been measured. Closing it needs a paired matrix run and
-a gate on every affected node major.
-
-### 21. `writeHead()` after a local `stream.close()` still sends HEADERS
-
-The upstream compat scenario calls `req.stream.close()` and then
-`res.writeHead(200, { foo: 'bar' })`. node's write is a no-op on the wire: the
-client sees only the stream close. h2lean still writes the 200 HEADERS frame, so
-its client records an extra status line. Both return from `writeHead()` without
-throwing. Found while porting `test/upstream/compat-write-head-after-close.test.js`;
-the frame path is shared with every response, so suppressing a block here needs a
-measurement of the guard's cost and of the node versions where the verdict moved.
-
-### 22. `setTrailer()` does not validate names and values
-
-node's `setTrailer()` (also reached through `addTrailers()`) throws
-`ERR_INVALID_HTTP_TOKEN` for an empty name and `ERR_HTTP2_INVALID_HEADER_VALUE`
-for null or undefined values, both as a `TypeError`. h2lean checks only the
-argument type with `checkName()`, so those calls succeed and an invalid
-`test: null` field goes on the wire; the client then records a trailer node never
-sends. Both stacks agree on `ERR_INVALID_ARG_TYPE` for a missing name and on
-valid trailers. Found while porting
-`test/upstream/compat-serverresponse-trailers.test.js`; this is a wire-visible
-refusal, not only an error-class difference, but the validation belongs in the
-shared header path where node's strictness is already a deliberate divergence
-(entry 19), so it is written down rather than changed blind.
-
-### 23. `writeHead()` array form overwrites a repeated header name
-
-`writeHead()` with the array forms (`[[name, value], …]` and a flat alternating
-array) containing `foo` twice sends one `foo` line on h2lean and two on node:
-node's client decoder joins them into `'bar, baz'`, h2lean's sees only `'baz'`.
-Measured over four runs of each arm with the same handler and client, no
-variation. The cause is the compat header path calling `_setHeader()` per pair,
-which replaces a repeated name; node's compat layer accumulates repeats. Found
-while porting `test/upstream/compat-serverresponse-writehead-array.test.js`;
-all other lines of the transcript agree, and the fix touches the same block
-cache and frozen-object identity rules the encoding fast path depends on, so it
-is left for a measured change.
-
-### 24. A CONNECT extended-settings protocol error reports a different wire verdict
-
-When `connectProtocol()` is disabled by peer SETTINGS and the client still sends
-`:protocol`, node's session emits `'error'` and the request ends with
-`ERR_HTTP2_ERROR: Protocol error` and `rstCode` 2 (PROTOCOL_ERROR). h2lean emits
-no session-level error, reports `ERR_HTTP2_STREAM_ERROR: Stream closed with error
-code NGHTTP2_PROTOCOL_ERROR`, and closes the request with `rstCode` 1
-(INTERNAL_ERROR). Stable over three runs. Found while porting
-`test/upstream/connect-method-extended-cant-turn-off.test.js`; the session-error
-and reset-code paths are shared with every teardown, so changing them has not
-been measured here.
-
-### 25. Compat `setHeader()` validation and `headersSent` after `finish`
-
-h2lean's compat layer accepts empty header names, pseudo-headers and null or
-undefined values in `setHeader()`, where node throws `ERR_INVALID_HTTP_TOKEN`,
-`ERR_HTTP2_PSEUDOHEADER_NOT_ALLOWED` and `ERR_HTTP2_INVALID_HEADER_VALUE`. The
-accepted fields remain in `getHeaderNames()` and in the outgoing block, so the
-client reports an error that node's never sees. h2lean also accepts
-`setHeader()`/`removeHeader()` after `'finish'` and leaves `headersSent` false;
-node throws `ERR_HTTP2_HEADERS_SENT` and leaves it true. The overlapping
-get/set/read behaviour is identical. Found while porting
-`test/upstream/compat-serverresponse-headers.test.js`; this is the same
-encode-time strictness question as entry 19, so it shares that decision rather
-than being patched in one call site.
-
-### 26. `res.setTimeout()` calls back without emitting `'timeout'`
-
-node's compat layer installs the callback as a `'timeout'` listener, so both the
-event and the callback fire when the timer expires. h2lean invokes the callback
-but never emits the response event. The other timeout lines, including the
-must-not-call cases, agree. Found while porting
-`test/upstream/compat-serverresponse-settimeout.test.js`; the timer path is
-shared with the request-side timeout and the vendored FastTimer, so adding the
-emit has not been measured here.
-
-### 27. Compat socket proxy properties are getter-only on h2lean
-
-Assigning `destroyed`, `readable` or `writable` through `req.socket` succeeds on
-node and changes the stream state. h2lean's `Http2ServerStream` declares those
-three properties getter-only, so the same assignment throws a codeless `TypeError`
-and leaves the state unchanged. All other assignment targets (`on`, `once`,
-`end`, `emit`, `destroy`, `setTimeout`, `_isProcessing`) and the four refused
-manipulation methods behave the same on both stacks. Found while porting
-`test/upstream/compat-socket-set.test.js`; it is the observable face of entry
-15's hand-rolled stream, and making the fields writable has not been measured.
-
-### 28. `rawHeaders` is absent from `'stream'` and `'response'` events
-
-node passes the decoded field pairs as the fourth `'stream'` argument on the
-server and the third `'response'` argument on the client. h2lean passes `null`
-and `undefined` respectively in every case, while the decoded values, field
-order and strict-single-value throw agree. Found while porting
-`test/upstream/content-encoding.test.js`; building the array on every response
-would add an allocation to the hot path, so it is written down rather than
-added without a measurement.
-
-### 29. An unsupported connect protocol uses h2lean's own error code
-
-`http2.connect('ssh://…')` throws `ERR_HTTP2_UNSUPPORTED_PROTOCOL` with
-`protocol "ssh:" is unsupported.` on node. h2lean throws
-`ERR_H2LEAN_NOT_IMPLEMENTED` with `h2lean: not implemented: connect over ssh:`;
-all other connect cases (listener order, secure connect, invalid settings and
-the IPv6 loopback) agree. Found while porting `test/upstream/connect.test.js`;
-the public error code is part of the surface, but changing it is a one-line
-rename with no measurement behind it yet.
-
-### 30. The compat response stream has no `_writableState` or `'drain'`
+### 20. The compat response stream has no `_writableState` or `'drain'`
 
 node's `res.stream` is a `Writable`, so the upstream test can set
 `_writableState.highWaterMark` and observe the stream emit `'drain'` when credit
@@ -514,32 +393,29 @@ returns. h2lean's compat `res.stream` is its own `Http2ServerStream` (entry 15):
 the assignment throws a `TypeError`, no `'drain'` is emitted from that object,
 and h2lean's real backpressure is credit-based on `write()`. Found while porting
 `test/upstream/compat-serverresponse-drain.test.js`; this is a deliberate cost
-trade, not a missing feature to patch.
+trade, not a missing feature to patch: making the stream a Duplex was measured at
++1.4 µs/req intrinsic and ×1.54 end-to-end `cpuPerReq` on a small GET.
 
-### 31. Validation errors are plain `Error` with different messages
+### 21. `connectionWindowSize` below 65535 changes the credit cadence
 
-node throws `TypeError` for header and argument validation and `RangeError` for
-status codes, with capitalised, value-bearing messages such as `Invalid status
-code: 600`, `Informational status codes cannot be used` and `Received type
-string ('…')`. h2lean's shared validation helper throws plain `Error` with the
-same `code` but lowercase or shortened text (`invalid informational status code:
-100`, `Received type string`). The refused call, the `code`, the resulting
-`:status` and the wire bytes agree. Found while porting the early-hints,
-status-code and information-status upstream tests; only the class and message
-differ, and aligning them means reworking the shared helper that every
-validation site calls.
+With the option at or below the default, node reports `effectiveLocalWindowSize`
+as the option but leaves the live `localWindowSize` at 65535: a WINDOW_UPDATE
+cannot shrink a live window. h2lean now reports the same two numbers, but it
+still releases connection credit in half-of-the-option steps, so a sustained
+upload progresses where node's window stalls (measured with the option at 1024).
+Every value above the default matches node's state and wire frames exactly. The
+stall is nghttp2's C-layer behaviour, not a JS rule; reproducing it would mean
+modelling the peer's window after a value the local session advertised but never
+granted, with no source in the JS core to read it from.
 
-### 32. `statusMessage` warnings differ in name, text and count
+### 22. A disabled extended CONNECT keeps h2lean's teardown wire shape
 
-node's compat layer keeps a module-level `statusMessageWarned` flag: any number
-of `res.statusMessage` reads/writes, or a string status message passed to
-`writeHead()`, produce one `UnsupportedWarning` with the text `Status message is
-not supported by HTTP/2 (RFC7540 8.1.2.4)`. h2lean calls `process.emitWarning()`
-on every access and emits a plain `Warning` with `HTTP/2 does not support a
-status message` (three events for two sets and one get). The round trip, the
-returned empty string and the wire-visible headers agree. Found while porting
-the three status-message upstream tests; each transcript pins both warning
-shapes in a clean child process because the dedup flag is process-global.
+After the parity fix the observable transcript of a peer disabling
+`SETTINGS_ENABLE_CONNECT_PROTOCOL` matches node, including the deferred session
+error and `rstCode` 2. The wire does not: h2lean sends HEADERS and DATA before
+its GOAWAY and emits two GOAWAYs (code 1 with the debug string, then code 2 from
+`destroy()`), while node sends no HEADERS and one GOAWAY. The second GOAWAY is
+the shared teardown shape of entry 2, not something the CONNECT path adds.
 
 ## Minor, observed but not pinned
 

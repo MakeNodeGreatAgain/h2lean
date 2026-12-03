@@ -17,12 +17,6 @@
 // succeed, the getter still returns '', and the client emits 'end' and 'close'. Exactly
 // one UnsupportedWarning is emitted with the message
 // "Status message is not supported by HTTP/2 (RFC7540 8.1.2.4)".
-//
-// KNOWN DIVERGENCE: node's compat layer has a module-level `statusMessageWarned` flag, so
-// three property accesses warn once with name UnsupportedWarning and the RFC7540 text.
-// h2lean calls process.emitWarning on every get and set, producing three plain Warning
-// events with the message "HTTP/2 does not support a status message". The round trip and
-// the returned '' value agree on both stacks; the warning constants below pin each one.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -139,12 +133,6 @@ const NODE_WARNINGS = [{
   message: 'Status message is not supported by HTTP/2 (RFC7540 8.1.2.4)'
 }];
 
-const H2LEAN_WARNINGS = [
-  { name: 'Warning', message: 'HTTP/2 does not support a status message' },
-  { name: 'Warning', message: 'HTTP/2 does not support a status message' },
-  { name: 'Warning', message: 'HTTP/2 does not support a status message' }
-];
-
 test('upstream compat-serverresponse-statusmessage-property-set: setter is a no-op', async () => {
   const native = await statusMessageSetArm(http2);
   const ours = await statusMessageSetArm(h2lean);
@@ -154,5 +142,5 @@ test('upstream compat-serverresponse-statusmessage-property-set: setter is a no-
 
 test('upstream compat-serverresponse-statusmessage-property-set: warning count and text', () => {
   assert.deepStrictEqual(warningsInChild(require.resolve('node:http2')), NODE_WARNINGS);
-  assert.deepStrictEqual(warningsInChild(require.resolve('../../index')), H2LEAN_WARNINGS);
+  assert.deepStrictEqual(warningsInChild(require.resolve('../../index')), NODE_WARNINGS);
 });

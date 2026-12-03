@@ -14,11 +14,6 @@
 // Node values pinned off the running v26.12.1 binary (scratch probe with the same handler and
 // client script on both stacks): handler and throw ERR_INVALID_ARG_TYPE TypeError with the
 // received value in the message; no response and no 103 on the wire before teardown.
-//
-// KNOWN DIVERGENCE: node's message includes the received value
-// ("Received type string ('this should not be here')"), h2lean's stops at
-// "Received type string". The code and error name match; NODE is pinned to node's value and
-// the h2lean assertion records its measured value.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -78,14 +73,9 @@ const NODE = [
 ];
 
 // h2lean's describeType() omits the received value from this message.
-const H2LEAN = [
-  'handler',
-  'throw:ERR_INVALID_ARG_TYPE|TypeError|The "hints" argument must be of type object. Received type string'
-];
-
 test('upstream compat-write-early-hints-invalid-argument-type: a string hints argument is refused', async () => {
   const native = await invalidTypeArm(http2);
   const ours = await invalidTypeArm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(ours, native);
 });

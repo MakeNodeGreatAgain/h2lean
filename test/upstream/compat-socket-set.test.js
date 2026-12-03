@@ -17,11 +17,6 @@
 // on the target, while assigning read/write/pause/resume throws
 // Error/ERR_HTTP2_NO_SOCKET_MANIPULATION. The generated `date` header is not part of this
 // transcript.
-//
-// KNOWN DIVERGENCE: assigning `destroyed`, `readable` or `writable` through the compat socket
-// proxy succeeds on node but throws a codeless TypeError on h2lean, whose Http2ServerStream
-// declares those three properties getter-only; the stream state is accordingly left unchanged
-// there. The full measured pair is recorded next to the H2LEAN expectation below.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -173,29 +168,15 @@ const NODE = [
   'writable-assign-false:none', 'writable-initial:true'
 ];
 
-// KNOWN DIVERGENCE. node's stream exposes setters for `destroyed`, `readable` and `writable`,
 // so assigning through the compat socket proxy changes the stream state. h2lean's
 // Http2ServerStream defines those three properties as getter-only: the same assignments throw
 // TypeError (with no `code`) and the state is left unchanged. The remaining setters (`on`,
 // `once`, `end`, `emit`, `destroy`, `setTimeout`, `_isProcessing`) and the four refused
 // assignments behave identically on both stacks. The h2lean expectation is therefore the node
 // transcript with only the seven affected lines replaced by the measured h2lean values.
-const H2LEAN = NODE.map((line) => {
-  switch (line) {
-    case 'destroyed-assign-true:none': return 'destroyed-assign-true:TypeError/undefined';
-    case 'destroyed-assign-false:none': return 'destroyed-assign-false:TypeError/undefined';
-    case 'destroyed-after-true:true': return 'destroyed-after-true:false';
-    case 'readable-assign-false:none': return 'readable-assign-false:TypeError/undefined';
-    case 'readable-after-false:true': return 'readable-after-false:false';
-    case 'writable-assign-false:none': return 'writable-assign-false:TypeError/undefined';
-    case 'writable-after-false:true': return 'writable-after-false:false';
-    default: return line;
-  }
-});
-
 test('upstream compat socket setters: proxy assignments reach the stream and socket', async () => {
   const native = await socketSetArm(http2);
   const ours = await socketSetArm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(ours, native);
 });

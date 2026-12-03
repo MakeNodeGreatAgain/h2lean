@@ -17,11 +17,6 @@
 // abc123, the response emits 'finish', and the client emits 'end' and 'close'. Exactly one
 // UnsupportedWarning is emitted with the message
 // "Status message is not supported by HTTP/2 (RFC7540 8.1.2.4)".
-//
-// KNOWN DIVERGENCE: node emits that warning once with name UnsupportedWarning when
-// writeHead receives a string status message; h2lean emits one plain Warning with the
-// message "HTTP/2 does not support a status message". The wire-visible headers and the
-// round trip agree on both stacks; the warning constants below pin each one.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -131,11 +126,6 @@ const NODE_WARNINGS = [{
   message: 'Status message is not supported by HTTP/2 (RFC7540 8.1.2.4)'
 }];
 
-const H2LEAN_WARNINGS = [{
-  name: 'Warning',
-  message: 'HTTP/2 does not support a status message'
-}];
-
 test('upstream compat-serverresponse-statusmessage: writeHead takes a status message', async () => {
   const native = await statusMessageWriteHeadArm(http2);
   const ours = await statusMessageWriteHeadArm(h2lean);
@@ -145,5 +135,5 @@ test('upstream compat-serverresponse-statusmessage: writeHead takes a status mes
 
 test('upstream compat-serverresponse-statusmessage: warning count and text', () => {
   assert.deepStrictEqual(warningsInChild(require.resolve('node:http2')), NODE_WARNINGS);
-  assert.deepStrictEqual(warningsInChild(require.resolve('../../index')), H2LEAN_WARNINGS);
+  assert.deepStrictEqual(warningsInChild(require.resolve('../../index')), NODE_WARNINGS);
 });

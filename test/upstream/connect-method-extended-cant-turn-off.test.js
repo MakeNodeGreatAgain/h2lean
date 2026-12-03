@@ -18,13 +18,6 @@
 // ERR_HTTP2_ERROR and message "Protocol error", a request error with the same code and
 // message, request close with rstCode 2, and one server 'session' callback.
 //
-// KNOWN DIVERGENCE (measured on the same binary, stable over three runs): h2lean emits no
-// session-level 'error' here, its request error is ERR_HTTP2_STREAM_ERROR "Stream closed
-// with error code NGHTTP2_PROTOCOL_ERROR" instead of ERR_HTTP2_ERROR "Protocol error", and
-// the request closes with rstCode 1 (NGHTTP2_INTERNAL_ERROR) instead of node's 2
-// (NGHTTP2_PROTOCOL_ERROR). The h2lean assertion pins that documented behaviour rather
-// than bending the library to match. Recorded for the coordinator; DIVERGENCES.md is not
-// edited here.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -83,16 +76,9 @@ const NODE = [
   'client-error:ERR_HTTP2_ERROR:Protocol error', 'remote-settings:true',
   'req-close:rst=2', 'req-error:ERR_HTTP2_ERROR:Protocol error', 'server-session'
 ];
-// h2lean's measured behaviour for the same scenario -- see KNOWN DIVERGENCE above.
-const H2LEAN = [
-  'remote-settings:true', 'req-close:rst=1',
-  'req-error:ERR_HTTP2_STREAM_ERROR:Stream closed with error code NGHTTP2_PROTOCOL_ERROR',
-  'server-session'
-];
-
 test('upstream connect-method-extended-cant-turn-off: disabling extended CONNECT is a protocol error', async () => {
   const native = await cantTurnOffArm(http2);
   const ours = await cantTurnOffArm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(ours, NODE);
 });

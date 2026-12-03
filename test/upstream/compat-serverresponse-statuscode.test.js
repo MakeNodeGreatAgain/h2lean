@@ -17,12 +17,6 @@
 // 100 throws ERR_HTTP2_INFO_STATUS_NOT_ALLOWED/RangeError, 99 and 600 throw
 // ERR_HTTP2_STATUS_INVALID/RangeError; the value stays 500 after each failed assignment;
 // the client sees :status 500, 'end' and 'close', and the response emits 'finish'.
-//
-// KNOWN DIVERGENCE: node throws RangeError with capitalised messages ("Informational
-// status codes cannot be used", "Invalid status code: N"); h2lean's shared `err()` helper
-// throws a plain Error with lowercase messages and the same `code`. The H2LEAN constant
-// below pins the measured h2lean transcript. The status codes, the error codes, the state
-// after a failed assignment and the wire-visible :status agree on both stacks.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -103,19 +97,9 @@ const NODE = [
   'value:200', 'value:300', 'value:400', 'value:500', 'value:500', 'value:500', 'value:500'
 ];
 
-const H2LEAN = [
-  'cli-close', 'cli-end', 'cli-status:500', 'default:200',
-  'ok:200:NO-THROW', 'ok:300:NO-THROW', 'ok:400:NO-THROW', 'ok:500:NO-THROW',
-  'res-finish',
-  'throw:100:ERR_HTTP2_INFO_STATUS_NOT_ALLOWED:Error:informational status codes cannot be set on statusCode',
-  'throw:600:ERR_HTTP2_STATUS_INVALID:Error:invalid status code: 600',
-  'throw:99:ERR_HTTP2_STATUS_INVALID:Error:invalid status code: 99',
-  'value:200', 'value:300', 'value:400', 'value:500', 'value:500', 'value:500', 'value:500'
-];
-
 test('upstream compat-serverresponse-statuscode: statusCode assignment rules', async () => {
   const native = await statusCodeArm(http2);
   const ours = await statusCodeArm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(ours, native);
 });

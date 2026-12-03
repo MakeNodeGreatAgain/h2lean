@@ -14,10 +14,6 @@
 // Node values pinned off the running v26.12.1 binary (scratch probe with the same handler and
 // client script on both stacks): handler and throw ERR_INVALID_ARG_VALUE TypeError with the
 // received 100n in the message; no response and no 103 on the wire before teardown.
-//
-// KNOWN DIVERGENCE: node throws a TypeError for this value, h2lean throws a plain Error with
-// the same code and message. NODE pins node's error name and the h2lean assertion records its
-// measured name.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -77,14 +73,9 @@ const NODE = [
 ];
 
 // h2lean's validation helper constructs a plain Error rather than a TypeError.
-const H2LEAN = [
-  'handler',
-  'throw:ERR_INVALID_ARG_VALUE|Error|The argument \'hints\' must be an array or string of format "</styles.css>; rel=preload; as=style". Received 100n'
-];
-
 test('upstream compat-write-early-hints-invalid-argument-value: a BigInt link is refused', async () => {
   const native = await invalidValueArm(http2);
   const ours = await invalidValueArm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(ours, native);
 });

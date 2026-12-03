@@ -18,11 +18,6 @@
 // initial timeout fires both the 'timeout' event and its callback, the callback ends the
 // response, and neither the after-finish nor the next-tick callback ever fires; the client
 // sees status 200 and 'end' with no error.
-//
-// KNOWN DIVERGENCE (measured, stable over repeated runs): h2lean invokes the callback passed
-// to res.setTimeout() but does not emit a 'timeout' event on the response. node attaches that
-// callback as a 'timeout' listener (internal/http2/compat.js), so both the event and the
-// callback fire. All other lines, including the two mustNotCall cases, agree.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -103,15 +98,9 @@ const NODE = [
   'tick-set:ok', 'timeout', 'timeout-callback'
 ];
 
-// Measured h2lean transcript; the missing 'timeout' line is the KNOWN DIVERGENCE above.
-const H2LEAN = [
-  'after-finish-set:ok', 'cli-end', 'cli-status:200', 'finish', 'handler', 'initial-set:ok',
-  'tick-set:ok', 'timeout-callback'
-];
-
 test('upstream compat-serverresponse-settimeout: setTimeout before and after finish', async () => {
   const native = await setTimeoutArm(http2);
   const ours = await setTimeoutArm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(ours, native);
 });

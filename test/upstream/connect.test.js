@@ -24,11 +24,6 @@
 // F Error ERR_HTTP2_UNSUPPORTED_PROTOCOL with message 'protocol "ssh:" is unsupported.';
 // G two 'connect' events; H listener call and 'connect'.
 //
-// KNOWN DIVERGENCE (measured, stable over two runs): in block F h2lean throws
-// ERR_H2LEAN_NOT_IMPLEMENTED with message 'h2lean: not implemented: connect over ssh:'
-// instead of node's ERR_HTTP2_UNSUPPORTED_PROTOCOL message. All seven other blocks match
-// exactly. The h2lean assertion for F pins that documented behaviour instead of bending
-// the library; recorded for the coordinator, DIVERGENCES.md is not edited here.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -311,9 +306,6 @@ const NODE = {
   G: ['connect-event', 'connect-event'],
   H: ['listener-called', 'session:connect']
 };
-// h2lean's measured F behaviour -- see KNOWN DIVERGENCE above.
-const H2LEAN_F = ['throw:Error:ERR_H2LEAN_NOT_IMPLEMENTED:h2lean: not implemented: connect over ssh:'];
-
 const BLOCKS = [
   ['A', blockA], ['B', blockB], ['C', blockC], ['D', blockD],
   ['E', blockE], ['F', blockF], ['G', blockG], ['H', blockH]
@@ -324,6 +316,6 @@ for (const [name, block] of BLOCKS) {
     const native = await block(http2);
     const ours = await block(h2lean);
     assert.deepStrictEqual(native, NODE[name]);
-    assert.deepStrictEqual(ours, name === 'F' ? H2LEAN_F : native);
+    assert.deepStrictEqual(ours, native);
   });
 }

@@ -14,10 +14,6 @@
 // Node values pinned off the running v26.12.1 binary (scratch probe with the same handler and
 // client script on both stacks): handler, token error, undefined-value error, then client
 // status 200, body "response content", end and close; no 103 on either stack.
-//
-// KNOWN DIVERGENCE: node throws TypeError instances for both refusals, h2lean throws plain
-// Error instances with the same codes and messages. NODE pins node's error names and the
-// h2lean assertion records its measured names.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -103,19 +99,9 @@ const NODE = [
   'throw2:ERR_HTTP2_INVALID_HEADER_VALUE|TypeError|Invalid value "undefined" for header "x-custom"'
 ];
 
-const H2LEAN = [
-  'cli-body:response content',
-  'cli-close',
-  'cli-end',
-  'cli-status:200',
-  'handler',
-  'throw1:ERR_INVALID_HTTP_TOKEN|Error|Header name must be a valid HTTP token ["x\rbad"]',
-  'throw2:ERR_HTTP2_INVALID_HEADER_VALUE|Error|Invalid value "undefined" for header "x-custom"'
-];
-
 test('upstream compat-write-early-hints-invalid-header: invalid fields refuse the 103 block', async () => {
   const native = await invalidHeaderArm(http2);
   const ours = await invalidHeaderArm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(ours, native);
 });

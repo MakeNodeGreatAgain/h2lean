@@ -23,11 +23,6 @@
 // pair in all three option cases. Node passes rawHeaders as the fourth 'stream' argument and the
 // third 'response' argument.
 //
-// KNOWN DIVERGENCE (measured on the same two arms): h2lean does not build the rawHeaders array,
-// so the server's fourth 'stream' argument is null and the client's third 'response' argument is
-// undefined in every case, where node passes ['content-encoding', <value>, ...]. Decoded values,
-// field order and the strict-single-value throw match. The NODE constant pins node's behaviour;
-// H2LEAN records what h2lean actually does.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -149,38 +144,9 @@ const NODE = [
   '{"strictSingleValueFields":false}/["gzip","gzip"]:srv:"gzip":["content-encoding","gzip","content-encoding","gzip"]'
 ];
 
-// H2LEAN is the measured h2lean transcript for the same script. It differs from
-// NODE only in the KNOWN DIVERGENCE cases described in the header.
-const H2LEAN = [
-  '{}/"gzip":cli:"gzip":NO-RAW:undefined',
-  '{}/"gzip":srv:"gzip":NO-RAW:null',
-  '{}/"gzip, br":cli:"gzip, br":NO-RAW:undefined',
-  '{}/"gzip, br":srv:"gzip, br":NO-RAW:null',
-  '{}/["gzip","br"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
-  '{}/["br","gzip"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
-  '{}/["gzip","gzip"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
-  '{"strictSingleValueFields":true}/"gzip":cli:"gzip":NO-RAW:undefined',
-  '{"strictSingleValueFields":true}/"gzip":srv:"gzip":NO-RAW:null',
-  '{"strictSingleValueFields":true}/"gzip, br":cli:"gzip, br":NO-RAW:undefined',
-  '{"strictSingleValueFields":true}/"gzip, br":srv:"gzip, br":NO-RAW:null',
-  '{"strictSingleValueFields":true}/["gzip","br"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
-  '{"strictSingleValueFields":true}/["br","gzip"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
-  '{"strictSingleValueFields":true}/["gzip","gzip"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
-  '{"strictSingleValueFields":false}/"gzip":cli:"gzip":NO-RAW:undefined',
-  '{"strictSingleValueFields":false}/"gzip":srv:"gzip":NO-RAW:null',
-  '{"strictSingleValueFields":false}/"gzip, br":cli:"gzip, br":NO-RAW:undefined',
-  '{"strictSingleValueFields":false}/"gzip, br":srv:"gzip, br":NO-RAW:null',
-  '{"strictSingleValueFields":false}/["gzip","br"]:cli:"gzip":NO-RAW:undefined',
-  '{"strictSingleValueFields":false}/["gzip","br"]:srv:"gzip":NO-RAW:null',
-  '{"strictSingleValueFields":false}/["br","gzip"]:cli:"br":NO-RAW:undefined',
-  '{"strictSingleValueFields":false}/["br","gzip"]:srv:"br":NO-RAW:null',
-  '{"strictSingleValueFields":false}/["gzip","gzip"]:cli:"gzip":NO-RAW:undefined',
-  '{"strictSingleValueFields":false}/["gzip","gzip"]:srv:"gzip":NO-RAW:null'
-];
-
 test('upstream content-encoding: list-valued Content-Encoding and raw field pairs', async () => {
   const native = await arm(http2);
   const ours = await arm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(ours, NODE);
 });

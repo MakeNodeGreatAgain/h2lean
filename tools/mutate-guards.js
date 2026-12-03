@@ -372,7 +372,7 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'the connection window is credited in half-window steps, not per read batch',
-    from: '    if (this._connRecvUsed < this.localSettings.initialWindowSize >> 1) {\n      return;\n    }',
+    from: '    if (this._connRecvUsed < this.state.effectiveLocalWindowSize >> 1) {\n      return;\n    }',
     to: '    if (this._connRecvUsed === 0) {\n      return;\n    }'
   },
   {

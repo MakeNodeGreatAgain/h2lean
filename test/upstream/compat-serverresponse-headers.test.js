@@ -21,14 +21,6 @@
 // the no-argument, pseudo-header, null/undefined-value and empty-token setHeader calls all
 // throw the node error codes, as do setHeader/removeHeader after 'finish'; the client sees
 // status 200, foo-bar=abc123 and 'end', with no error.
-//
-// KNOWN DIVERGENCE (measured, stable over repeated runs): h2lean's compat layer does not
-// perform node's setHeader validation. Empty names, pseudo-headers and null/undefined values
-// are accepted instead of throwing ERR_INVALID_HTTP_TOKEN / ERR_HTTP2_PSEUDOHEADER_NOT_ALLOWED
-// / ERR_HTTP2_INVALID_HEADER_VALUE, so those fields remain in getHeaderNames() and the
-// outgoing block, and the client reports an 'error'. Header mutation after 'finish' is also
-// accepted and headersSent stays false, where node throws ERR_HTTP2_HEADERS_SENT and leaves
-// headersSent true. The get/set/read behaviour that does overlap is identical on both arms.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -180,29 +172,10 @@ const NODE = [
   'undefined-value:ERR_HTTP2_INVALID_HEADER_VALUE'
 ];
 
-// Measured h2lean transcript. The lines that differ from NODE are the KNOWN DIVERGENCE
 // described above; pinning both arms keeps any future change on either side visible.
-const H2LEAN = [
-  'cli-error', 'empty-name:ok', 'finish', 'finish-remove:ok', 'finish-set:ok',
-  'get-appended:["abc123","abc123"]', 'get-denorm-2:abc123', 'get-denorm:abc123',
-  'get-fake:undefined', 'get-real-2:abc123', 'get-real:abc123',
-  'getHeaders-proto-null:true', 'getHeaders-real:abc123', 'handler', 'has-denorm-2:true',
-  'has-denorm-removed:false', 'has-denorm:true', 'has-fake-removed:false', 'has-fake:false',
-  'has-real-2:true', 'has-real-after-denorm-remove:false', 'has-real-appended:true',
-  'has-real-from-denorm:true', 'has-real-removed:false', 'has-real:true',
-  'hs-finish:false', 'hs-tick:false', 'mutated-has-fake:false', 'mutated-proto-null:true',
-  'names:[":status",":method",":path",":authority",":scheme","foo-bar",""]',
-  'no-name:ERR_INVALID_ARG_TYPE', 'noarg-getHeader:ERR_INVALID_ARG_TYPE',
-  'noarg-hasHeader:ERR_INVALID_ARG_TYPE', 'noarg-removeHeader:ERR_INVALID_ARG_TYPE',
-  'null-value:ok', 'pseudo-:authority:ok', 'pseudo-:method:ok', 'pseudo-:path:ok',
-  'pseudo-:scheme:ok', 'pseudo-:status:ok', 'sendDate-after-remove:false',
-  'sendDate-false:false', 'sendDate-initial:true', 'sendDate-true:true',
-  'tick-remove:ok', 'tick-set:ok', 'undefined-value:ok'
-];
-
 test('upstream compat-serverresponse-headers: get/set/remove/append header behaviour', async () => {
   const native = await headersArm(http2);
   const ours = await headersArm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(ours, native);
 });

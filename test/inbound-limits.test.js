@@ -1703,8 +1703,8 @@ test('maxSessionRejectedStreams closes the connection after the budget is exhaus
   await closeServer(srv);
 });
 
-test('connectionWindowSize option sets the initial connection send window', async () => {
-  // The connectionWindowSize option overrides the default connection-level send window.
+test('connectionWindowSize option sets the initial connection receive window', async () => {
+  // node applies the option to the connection RECEIVE window; the send window keeps its default.
   const CUSTOM_WIN = 128 * 1024; // 128 KiB
   const srv = h2lean.createServer({ connectionWindowSize: CUSTOM_WIN });
   srv.on('session', () => {});
@@ -1731,8 +1731,10 @@ test('connectionWindowSize option sets the initial connection send window', asyn
   sock.destroy();
   await closeServer(srv2);
 
-  assert.strictEqual(session2._connSendWin, CUSTOM_WIN,
-    '_connSendWin should match connectionWindowSize option');
+  assert.strictEqual(session2._connSendWin, 65535,
+    'the connection send window keeps its default');
+  assert.strictEqual(session2.state.effectiveLocalWindowSize, CUSTOM_WIN,
+    'effectiveLocalWindowSize reports the configured receive window');
 });
 
 // maxSessionMemory: node bounds each live stream with sizeof(Http2Stream) (360
