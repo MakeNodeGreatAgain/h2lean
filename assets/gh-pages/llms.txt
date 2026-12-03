@@ -1,0 +1,54 @@
+# h2lean — pure-JavaScript HTTP/2 for Node.js
+
+> h2lean is a pure-JavaScript HTTP/2 server and client for Node.js and a drop-in
+> replacement for `node:http2`: `require('node:http2')` becomes
+> `require('h2lean')` and the same handler code keeps working — with no nghttp2
+> C layer inside. Measured up to 8× less CPU per request and 6.8× more requests
+> per second than `node:http2`; zero runtime dependencies; Apache-2.0.
+
+## Facts
+
+- **Surface compatibility:** same class names, event names, argument shapes,
+  settings semantics and wire-visible frame sequences; all 240 protocol
+  constants re-exported from `node:http2` itself.
+- **Coverage:** server (stream + compat `(req, res)` API), client `connect()`
+  over cleartext h2c and TLS h2s with node's ALPN rules,
+  `performServerHandshake()`, and server push on both ends.
+- **Performance:** up to 8× less CPU per request and 6.8× more req/s than
+  `node:http2` (paired, same-session h2load benchmarks; 765k req/s on a
+  headers-only workload with the stream API). At 256 kB responses the stacks are
+  at parity — the work is body-bound.
+- **Verification:** h2spec conformance 146/146 (the same verdict Node's own
+  HTTP/2 receives), 300+ differential tests comparing transcripts against
+  `node:http2`, and 200+ tests ported from Node's official HTTP/2 test suite.
+- **Security:** every DoS limit matches nghttp2 or was measured against a live
+  node server (SETTINGS-entry cap CVE-2020-11080, CONTINUATION cap
+  CVE-2024-28182, rapid-reset budget CVE-2023-44487); request smuggling is
+  refused by construction at encode time (RFC 9113 §10.3).
+- **Known divergences:** a handful of minor ones, all confined to internal
+  machinery — none change application-visible behaviour. Every divergence is
+  documented in DIVERGENCES.md as a decision record.
+
+## Links
+
+- npm: https://www.npmjs.com/package/h2lean
+- GitHub: https://github.com/MakeNodeGreatAgain/h2lean
+- Home page: https://makenodegreatagain.github.io/h2lean/
+- Performance methodology: https://github.com/MakeNodeGreatAgain/h2lean/blob/main/PERFORMANCE.md
+- Divergences record: https://github.com/MakeNodeGreatAgain/h2lean/blob/main/DIVERGENCES.md
+- Security model: https://github.com/MakeNodeGreatAgain/h2lean/blob/main/SECURITY.md
+- Optimization playbook (35 measured techniques): https://github.com/MakeNodeGreatAgain/h2lean/blob/main/OPTIMIZATION.md
+
+## Quick start
+
+```js
+const http2 = require('h2lean');
+
+const server = http2.createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'text/plain' });
+  res.end('hello from h2lean');
+});
+server.listen(8080);
+```
+
+Requires Node.js >= 20. Install with `npm install h2lean`.

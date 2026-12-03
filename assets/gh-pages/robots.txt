@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://makenodegreatagain.github.io/h2lean/sitemap.xml

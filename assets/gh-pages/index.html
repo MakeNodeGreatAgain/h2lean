@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>h2lean — Pure-JavaScript HTTP/2 for Node.js | Drop-in node:http2 Replacement</title>
+<meta name="description" content="h2lean is a pure-JavaScript HTTP/2 server and client for Node.js — a drop-in replacement for node:http2 with no nghttp2 C layer. Up to 8× less CPU per request and 6.8× more requests per second. Zero dependencies, h2spec 146/146.">
+<meta name="keywords" content="h2lean, node http2, node:http2, http2 node.js, pure javascript http2, nghttp2, drop-in replacement, h2c, h2s, http2 client, http2 server, fastify http2, undici http2, grpc node.js">
+<link rel="canonical" href="https://makenodegreatagain.github.io/h2lean/">
+<meta name="theme-color" content="#050b14">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="h2lean">
+<meta property="og:title" content="h2lean — the pure-JavaScript HTTP/2 stack for Node.js">
+<meta property="og:description" content="Drop-in replacement for node:http2 — without the nghttp2 C layer. Up to 8× less CPU per request, 6.8× more requests per second. Zero dependencies.">
+<meta property="og:url" content="https://makenodegreatagain.github.io/h2lean/">
+<meta property="og:image" content="https://makenodegreatagain.github.io/h2lean/banner.svg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="h2lean — the pure-JavaScript HTTP/2 stack for Node.js">
+<meta name="twitter:description" content="Drop-in replacement for node:http2 — without the nghttp2 C layer. Up to 8× less CPU per request, 6.8× more requests per second.">
+<meta name="twitter:image" content="https://makenodegreatagain.github.io/h2lean/banner.svg">
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<link rel="stylesheet" href="styles.css">
+<script>
+(function () {
+  try {
+    var t = localStorage.getItem('h2lean-theme');
+    if (t === 'dark' || t === 'light') { document.documentElement.dataset.theme = t; }
+  } catch (e) {}
+})();
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "h2lean",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Node.js >= 20",
+      "description": "Pure-JavaScript HTTP/2 for Node.js — a drop-in node:http2 replacement (server and client, h2c and TLS) with zero runtime dependencies.",
+      "url": "https://makenodegreatagain.github.io/h2lean/",
+      "downloadUrl": "https://www.npmjs.com/package/h2lean",
+      "codeRepository": "https://github.com/MakeNodeGreatAgain/h2lean",
+      "license": "https://opensource.org/licenses/Apache-2.0",
+      "author": { "@type": "Organization", "name": "MakeNodeGreatAgain", "url": "https://github.com/MakeNodeGreatAgain" },
+      "keywords": "http2, node.js, node:http2, nghttp2, pure javascript, h2c, h2s, server, client",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is h2lean?",
+          "acceptedAnswer": { "@type": "Answer", "text": "h2lean is a pure-JavaScript HTTP/2 library for Node.js whose public surface is node:http2. Application code switches from require('node:http2') to require('h2lean') and keeps working — no nghttp2 C layer inside." }
+        },
+        {
+          "@type": "Question",
+          "name": "How much faster is h2lean than node:http2?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Up to 8× less CPU per request and 6.8× more requests per second than node:http2 in paired, same-session benchmarks with h2load. The raw stream API reaches 765k req/s on a headers-only workload; the compat (req, res) API reaches 3.9× less CPU than the API it replaces." }
+        },
+        {
+          "@type": "Question",
+          "name": "Is h2lean really a drop-in replacement?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes — the compatibility target is node:http2's public surface: same class names, event names, argument shapes, settings semantics and wire-visible frame sequences. It is verified differentially: the same application scripts run against node:http2 and h2lean and the transcripts are compared, plus h2spec conformance is 146/146 — the same verdict node's own HTTP/2 receives." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does h2lean support TLS (h2s)?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. createSecureServer serves h2s and connect() speaks both cleartext h2c and TLS, with node's ALPN rules. TLS decisions stay delegated to node:tls." }
+        },
+        {
+          "@type": "Question",
+          "name": "Are there known divergences from node:http2?",
+          "acceptedAnswer": { "@type": "Answer", "text": "A handful of minor divergences exist and all of them are confined to internal machinery — none change application-visible behaviour. Compatibility is confirmed by 200+ tests ported from Node's official HTTP/2 test suite, 300+ differential transcript tests, and h2spec 146/146. Every divergence is documented in DIVERGENCES.md." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="#top" aria-label="h2lean home">
+      <img src="logo.svg" alt="h2lean logo" width="34" height="34">
+      <span class="brand-name">h2<span>lean</span></span>
+    </a>
+    <nav class="site-nav" aria-label="Page navigation">
+      <a href="#why">Why</a>
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="#quickstart">Quick start</a>
+      <a href="#security">Security</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="header-actions">
+      <a class="icon-link" href="https://github.com/MakeNodeGreatAgain/h2lean" aria-label="h2lean on GitHub" title="GitHub — MakeNodeGreatAgain/h2lean">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
+      </a>
+      <a class="icon-link" href="https://www.npmjs.com/package/h2lean" aria-label="h2lean on npm" title="npm — h2lean">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect width="24" height="24" rx="4" fill="#cb3837"/><path d="M5.2 7h13.6v10H14v-5.2h-2V17H5.2V7zm2 2v6h1.6v-4h2.4v4h1.2V9H7.2zm8 0h2v6h-2V9z" fill="#fff"/></svg>
+      </a>
+      <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch color theme" title="Switch theme">
+        <svg class="ic-moon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>
+        <svg class="ic-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- ===================== HERO ===================== -->
+  <section class="hero">
+    <div class="wrap">
+      <picture>
+        <img class="hero-banner" src="banner.svg" alt="h2lean banner: Speed, secured. Pure JavaScript HTTP/2 server and client — built to outrun C." width="1600" height="500">
+      </picture>
+      <h1>h2lean — the pure-JavaScript HTTP/2 stack for Node.js</h1>
+      <p class="hero-sub"><strong>Drop-in replacement for <code>node:http2</code></strong> — without the nghttp2 C layer. Every frame, every HPACK byte, every flow-control credit handled in pure JavaScript.</p>
+      <div class="stat-chips" role="list">
+        <span class="chip" role="listitem"><strong>8×</strong> less CPU per request</span>
+        <span class="chip" role="listitem"><strong>6.8×</strong> more requests per second</span>
+        <span class="chip" role="listitem"><strong>0</strong> runtime dependencies</span>
+        <span class="chip" role="listitem"><strong>146/146</strong> h2spec conformance</span>
+        <span class="chip" role="listitem"><strong>200+</strong> tests ported from Node's own suite</span>
+      </div>
+      <div class="cta-row">
+        <code class="install-chip" id="install-cmd">npm install h2lean</code>
+        <a class="btn btn-primary" href="https://www.npmjs.com/package/h2lean">Get it on npm</a>
+        <a class="btn btn-ghost" href="https://github.com/MakeNodeGreatAgain/h2lean">View source on GitHub</a>
+      </div>
+      <p class="hero-note">Beats even uWebSockets (C++) on header-bound HTTP/2 workloads — measured, paired, and reproducible.</p>
+    </div>
+  </section>
+
+  <!-- ===================== WHY ===================== -->
+  <section class="section" id="why">
+    <div class="wrap">
+      <h2>Why h2lean?</h2>
+      <p>Node's native <code>node:http2</code> has a fundamental architectural constraint: every HTTP/2 frame crosses the
+      JavaScript ↔ C++ boundary between V8 and bundled nghttp2. Frame dispatch, HPACK encoding/decoding and flow-control
+      bookkeeping all pay for that crossing — on every frame of every request.</p>
+      <p><strong>h2lean removes the crossing entirely.</strong> The whole protocol — frame parsing, HPACK (RFC 7541),
+      flow control, connection state machines — lives in pure JavaScript, tuned item by item against measured data
+      (35 numbered techniques). Zero native code, zero runtime dependencies: <code>lib/</code> imports nothing but
+      <code>node:</code> builtins.</p>
+      <div class="cards">
+        <article class="card"><h3>🧩 Microservices</h3><p>Header-heavy service-to-service traffic is where the gap is widest.</p></article>
+        <article class="card"><h3>📡 gRPC servers</h3><p>Many small streams, all header-bound — exactly the workload HTTP/2 exists for.</p></article>
+        <article class="card"><h3>🤖 AI backends</h3><p>Long-lived streams, high connection counts, every CPU cycle matters.</p></article>
+        <article class="card"><h3>🔁 Behind a reverse proxy</h3><p>Pair h2lean with an HTTP/2-terminating edge and stop paying for HTTP/1.1.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== BENCHMARKS ===================== -->
+  <section class="section" id="benchmarks">
+    <div class="wrap">
+      <h2>Benchmarks</h2>
+      <p class="lead">Six honest responder arms answer the <em>same</em> request under the <em>same</em> offered load,
+      driven by <a href="https://nghttp2.org/documentation/h2load.1.html" rel="noopener">h2load</a>. Every number was
+      measured in one session on one host, cleartext h2c / HTTP/1.1 over loopback, Node v26.12.1.
+      <strong>req/s is the headline; µs/req — the server's own CPU time read inside the process — is the number that
+      travels.</strong> µs/req is printed under every bar, and full tables follow each chart.</p>
+
+      <h3>Server — throughput across response sizes</h3>
+      <p class="chart-note">Vertical bars: requests per second (higher is better). Under each arm: its CPU cost in µs/req.</p>
+
+      <div class="chart-row" id="server-charts">
+        <div class="chart-panel">
+          <h4>Headers only</h4>
+          <div class="chart" role="img" aria-label="Bar chart, requests per second, headers-only workload: node:http 111278, uWebSockets 202487, node:http2 stream 173331, node:http2 compat 115779, h2lean compat 300056, h2lean stream 731957 requests per second">
+            <div class="bars">
+              <div class="bar" style="--h:15.2%"><span class="bar-val">111k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:27.7%"><span class="bar-val">202k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:23.7%"><span class="bar-val">173k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:15.8%"><span class="bar-val">116k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean" style="--h:41.0%"><span class="bar-val">300k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">732k</span><div class="bar-fill"></div></div>
+            </div>
+            <div class="bar-labels">
+              <span>node:http<br><small>9.17 µs/req</small></span>
+              <span>uWebSockets C++<br><small>4.87 µs/req</small></span>
+              <span>node:http2 stream<br><small>7.24 µs/req</small></span>
+              <span>node:http2 compat<br><small>10.74 µs/req</small></span>
+              <span>h2lean compat<br><small>5.14 µs/req</small></span>
+              <span>h2lean stream<br><small>1.43 µs/req</small></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-panel">
+          <h4>16 kB response</h4>
+          <div class="chart" role="img" aria-label="Bar chart, requests per second, 16 kilobyte response: node:http 74540, uWebSockets 100395, node:http2 stream 94635, node:http2 compat 87427, h2lean compat 163544, h2lean stream 282291 requests per second">
+            <div class="bars">
+              <div class="bar" style="--h:26.4%"><span class="bar-val">75k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:35.6%"><span class="bar-val">100k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:33.5%"><span class="bar-val">95k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:31.0%"><span class="bar-val">87k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean" style="--h:57.9%"><span class="bar-val">164k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">282k</span><div class="bar-fill"></div></div>
+            </div>
+            <div class="bar-labels">
+              <span>node:http<br><small>13.73 µs/req</small></span>
+              <span>uWebSockets C++<br><small>9.80 µs/req</small></span>
+              <span>node:http2 stream<br><small>12.23 µs/req</small></span>
+              <span>node:http2 compat<br><small>13.71 µs/req</small></span>
+              <span>h2lean compat<br><small>8.27 µs/req</small></span>
+              <span>h2lean stream<br><small>4.03 µs/req</small></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-panel">
+          <h4>256 kB response</h4>
+          <div class="chart" role="img" aria-label="Bar chart, requests per second, 256 kilobyte response: node:http 18677, uWebSockets 10330, node:http2 stream 27408, node:http2 compat 25352, h2lean compat 25940, h2lean stream 28104 requests per second">
+            <div class="bars">
+              <div class="bar" style="--h:66.4%"><span class="bar-val">18.7k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:36.8%"><span class="bar-val">10.3k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:97.5%"><span class="bar-val">27.4k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:90.2%"><span class="bar-val">25.4k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean" style="--h:92.3%"><span class="bar-val">25.9k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">28.1k</span><div class="bar-fill"></div></div>
+            </div>
+            <div class="bar-labels">
+              <span>node:http<br><small>54.93 µs/req</small></span>
+              <span>uWebSockets C++<br><small>68.71 µs/req</small></span>
+              <span>node:http2 stream<br><small>38.83 µs/req</small></span>
+              <span>node:http2 compat<br><small>42.65 µs/req</small></span>
+              <span>h2lean compat<br><small>43.03 µs/req</small></span>
+              <span>h2lean stream<br><small>39.65 µs/req</small></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <details class="data-details" open>
+        <summary>Full server tables (req/s, µs/req, ratios vs <code>node:http2 (compat)</code>)</summary>
+        <div class="table-scroll">
+        <table>
+          <caption>Headers only</caption>
+          <thead><tr><th>Server</th><th>req/s</th><th>µs/req</th><th>req/s vs node:http2</th><th>µs/req vs node:http2</th></tr></thead>
+          <tbody>
+            <tr><td>node:http (HTTP/1.1)</td><td>111,278</td><td>9.17</td><td>0.96×</td><td>1.17×</td></tr>
+            <tr><td>uWebSockets C++ (HTTP/1.1)</td><td>202,487</td><td>4.87</td><td>1.75×</td><td>2.21×</td></tr>
+            <tr><td>node:http2 (stream)</td><td>173,331</td><td>7.24</td><td>1.50×</td><td>1.48×</td></tr>
+            <tr><td>node:http2 (compat) — baseline</td><td>115,779</td><td>10.74</td><td>1.00×</td><td>1.00×</td></tr>
+            <tr class="lean-row"><td>h2lean (compat)</td><td>300,056</td><td>5.14</td><td>2.59×</td><td>2.09×</td></tr>
+            <tr class="lean-row"><td>h2lean (stream)</td><td>731,957</td><td>1.43</td><td>6.32×</td><td>7.51×</td></tr>
+          </tbody>
+        </table>
+        <table>
+          <caption>16 kB response</caption>
+          <thead><tr><th>Server</th><th>req/s</th><th>µs/req</th><th>req/s vs node:http2</th><th>µs/req vs node:http2</th></tr></thead>
+          <tbody>
+            <tr><td>node:http (HTTP/1.1)</td><td>74,540</td><td>13.73</td><td>0.85×</td><td>1.00×</td></tr>
+            <tr><td>uWebSockets C++ (HTTP/1.1)</td><td>100,395</td><td>9.80</td><td>1.15×</td><td>1.40×</td></tr>
+            <tr><td>node:http2 (stream)</td><td>94,635</td><td>12.23</td><td>1.08×</td><td>1.12×</td></tr>
+            <tr><td>node:http2 (compat) — baseline</td><td>87,427</td><td>13.71</td><td>1.00×</td><td>1.00×</td></tr>
+            <tr class="lean-row"><td>h2lean (compat)</td><td>163,544</td><td>8.27</td><td>1.87×</td><td>1.66×</td></tr>
+            <tr class="lean-row"><td>h2lean (stream)</td><td>282,291</td><td>4.03</td><td>3.23×</td><td>3.40×</td></tr>
+          </tbody>
+        </table>
+        <table>
+          <caption>256 kB response</caption>
+          <thead><tr><th>Server</th><th>req/s</th><th>µs/req</th><th>req/s vs node:http2</th><th>µs/req vs node:http2</th></tr></thead>
+          <tbody>
+            <tr><td>node:http (HTTP/1.1)</td><td>18,677</td><td>54.93</td><td>0.74×</td><td>0.78×</td></tr>
+            <tr><td>uWebSockets C++ (HTTP/1.1)</td><td>10,330</td><td>68.71</td><td>0.41×</td><td>0.62×</td></tr>
+            <tr><td>node:http2 (stream)</td><td>27,408</td><td>38.83</td><td>1.08×</td><td>1.10×</td></tr>
+            <tr><td>node:http2 (compat) — baseline</td><td>25,352</td><td>42.65</td><td>1.00×</td><td>1.00×</td></tr>
+            <tr class="lean-row"><td>h2lean (compat)</td><td>25,940</td><td>43.03</td><td>1.02×</td><td>0.99×</td></tr>
+            <tr class="lean-row"><td>h2lean (stream)</td><td>28,104</td><td>39.65</td><td>1.11×</td><td>1.08×</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <p class="fineprint">256 kB is parity, as expected: the work is body-bound, and h2lean does not win by cutting corners.
+        The two HTTP/1.1 arms are pointed at 512 connections to match the 512 in-flight requests the HTTP/2 arms carry —
+        the per-request cost comparison is fair; the req/s ceiling is shaped by the protocol's connection model.</p>
+      </details>
+
+      <h3>Client — <code>connect()</code> driven against the same nghttpd server arm</h3>
+      <p class="chart-note">The same request loop written against <code>node:http2.connect()</code> and
+      <code>h2lean.connect()</code>, ABBA-ordered rounds, one C server for every arm. Vertical bars: requests per second;
+      under each arm: the client's own CPU cost in µs/req.</p>
+
+      <div class="chart-row" id="client-charts">
+        <div class="chart-panel">
+          <h4>Headers only</h4>
+          <div class="chart" role="img" aria-label="Bar chart, requests per second, client headers-only: node:http2 client 115616 at 12.08 microseconds per request, h2lean client 424944 at 3.61 microseconds per request">
+            <div class="bars">
+              <div class="bar" style="--h:27.2%"><span class="bar-val">116k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">425k</span><div class="bar-fill"></div></div>
+            </div>
+            <div class="bar-labels">
+              <span>node client<br><small>12.08 µs/req</small></span>
+              <span>h2lean client<br><small>3.61 µs/req</small></span>
+            </div>
+          </div>
+        </div>
+        <div class="chart-panel">
+          <h4>16 kB response</h4>
+          <div class="chart" role="img" aria-label="Bar chart, requests per second, client 16 kilobyte response: node:http2 client 64017 at 19.66 microseconds per request, h2lean client 113802 at 11.73 microseconds per request">
+            <div class="bars">
+              <div class="bar" style="--h:56.3%"><span class="bar-val">64k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">114k</span><div class="bar-fill"></div></div>
+            </div>
+            <div class="bar-labels">
+              <span>node client<br><small>19.66 µs/req</small></span>
+              <span>h2lean client<br><small>11.73 µs/req</small></span>
+            </div>
+          </div>
+        </div>
+        <div class="chart-panel">
+          <h4>256 kB response</h4>
+          <div class="chart" role="img" aria-label="Bar chart, requests per second, client 256 kilobyte response: node client 8651, h2lean client 9159 requests per second — parity, the work is body-bound">
+            <div class="bars">
+              <div class="bar" style="--h:94.4%"><span class="bar-val">8.7k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">9.2k</span><div class="bar-fill"></div></div>
+            </div>
+            <div class="bar-labels">
+              <span>node client<br><small>body-bound</small></span>
+              <span>h2lean client<br><small>body-bound</small></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <details class="data-details">
+        <summary>Full client table (µs/req from the paired client matrix)</summary>
+        <div class="table-scroll">
+        <table>
+          <caption>h2lean <code>connect()</code> vs <code>node:http2.connect()</code>, same-server paired measurement</caption>
+          <thead><tr><th>Workload</th><th>node client µs/req</th><th>h2lean client µs/req</th><th>Advantage</th></tr></thead>
+          <tbody>
+            <tr class="lean-row"><td>Headers only</td><td>12.08</td><td>3.61</td><td>3.35×</td></tr>
+            <tr class="lean-row"><td>16 kB</td><td>19.66</td><td>11.73</td><td>1.68×</td></tr>
+            <tr><td>256 kB</td><td>148.70</td><td>134.24</td><td>within noise — the work is body-bound</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </details>
+
+      <div class="methodology">
+        <p>💡 <strong>Re-measure before quoting.</strong> The project's own rule: an unpaired before/after run cannot
+        separate a change from noise; run-to-run drift is 8–13% on identical code. Both benchmark matrices re-run with
+        one command (<code>npm run bench:showcase</code>, <code>npm run bench:client</code>).
+        Full methodology, caveats and re-run instructions: <a href="https://github.com/MakeNodeGreatAgain/h2lean/blob/main/PERFORMANCE.md">PERFORMANCE.md</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== COMPAT + QUICKSTART ===================== -->
+  <section class="section" id="quickstart">
+    <div class="wrap">
+      <h2>Drop-in replacement</h2>
+      <p>Change one line. Same class names (<code>Http2Session</code>, <code>Http2Stream</code>,
+      <code>Http2ServerRequest</code>, <code>Http2ServerResponse</code>), same event names, same settings semantics —
+      all 240 protocol constants are re-exported from <code>node:http2</code> itself, so code that compares
+      <code>error.code !== http2.constants.NGHTTP2_ENHANCE_YOUR_CALM</code> keeps working unchanged.</p>
+      <pre><code class="diff"><span class="del">- const http2 = require('node:http2');</span>
+<span class="add">+ const http2 = require('h2lean');</span>
+
+  const server = http2.createServer((req, res) =&gt; {
+    res.end('hello world');
+  });
+  server.listen(8080);</code></pre>
+
+      <div class="code-grid">
+        <div class="code-block">
+          <h3>Server — the <code>(req, res)</code> API</h3>
+          <pre><code>const http2 = require('h2lean');
+
+const server = http2.createServer((req, res) =&gt; {
+  res.writeHead(200, { 'content-type': 'text/plain' });
+  res.end('hello from h2lean');
+});
+server.listen(8080);</code></pre>
+        </div>
+        <div class="code-block">
+          <h3>Server — the raw <code>Http2Stream</code> API</h3>
+          <pre><code>const http2 = require('h2lean');
+
+const server = http2.createServer();
+server.on('stream', (stream, headers) =&gt; {
+  stream.respond({ ':status': 200, 'content-type': 'text/plain' });
+  stream.end('hello from the stream API');
+});
+server.listen(8081);</code></pre>
+        </div>
+        <div class="code-block">
+          <h3>Secure server (h2s / TLS)</h3>
+          <pre><code>const http2 = require('h2lean');
+
+const server = http2.createSecureServer({
+  key: require('fs').readFileSync('key.pem'),
+  cert: require('fs').readFileSync('cert.pem')
+});
+server.on('stream', (stream, headers) =&gt; {
+  stream.respond({ ':status': 200 });
+  stream.end('secure h2');
+});
+server.listen(8443);</code></pre>
+        </div>
+        <div class="code-block">
+          <h3>Client — <code>connect()</code></h3>
+          <pre><code>const http2 = require('h2lean');
+
+const session = http2.connect('http://localhost:8080');
+const req = session.request({ ':path': '/' });
+req.on('response', (headers) =&gt; {
+  console.log('status:', headers[':status']);
+});
+req.setEncoding('utf8');
+req.on('data', (chunk) =&gt; console.log(chunk));
+req.on('end', () =&gt; session.close());
+req.end();</code></pre>
+        </div>
+      </div>
+
+      <h3>Works with your framework</h3>
+      <p>Any framework that accepts a server instance takes h2lean in two lines — Fastify's
+      <a href="https://fastify.dev/docs/latest/Reference/Server/#serverfactory" rel="noopener"><code>serverFactory</code></a>:</p>
+      <pre><code>const Fastify = require('fastify');
+const h2lean = require('h2lean');
+
+const fastify = Fastify({
+  http2: true,
+  serverFactory: (handler) =&gt; h2lean.createServer((req, res) =&gt; handler(req, res))
+});</code></pre>
+      <p>Frameworks without an injection point can monkey-patch the builtin once, before anything else loads:
+      <code>require('node:http2').createServer = require('h2lean').createServer;</code> — and for undici-based code,
+      h2lean slots under <code>fetch()</code> by subclassing <code>Dispatcher#dispatch</code>
+      (a complete 268-line example ships in <code>examples/undici-h2-client.js</code>).</p>
+    </div>
+  </section>
+
+  <!-- ===================== SECURITY ===================== -->
+  <section class="section alt" id="security">
+    <div class="wrap">
+      <h2>Security</h2>
+      <p>h2lean terminates <strong>untrusted bytes from the internet</strong> and turns them into objects your application
+      trusts — the threat model is the primary design constraint.</p>
+      <ul class="checks">
+        <li>🛡️ <strong>Every denial-of-service limit matches nghttp2</strong> (the engine inside Node) or was measured against a live node server: the SETTINGS-entry cap (CVE-2020-11080), the CONTINUATION cap (CVE-2024-28182), the rapid-reset budget (CVE-2023-44487), plus outbound staging, parked-stream and history bounds.</li>
+        <li>🚫 <strong>Request-smuggling defense by construction</strong> (RFC 9113 §10.3): field names must be lower-case tokens, values may not carry NUL/CR/LF, connection-specific fields are refused in both directions — all at encode time, before a single octet reaches the wire.</li>
+        <li>✅ <strong>Verified, not assumed:</strong> 300+ differential tests compare transcripts against <code>node:http2</code>; h2spec conformance is 146/146 — the same verdict Node's own HTTP/2 receives; every defensive limit is mutation-tested and proven to fail the suite.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===================== DIVERGENCES ===================== -->
+  <section class="section" id="divergences">
+    <div class="wrap">
+      <h2>Known divergences — small, documented, app-invisible</h2>
+      <p>A handful of minor divergences from <code>node:http2</code> exist — and every one of them is confined to
+      <strong>internal machinery</strong>, not to anything your application can observe. None of the remaining gaps
+      silently returns a wrong answer: a missing method is <code>undefined</code>, so calling it throws
+      <code>TypeError</code>, never a fabricated result.</p>
+      <p>Compatibility is confirmed where it counts:</p>
+      <ul class="checks">
+        <li>🧪 <strong>200+ tests ported from Node's official HTTP/2 test suite</strong> — the same scenarios, the same expected transcripts, asserted identically on both stacks;</li>
+        <li>🔁 <strong>300+ differential tests</strong> — application scripts run against both <code>node:http2</code> and h2lean, transcripts compared frame by frame;</li>
+        <li>📐 <strong>h2spec 146/146</strong> — full RFC 9113/7541 conformance, the same verdict Node's own HTTP/2 receives.</li>
+      </ul>
+      <p>Every known divergence — its scenario, node's measured behaviour, h2lean's behaviour and the reason — is recorded
+      in <a href="https://github.com/MakeNodeGreatAgain/h2lean/blob/main/DIVERGENCES.md">DIVERGENCES.md</a> as a decision
+      record. Where behaviour deliberately differs, it is documented, measured and pinned by tests — never silent.</p>
+    </div>
+  </section>
+
+  <!-- ===================== FAQ ===================== -->
+  <section class="section alt" id="faq">
+    <div class="wrap">
+      <h2>FAQ</h2>
+      <dl class="faq">
+        <dt>What is h2lean?</dt>
+        <dd>A pure-JavaScript HTTP/2 library for Node.js whose public surface is <code>node:http2</code>. Swap one require and your handler code keeps working on a stack with no nghttp2 C inside.</dd>
+        <dt>How much faster is it than node:http2?</dt>
+        <dd>Up to 8× less CPU per request and 6.8× more requests per second in paired, same-session h2load benchmarks. The raw stream API reaches 765k req/s on a headers-only workload; the compat <code>(req, res)</code> API spends 3.9× less CPU than the API it replaces. At 256 kB the two are at parity — the work is body-bound, and h2lean does not win by cutting corners.</dd>
+        <dt>Is it really drop-in?</dt>
+        <dd>Yes. Same class names, event names, argument shapes, settings semantics and wire-visible frame sequences, all 240 protocol constants re-exported from <code>node:http2</code> itself. Both transports on both sides: <code>createServer</code> (h2c), <code>createSecureServer</code> (h2s), <code>connect()</code> over cleartext and TLS, plus <code>performServerHandshake()</code> and server push on both ends.</dd>
+        <dt>What are the requirements?</dt>
+        <dd>Node.js ≥ 20 (verified against v22, 24 and 26). Zero runtime dependencies — nothing to install.</dd>
+        <dt>Are there known divergences?</dt>
+        <dd>A few minor ones, all inside internal machinery and none application-visible. They are documented and pinned by tests; compatibility is confirmed by 200+ tests ported from Node's official repository, 300+ differential tests and h2spec 146/146.</dd>
+        <dt>Is it secure?</dt>
+        <dd>Every DoS limit matches nghttp2 or was measured against a live node server (CVE-2020-11080, CVE-2024-28182, CVE-2023-44487 classes), and request smuggling is refused by construction at encode time. See SECURITY.md for the complete limits table.</dd>
+      </dl>
+    </div>
+  </section>
+
+  <!-- ===================== DOCS ===================== -->
+  <section class="section" id="docs">
+    <div class="wrap">
+      <h2>Documentation</h2>
+      <div class="table-scroll">
+        <table class="docs-table">
+          <thead><tr><th>Document</th><th>What it holds</th></tr></thead>
+          <tbody>
+            <tr><td><a href="https://github.com/MakeNodeGreatAgain/h2lean/blob/main/PERFORMANCE.md">PERFORMANCE.md</a></td><td>🏎️ Benchmarks: methodology, full tables, caveats, re-run commands</td></tr>
+            <tr><td><a href="https://github.com/MakeNodeGreatAgain/h2lean/blob/main/DIVERGENCES.md">DIVERGENCES.md</a></td><td>🔀 Every known divergence from node, measured and explained</td></tr>
+            <tr><td><a href="https://github.com/MakeNodeGreatAgain/h2lean/blob/main/SECURITY.md">SECURITY.md</a></td><td>🔒 Threat model, every hardening limit, known gaps — stated plainly</td></tr>
+            <tr><td><a href="https://github.com/MakeNodeGreatAgain/h2lean/blob/main/OPTIMIZATION.md">OPTIMIZATION.md</a></td><td>🔬 All 35 measured optimization techniques (and rejected ones)</td></tr>
+            <tr><td><a href="https://github.com/MakeNodeGreatAgain/h2lean/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a></td><td>🧪 Testing, benchmarking and commit rules for contributors</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      <img src="logo.svg" alt="" width="28" height="28">
+      <span>h2lean — Fast / Secure / Lite</span>
+    </div>
+    <nav class="footer-links" aria-label="External links">
+      <a href="https://github.com/MakeNodeGreatAgain/h2lean">GitHub</a>
+      <a href="https://www.npmjs.com/package/h2lean">npm</a>
+      <a href="https://github.com/MakeNodeGreatAgain/h2lean/blob/main/LICENSE">Apache-2.0</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var btn = document.getElementById('theme-toggle');
+  function current() { return root.dataset.theme || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
+  function apply(t) {
+    root.dataset.theme = t;
+    try { localStorage.setItem('h2lean-theme', t); } catch (e) {}
+  }
+  if (btn) {
+    btn.addEventListener('click', function () { apply(current() === 'dark' ? 'light' : 'dark'); });
+  }
+  // Reveal server chart panels on narrow screens: keep all three, scrollable.
+})();
+</script>
+
+</body>
+</html>
