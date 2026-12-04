@@ -646,8 +646,8 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'maxOutstandingPings caps the unanswered-ping queue in ping()',
-    from: '    // maxOutstandingPings: node caps the unanswered-ping queue (initializeOptions, util.js).\n    // A full queue is not an error: nghttp2\'s submit fails, node\'s ping() answers false and\n    // the callback is never registered (core.js: `if (duration !== false) this[kQueue].push`).\n    if (this._pingQ.length >= this._maxPingQ) {\n      return false;\n    }',
-    to: '    // maxOutstandingPings: node caps the unanswered-ping queue (initializeOptions, util.js).\n    // A full queue is not an error: nghttp2\'s submit fails, node\'s ping() answers false and\n    // the callback is never registered (core.js: `if (duration !== false) this[kQueue].push`).\n    if (false) {\n      return false;\n    }'
+    from: '    // maxOutstandingPings: node caps the unanswered-ping queue (initializeOptions, util.js).\n    // A full queue is not an error: nghttp2\'s submit fails, node\'s ping() answers false and\n    // the callback is never registered (core.js: `if (duration !== false) this[kQueue].push`).\n    // The refused submit still calls its callback SYNCHRONOUSLY with ERR_HTTP2_PING_CANCEL\n    // ("HTTP2 ping cancelled", duration and pong undefined) before ping() returns false,\n    // exactly as on the client half (measured on a live node server with cap 1 and 3).\n    if (this._pingQ.length >= this._maxPingQ) {\n      callback(pingCancelled());\n      return false;\n    }',
+    to: '    // maxOutstandingPings: node caps the unanswered-ping queue (initializeOptions, util.js).\n    // A full queue is not an error: nghttp2\'s submit fails, node\'s ping() answers false and\n    // the callback is never registered (core.js: `if (duration !== false) this[kQueue].push`).\n    // The refused submit still calls its callback SYNCHRONOUSLY with ERR_HTTP2_PING_CANCEL\n    // ("HTTP2 ping cancelled", duration and pong undefined) before ping() returns false,\n    // exactly as on the client half (measured on a live node server with cap 1 and 3).\n    if (false) {\n      callback(pingCancelled());\n      return false;\n    }'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
@@ -657,8 +657,8 @@ const anchors = [
   },
   {
     file: 'lib/server/Http2ServerSession.js',
-    what: 'maxSessionMemory refuses a stream it cannot account for with ENHANCE_YOUR_CALM',
-    from: '    if (this._memUsed + memCharge > this._memLimit) {\n'
+    what: 'maxSessionMemory refuses a stream when the bytes actually held cross the cap',
+    from: '    if (this._memUsed > this._memLimit) {\n'
       + '      // node compares the PRE-increment count',
     to: '    if (false) {\n'
       + '      // node compares the PRE-increment count'

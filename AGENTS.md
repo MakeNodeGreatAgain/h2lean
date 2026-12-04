@@ -14,6 +14,11 @@ and the same handler code keeps working on a stack with no nghttp2 C inside it.
   wire-visible frame sequences, `rstCode`/`goawayCode` numbers. It is *not* byte-identical
   output and *not* identical internal state objects. A gap that is understood and written
   down is worth more than a gap closed by inventing something node does not do.
+  Matching the wire is not a licence to copy a violation of an RFC requirement or a
+  potential vulnerability. When a probe or a ported test shows node contradicting a
+  MUST, accepting an unbounded input or otherwise looking like a security bug, report
+  the measurement to the maintainer and wait for a decision before changing h2lean.
+  `DIVERGENCES.md` records the decision — entry 24 is the worked example.
 * **Scope**: the server (`createServer` h2c, `createSecureServer` h2s, the `stream` API and
   the compat (`req, res`) API) is the original and complete target; the client (`connect`)
   supports both transports too — h2c over `net` and h2s over `tls.connect` with the same

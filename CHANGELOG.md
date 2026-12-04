@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.14] - 2026-12-04
+### Fixed
+- Server `sendTrailers()` pseudo-header refusal, client `maxOutstandingPings`, stream-id exhaustion, `maxHeaderListPairs` and trailer validation, server `maxSettings`, custom compat request/response subclasses, unsolicited PING ACKs, half-window flow-control grants and the pre-ACK receive-window seed now match node v26.12.1. Every verdict was read from node's bundled source or measured on a live binary in the same session.
+- `maxSessionMemory` charges the JS bytes the session actually holds — HPACK scratch, split-frame scratch, staging, header assembly and parked bodies — through an O(1) getter instead of calibrating a `sizeof(Http2Stream)` proxy. The deviation from node's C++ accounting is recorded in `DIVERGENCES.md` §23 and `SECURITY.md`.
+- Reused and skipped stream ids again follow RFC 9113 §5.1.1 with GOAWAY(PROTOCOL_ERROR) instead of copying node's silence, which may be a bug fixed in a later node version. `AGENTS.md` §2 now requires a maintainer decision before copying an RFC violation or a potential vulnerability (`DIVERGENCES.md` §24).
+### Measured
+- Paired before/after hot path for the `maxSessionMemory` accounting change (GC=1, 64 clients x 8 threads, 8 s, ABBA x3, `cpuPerReq`, trees differing only in the memory code): stream 1.180 -> 1.195 us/req (spreads 2.5%/12.6%), compat 4.815 -> 4.805 (1.9%/2.1%); native drift 7.14-7.65 and 11.56-11.85. Both differences are inside the arms' spread; no speed claim. `OPTIMIZATION.md` item 74.
 ## [0.19.13] - 2026-12-03
 ### Fixed
 - **Eleven `node:http2` gaps found while porting upstream tests are closed, and their `DIVERGENCES.md` entries are gone.** Every verdict was read from node v26.12.1's bundled source or measured against a live node server/client in the same session. Two more entries were removed because they no longer reproduce on the live binary, not because code changed for them.

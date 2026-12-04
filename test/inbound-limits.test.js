@@ -1618,7 +1618,8 @@ test('maxSessionInvalidFrames: a trailer block without END_STREAM is counted too
 
 test('maxOutstandingPings caps the ping queue', async () => {
   // DEFAULT_MAX_OUTSTANDING_PINGS is 10. Once the queue reaches this size,
-  // ping() throws ERR_HTTP2_INVALID_SETTING_VALUE.
+  // ping() calls the callback synchronously with ERR_HTTP2_PING_CANCEL and
+  // returns false (measured on v26.12.1); it does not throw.
   const srv = h2lean.createServer();
   srv.on('session', () => {});
   srv.on('error', () => {});
@@ -1748,7 +1749,8 @@ test('connectionWindowSize option sets the initial connection receive window', a
 // ENHANCE_YOUR_CALM refusals, then that session error. The exact stream at
 // which the budget trips is not pinned -- it depends on node's C++ struct size
 // and on how many frames shared one socket read -- only the wire shape and the
-// error are. h2lean ignored the option entirely before this test.
+// error are. h2lean charges the bytes its own buffers actually occupy instead,
+// so the same flood is accepted in full; see DIVERGENCES.md.
 async function memoryRun(impl, maxMB, count) {
   const srv = impl.createServer({ maxSessionMemory: maxMB }, (req, res) => {
     req.resume();
@@ -1808,29 +1810,35 @@ async function memoryRun(impl, maxMB, count) {
   return { accepted, rst, goaway, errors: [...new Set(errors)] };
 }
 
-test('maxSessionMemory bounds inbound streams on both stacks', async () => {
-  for (const [who, impl] of [['node', nodeHttp2], ['h2lean', h2lean]]) {
-    const { accepted, rst, goaway, errors } = await memoryRun(impl, 1, 2000);
-    // A busy event loop can trip the budget before the first 'stream' emit is
-    // delivered, so the count itself is only an upper bound.
-    assert.ok(accepted < 2000, `${who}: the budget stopped the stream flood`);
-    if (who === 'node') {
-      assert.ok(rst.length > 0, 'node: at least one refusal reaches the peer');
-      assert.deepStrictEqual([...new Set(rst)], ['ENHANCE_YOUR_CALM'],
-        'node: every refusal uses ENHANCE_YOUR_CALM');
-    } else {
-      // The refusals share a read batch with the responses. h2lean stages them
-      // with those responses and the fatal teardown discards the batch, so a
-      // wire-level RST is optional here; the GOAWAY and the session error below
-      // are what pin the tripped budget.
-      assert.ok(rst.every((code) => code === 'ENHANCE_YOUR_CALM'),
-        'h2lean: a refusal, when it reaches the peer, uses ENHANCE_YOUR_CALM');
-    }
-    assert.ok(errors.some((e) => e === 'ERR_HTTP2_ERROR:The user callback function failed'),
-      `${who}: the budget dies with the callback-failure error, got ${errors.join(',')}`);
-    if (goaway.length > 0) {
-      assert.deepStrictEqual([...new Set(goaway)], ['INTERNAL_ERROR'],
-        `${who}: a GOAWAY, when sent, carries INTERNAL_ERROR`);
-    }
+test('maxSessionMemory: node bounds stream records, h2lean bounds the bytes it holds', async () => {
+  const node = await memoryRun(nodeHttp2, 1, 2000);
+  // A busy event loop can trip the budget before the first 'stream' emit is
+  // delivered, so the count itself is only an upper bound.
+  assert.ok(node.accepted < 2000, 'node: the sizeof(Http2Stream) budget stopped the stream flood');
+  assert.ok(node.rst.length > 0, 'node: at least one refusal reaches the peer');
+  assert.deepStrictEqual([...new Set(node.rst)], ['ENHANCE_YOUR_CALM'],
+    'node: every refusal uses ENHANCE_YOUR_CALM');
+  assert.ok(node.errors.some((e) => e === 'ERR_HTTP2_ERROR:The user callback function failed'),
+    `node: the budget dies with the callback-failure error, got ${node.errors.join(',')}`);
+  if (node.goaway.length > 0) {
+    assert.deepStrictEqual([...new Set(node.goaway)], ['INTERNAL_ERROR'],
+      'node: a GOAWAY, when sent, carries INTERNAL_ERROR');
   }
+
+  // h2lean charges the actual byteLength of its own buffers and of the bodies
+  // streams park. Two thousand header-only streams hold only the session's
+  // small scratch buffers, far below even a 1 MB cap, so the whole flood is
+  // accepted with no refusal and no teardown. This is the deliberate deviation
+  // from node's fixed per-stream charge, recorded in DIVERGENCES.md.
+  const ours = await memoryRun(h2lean, 1, 2000);
+  assert.strictEqual(ours.accepted, 2000,
+    `h2lean: no sizeof() proxy is charged per stream, got ${ours.accepted}`);
+  // The only resets are the NO_ERROR ones the teardown sends for streams that
+  // were still live when the probe closed the socket; none is a memory refusal.
+  assert.deepStrictEqual([...new Set(ours.rst)], ['NO_ERROR'],
+    `h2lean: no stream is refused for memory, got ${[...new Set(ours.rst)].join(',')}`);
+  assert.deepStrictEqual(ours.goaway, [], 'h2lean: no GOAWAY');
+  // ECONNRESET is the probe closing the socket, not a protocol failure.
+  assert.ok(!ours.errors.some((e) => e.includes('ERR_HTTP2')),
+    `h2lean: no protocol session error, got ${ours.errors.join(',')}`);
 });

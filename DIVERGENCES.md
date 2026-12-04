@@ -381,7 +381,12 @@ single octet reaches the wire*. Node accepts some of these, so this is a
 deliberate, measured divergence in the strict direction. Note the asymmetry
 recorded in SECURITY.md: the server refuses to *send* a value carrying a CR
 and drops one that arrives, but the client keeps node's behaviour and puts
-such a value on the wire.
+such a value on the wire. The boundary of that strictness is `sendTrailers()`:
+node refuses every key beginning with `:` in a trailer block with a `TypeError`
+carrying `ERR_HTTP2_INVALID_PSEUDOHEADER` and the lower-cased key in the message;
+h2lean now answers identically on both the server and the client instead of
+accepting those fields (measured on v26.12.1, pinned in
+`test/upstream/misused-pseudoheaders.test.js`).
 
 ## Found while porting node's upstream tests
 
@@ -416,6 +421,88 @@ error and `rstCode` 2. The wire does not: h2lean sends HEADERS and DATA before
 its GOAWAY and emits two GOAWAYs (code 1 with the debug string, then code 2 from
 `destroy()`), while node sends no HEADERS and one GOAWAY. The second GOAWAY is
 the shared teardown shape of entry 2, not something the CONNECT path adds.
+
+### 23. `maxSessionMemory` charges actual JS bytes, not node's C++ `sizeof()`
+
+**Scenario.** A peer opens a flood of small header-only streams on a session
+with a 1 MB `maxSessionMemory` cap.
+
+**Node.** Charges each live stream `sizeof(Http2Stream)` (360 octets compiled
+against v26.12.1), its own nghttp2 allocation, `name + value + 32` per retained
+field and the full length of every queued output buffer. After a thousand-odd
+streams it refuses with `RST_STREAM(ENHANCE_YOUR_CALM)` and finally dies with
+`ERR_HTTP2_ERROR` / "The user callback function failed".
+
+**h2lean.** Charges the `byteLength` of the buffers the session actually holds —
+HPACK decoder scratch, split-frame header and header-prefix scratch, the staging
+buffer, the header-assembly buffer and the bodies streams park without credit —
+read on demand, so growth needs no parallel counter. Views of a socket read are
+not counted: the session does not own that memory (AGENTS.md §5). All two
+thousand streams are accepted, with no refusal and no teardown.
+
+**Why no fix.** The old model invented a 491-octet stream record (360 plus a
+131-octet allowance) and a 32-octet field overhead to reproduce node's trip
+point, which made the counter a calibration rather than a measurement. h2lean
+has no C++ objects to charge, so inventing them would only fake a number. The
+parked-body half is still bounded by `_heldCost()` against the same ceiling, so
+a peer withholding credit cannot grow the held bytes without limit — an honest
+difference in what is charged, not a missing guard.
+
+**Source.** `node_http2.cc` `CanAddStream` / `OnHeader` /
+`current_session_memory()`; `test/inbound-limits.test.js` pins both transcripts;
+OPTIMIZATION.md item 74 records the paired hot-path measurement.
+
+### 24. Reused and skipped stream ids: h2lean obeys RFC 9113 5.1.1, node stays silent
+
+**Scenario.** After streams 1 and 3 have closed, a raw peer sends HEADERS
+reusing id 1, then HEADERS for id 5.
+
+**Node.** Discards the reused block, leaves the highest id unchanged and opens
+stream 5: ids [1, 3, 5], with no error and no GOAWAY (measured 4/4 rounds on
+v26.12.1).
+
+**h2lean.** Sends GOAWAY(PROTOCOL_ERROR), creates no stream for the reused id
+and therefore never reaches stream 5.
+
+**Why no fix.** RFC 9113 §5.1.1 treats an id at or below the highest one opened
+that this side never saw as an unexpected identifier and mandates
+GOAWAY(PROTOCOL_ERROR). node's silence contradicts a MUST and may be a bug fixed
+by a later node version; copying it would put h2lean on the wrong side of a
+protocol rule. Per AGENTS.md §2, an RFC violation or a potential vulnerability
+found in node is reported and waits for a decision instead of being copied.
+
+**Source.** RFC 9113 §5.1.1; `test/inbound-limits.test.js` and
+`test/upstream/misbehaving-multiplex.test.js`; guarded by
+`tools/mutate-guards.js` #55.
+
+### 25. Pinned surface-level gaps from the upstream ports
+
+Each entry names the test that pins it; none changes the protocol verdict.
+
+* `test/upstream/pack-end-stream-flag.test.js` — **Node.** creates `Http2Stream`
+  performance entries in C++, so a client observer sees one. **h2lean.** emits
+  no `'http2'` entry from its client. **Why no fix.** The public `perf_hooks`
+  API cannot create an entry of that type; matching it from a zero-dependency
+  library would need internal bindings or a flag.
+* `test/upstream/padding-aligned.test.js` — **Node.** writes the padded frames
+  as several chunks on an in-memory transport. **h2lean.** writes the same
+  frames and lengths in one staged batch. **Why no fix.** Output is deliberately
+  not byte-identical (AGENTS.md §1), and splitting the batch would undo the
+  measured staging optimisation (OPTIMIZATION.md item 15).
+* `test/upstream/misbehaving-flow-control-paused.test.js` — **Node.** accepts the
+  private readable `highWaterMark` assignment. **h2lean.** throws a `TypeError`
+  for it. **Why no fix.** h2lean's streams are not Duplexes (entry 15); making
+  the compat one a Duplex was measured at ×1.54 end-to-end `cpuPerReq`
+  (entry 20), and nothing supports paying that here.
+* `test/upstream/capture-rejection.test.js` — **Node.** discards the HEADERS
+  queued by `respond()` when an async listener rejects in that turn.
+  **h2lean.** frames them, so the client sees 200 before the stream error.
+  **Why no fix.** AGENTS.md §10 freezes the teardown order; the transcript is
+  pinned rather than rearranged.
+* `test/upstream/exceeds-server-trailer-size.test.js` — **Node.** reports
+  rstCode 0 with no `'error'` when the unread-request auto-close wins the race.
+  **h2lean.** reports 6. **Why no fix.** The two stacks schedule the same pair
+  in the opposite order; the protocol verdict is the same.
 
 ## Minor, observed but not pinned
 

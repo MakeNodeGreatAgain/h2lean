@@ -185,11 +185,15 @@ test('two requests staged in one turn keep their own blocks', async () => {
     run: async (c) => {
       const one = c.request({ ':path': '/a', 'x-a': '1' });
       const two = c.request({ ':path': '/b', 'x-b': '2' });
-      for (const req of [one, two]) {
+      // Both blocks are staged in one turn, so the peer can answer both before the
+      // loop reaches the second one. Attach both 'end' listeners in this same turn;
+      // awaiting inside the loop lets the second response win the race and hang.
+      const ended = [one, two].map((req) => {
         req.on('error', () => {});
         req.resume();
-        await once(req, 'end');
-      }
+        return once(req, 'end');
+      });
+      await Promise.all(ended);
     }
   });
   const heads = wire.filter((w) => w.type === f.HEADERS);
