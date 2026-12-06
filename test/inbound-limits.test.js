@@ -1455,12 +1455,12 @@ test('the refused-stream history stays bounded', async () => {
   // Both the concurrency refusal and the oversized-list refusal remember the id, so the peer's
   // already-in-flight DATA for a stream it never got is ignored instead of becoming an error.
   // The memory is the point of the bound: a client that opens and resets in a loop (the
-  // CVE-2023-44487 shape) would otherwise grow an array for the life of the connection.
+  // CVE-2023-44487 shape) would otherwise grow a Set for the life of the connection.
   // 40 refusals on a session allowed one live stream: maxConcurrentStreams is 1, stream 1 is
   // never answered and stays live, and the 39 that follow are refused.
   const session = await manyRequests(h2lean, { maxConcurrentStreams: 1 }, 40, 3, false);
-  assert.strictEqual(session._refused.length, 32,
-    `the refused history is ${session._refused.length} entries, its bound is 32`);
+  assert.strictEqual(session._refused.size, 32,
+    `the refused history is ${session._refused.size} entries, its bound is 32`);
 });
 
 test('the dropped-stream history stays bounded', async () => {
@@ -1470,8 +1470,8 @@ test('the dropped-stream history stays bounded', async () => {
   // state and end the connection. 300 answered requests each reset by the client leave 256 ids
   // behind, not 300.
   const session = await manyRequests(h2lean, undefined, 300, 1, true, true);
-  assert.strictEqual(session._dropped.length, 256,
-    `the dropped history is ${session._dropped.length} entries, its bound is 256`);
+  assert.strictEqual(session._dropped.size, 256,
+    `the dropped history is ${session._dropped.size} entries, its bound is 256`);
 });
 
 test('the ended-stream history stays bounded', async () => {
@@ -1482,8 +1482,8 @@ test('the ended-stream history stays bounded', async () => {
   // the cap are the oldest ones, whose answers have long gone out and whose frames are the
   // discard by the time anything could arrive for them.
   const session = await manyRequests(h2lean, undefined, 300, 1, true);
-  assert.strictEqual(session._ended.length, 256,
-    `the ended history is ${session._ended.length} entries, its bound is 256`);
+  assert.strictEqual(session._ended.size, 256,
+    `the ended history is ${session._ended.size} entries, its bound is 256`);
   assert.strictEqual(session._dropped, null,
     'a stream that completed on its own terms must not join the reset history');
 });

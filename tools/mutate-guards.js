@@ -215,29 +215,24 @@ const anchors = [
     // refusals it is what would keep an oversized-header upload from being read as DATA on an idle
     // stream (the PROTOCOL_ERROR the refusal used to raise).
     what: 'a stream refused for its header list size is remembered, so its in-flight DATA is ignored',
-    from: '    if (bytes > this.localSettings.maxHeaderListSize) {\n      this.sendRst(sid, ENHANCE_YOUR_CALM);\n      this._refused.push(sid);',
+    from: '    if (bytes > this.localSettings.maxHeaderListSize) {\n      this.sendRst(sid, ENHANCE_YOUR_CALM);\n      this._rememberRefused(sid);',
     to: '    if (bytes > this.localSettings.maxHeaderListSize) {\n      this.sendRst(sid, ENHANCE_YOUR_CALM);'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'the refused-stream history stays bounded',
-    from: '    if (this._liveStreams >= this.localSettings.maxConcurrentStreams) {\n'
-      + '      this.sendRst(sid, REFUSED_STREAM);\n      this._refused.push(sid);\n'
-      + '      this._rejectedStreams++;\n'
-      + '      if (this._rejectedStreams >= this._maxRejectedStreams) {\n'
-      + "        return this._fatal(PROTOCOL_ERROR, 'too many rejected streams');\n"
-      + '      }\n'
-      + '      if (this._refused.length > MAX_REFUSED_HISTORY) {\n        this._refused.shift();\n      }',
-    to: '    if (this._liveStreams >= this.localSettings.maxConcurrentStreams) {\n'
-      + '      this.sendRst(sid, REFUSED_STREAM);\n      this._refused.push(sid);\n'
-      + '      this._rejectedStreams++;'
+    from: '    if (this._refused.size > MAX_REFUSED_HISTORY) {\n'
+      + '      this._refused.delete(this._refused.values().next().value);\n'
+      + '    }',
+    to: ''
   },
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'the dropped-stream history stays bounded',
-    from: '    this._dropped.push(sid);\n'
-      + '    if (this._dropped.length > MAX_DROPPED_HISTORY) {\n      this._dropped.shift();\n    }',
-    to: '    this._dropped.push(sid);'
+    from: '    if (this._dropped.size > MAX_DROPPED_HISTORY) {\n'
+      + '      this._dropped.delete(this._dropped.values().next().value);\n'
+      + '    }',
+    to: ''
   },
   {
     file: 'lib/server/Http2ServerStream.js',
@@ -407,7 +402,7 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'the same, once the stream has left the table: the id ended in this read is still remembered',
-    from: '      if (this._ended.includes(sid)) {\n'
+    from: '      if (sid <= this._maxGoneSid && this._ended.has(sid)) {\n'
       + "        this._fatal(STREAM_CLOSED, 'DATA after the peer ended the stream');",
     to: '      if (false) {\n'
       + "        this._fatal(STREAM_CLOSED, 'DATA after the peer ended the stream');"
@@ -416,7 +411,7 @@ const anchors = [
     file: 'lib/server/Http2ServerSession.js',
     what: 'HEADERS after the peer\'s END_STREAM, whichever fields the block holds',
     from: '    if (existing !== undefined ? existing._state.remoteClose === 1\n'
-      + '      : (!this._isGone(sid) && this._ended.includes(sid))) {',
+      + '      : (!this._isGone(sid) && sid <= this._maxGoneSid && this._ended.has(sid))) {',
     to: '    if (false) {'
   },
   {
@@ -463,14 +458,16 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'the ended-in-this-batch memory reaches only as far as the read that made it',
-    from: '    this._ended = []; // the last batch\'s finished streams are no longer here',
-    to: '    if (false) this._ended = []; // the last batch\'s finished streams are no longer here'
+    from: '    this._ended = new Set(); // the last batch\'s finished streams are no longer here',
+    to: '    if (false) this._ended = new Set(); // the last batch\'s finished streams are no longer here'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'the ended-stream history stays bounded',
-    from: '      if (this._ended.length < MAX_DROPPED_HISTORY) {\n        this._ended.push(stream.id);\n      }',
-    to: '      this._ended.push(stream.id);'
+    from: '    if (this._ended.size < MAX_DROPPED_HISTORY) {\n      this._ended.add(sid);\n'
+      + '      if (sid > this._maxGoneSid) {\n        this._maxGoneSid = sid;\n      }\n'
+      + '    }',
+    to: '    this._ended.add(sid);'
   },
   {
     file: 'lib/client/Http2ClientSession.js',
