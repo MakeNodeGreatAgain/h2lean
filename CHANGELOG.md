@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.20] - 2026-12-05
+### Measured
+- `sendTrailers()` skips the `Object.assign` copy for the compat layer's own empty trailers map and records a fresh empty null-prototype literal instead. Interleaved ABBA microbench on the real method and the compat map shape (`node bench/micro/send-trailers-empty.js`, 300k ops, six rounds): 190.8 ns/op (min 190.0, max 197.7) through the old copy against 119.1 ns/op (118.1..121.9) through the literal; standalone `Object.assign` from the null-prototype source measured 196.1 against 106.0 ns/op for the literal. The earlier ~35 ns probe measured making an empty object, not assigning from a null-prototype map, which is the expensive half. `sentTrailers` stays a distinct, mutable, extensible object on every call as on node: a shared frozen empty would change observable identity and mutability, so it was rejected. The public entry point still uses `Object.assign`, preserving its copy of own enumerable symbol keys. The wire sequence and the recorded object are pinned against node; the paired matrix is pending, so no end-to-end speed claim is made.
+
 ## [0.19.19] - 2026-12-05
 ### Measured
 - The server's gone/ended stream memories (`_refused`, `_dropped`, `_ended`) are Sets with a highest-recorded-id short-circuit, so a frame naming a fresh stream id skips membership entirely. Microbench with the histories full (1e6 ops, four ABBA rounds): the `Array.includes` pair measured 264.8 ns/op (2.3% spread) against `Set.has` at 15.1 ns (2.1%), and 14.7 ns (2.5%) with the short-circuit. Bounded oldest-first eviction and each history's reach are unchanged; the bound tests now inspect `.size`.

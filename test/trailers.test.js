@@ -21,7 +21,7 @@ const assert = require('node:assert');
 const net = require('node:net');
 const f = require('../lib/frames');
 const h2lean = require('../index');
-const { listen, connect, request } = require('./diff-harness');
+const { listen, connect, request, closeServer } = require('./diff-harness');
 
 const REQ = Buffer.from([0x82, 0x84, 0x86, 0x01, 9,
   ...Buffer.from('localhost', 'latin1')]);
@@ -145,6 +145,11 @@ const cases = [
     wantTrailers(s);
     s.end();
   }, 'HEADERS/EH HEADERS/ES/EH'],
+  ['empty trailers map', (s) => {
+    s.respond({ ':status': 200 }, { waitForTrailers: true });
+    s.on('wantTrailers', () => s.sendTrailers({}));
+    s.end('body');
+  }, 'HEADERS/EH DATA DATA/ES'],
   ['endStream on respond closes the stream', (s) => {
     s.respond({ ':status': 200 }, { waitForTrailers: true, endStream: true });
     wantTrailers(s);
@@ -268,3 +273,70 @@ for (const [label, opts, want] of eventCases) {
     assert.deepStrictEqual(h, want, `h2lean: ${JSON.stringify(h)}, node: ${JSON.stringify(n)}`);
   });
 }
+
+// An empty map is the shape every compat response answers with. Skipping its copy
+// must not skip the copy's observable surface: node records a distinct, mutable,
+// extensible null-prototype object on each call, and the peer sees no trailer block.
+async function emptyTrailersState(impl) {
+  const srv = impl.createServer();
+  const facts = [];
+  let first;
+  srv.on('stream', (stream) => {
+    stream.on('error', () => {});
+    stream.respond({ ':status': 200 }, { waitForTrailers: true });
+    stream.on('wantTrailers', () => {
+      const arg = {};
+      stream.sendTrailers(arg);
+      const st = stream.sentTrailers;
+      const fact = {
+        protoNull: Object.getPrototypeOf(st) === null,
+        keys: Object.keys(st),
+        frozen: Object.isFrozen(st),
+        extensible: Object.isExtensible(st),
+        sameAsArg: st === arg,
+        sameAsFirst: first === undefined ? null : st === first
+      };
+      arg.late = 'yes';
+      fact.afterArgMutate = st.late === undefined ? 'undefined' : st.late;
+      st.mutated = 'yes';
+      fact.afterOwnMutate = st.mutated;
+      if (first === undefined) {
+        first = st;
+      }
+      facts.push(fact);
+    });
+    stream.end('body');
+  });
+  const port = await listen(srv);
+  const client = connect(port);
+  let trailersEvents = 0;
+  try {
+    for (let i = 0; i < 2; i++) {
+      await new Promise((resolve, reject) => {
+        const req = client.request({ ':method': 'GET', ':path': '/' });
+        req.on('trailers', () => {
+          trailersEvents++;
+        });
+        req.on('error', reject);
+        req.on('end', resolve);
+        req.resume();
+        req.end();
+      });
+    }
+  } finally {
+    client.destroy();
+    await closeServer(srv);
+  }
+  return { facts, trailersEvents };
+}
+
+test('empty trailers map: the recorded object matches node', async () => {
+  const n = await emptyTrailersState(require('node:http2'));
+  const h = await emptyTrailersState(h2lean);
+  const empty = (sameAsFirst) => ({
+    protoNull: true, keys: [], frozen: false, extensible: true,
+    sameAsArg: false, sameAsFirst, afterArgMutate: 'undefined', afterOwnMutate: 'yes'
+  });
+  assert.deepStrictEqual(n, { facts: [empty(null), empty(false)], trailersEvents: 0 });
+  assert.deepStrictEqual(h, n);
+});
