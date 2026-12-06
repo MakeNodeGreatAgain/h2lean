@@ -11,7 +11,7 @@
 [![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](package.json)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-Up to **8× less CPU per request** and **6.8× more requests per second** than `node:http2` — measured, paired, and reproducible. Outperforms even uWebSockets (C++) at header-bound HTTP/2 workloads.
+Up to **6.12× less CPU per request** and **4.96× more requests per second** than `node:http2` — measured, paired, and reproducible. Outperforms even uWebSockets (C++) at header-bound HTTP/2 workloads.
 
 </div>
 
@@ -53,27 +53,30 @@ The result is a library that keeps `node:http2`'s exact public surface while spe
 
 ## 🏎 Performance
 
-Every number below is `node`'s own per-request CPU time (μs/req, read inside the process — the metric that travels) or requests per second, measured with [h2load](https://nghttp2.org/documentation/h2load.1.html) against six honest responder arms on the same machine in the same session. The matrix now runs ten arms; the four added real-world h2lean variants are not in these historical numbers — re-run `npm run bench:showcase` to regenerate them. The comparison baseline is **`node:http2 (stream)`** versus **`h2lean (stream, batch ticks)`** — batch ticks is the most common real-world scenario, reachable with a one-line server option and no handler changes. Full methodology, both server and client results, caveats and re-run instructions: **[PERFORMANCE.md](./PERFORMANCE.md)**.
+Every number below is `node`'s own per-request CPU time (μs/req, read inside the process — the metric that travels) or requests per second, measured with [h2load](https://nghttp2.org/documentation/h2load.1.html) against ten honest responder arms on the same machine in the same session. Ratios are against **`node:http2 (stream)`**, the raw API you are replacing; the h2lean comparison baseline is **`h2lean (stream, batch ticks)`** — batch ticks is the most common real-world scenario, reachable with a one-line server option and no handler changes. Full methodology, both server and client results, caveats and re-run instructions: **[PERFORMANCE.md](./PERFORMANCE.md)**.
 
 **Server, headers-only workload** (the workload HTTP/2 exists for):
 
-| Server | μs/req | req/s | CPU vs `node:http2` |
+| Server | μs/req | req/s | CPU vs `node:http2 (stream)` |
 |---|--:|--:|--:|
-| node:http (HTTP/1.1) | 9.11 | 111,816 | 1.21× |
-| uWebSockets C++ (HTTP/1.1) | 4.87 | 203,283 | 2.27× |
-| node:http2 (stream API) | 7.30 | 171,835 | 1.52× |
-| **h2lean (stream API)** | **1.38** | **765,149** | **8.01×** |
-| **h2lean (compat API)** | **2.85** | **367,275** | **3.88×** |
+| node:http (HTTP/1.1) | 7.56 | 135,854 | 0.96× |
+| uWebSockets C++ (HTTP/1.1) | 5.14 | 194,339 | 1.42× |
+| node:http2 (stream API) | 7.28 | 180,179 | 1.00× |
+| node:http2 (compat API) | 11.15 | 117,840 | 0.65× |
+| h2lean (compat API) | 4.42 | 360,448 | 1.65× |
+| **h2lean (stream, batch ticks)** | **1.19** | **893,803** | **6.12×** |
 
-**Server, with response body:** 16 kB — **2.50× less CPU** than `node:http2` ([PERFORMANCE.md](./PERFORMANCE.md)). 256 kB — parity, as expected: the work is body-bound, and h2lean does not win by cutting corners.
+That is **4.96× more requests per second** and **6.12× less CPU per request** than `node:http2 (stream)` — the headline numbers from [PERFORMANCE.md](./PERFORMANCE.md).
+
+**Server, with response body:** 16 kB — **3.11× less CPU** than `node:http2 (stream)` ([PERFORMANCE.md](./PERFORMANCE.md)). 256 kB — parity, as expected: the work is body-bound, and h2lean does not win by cutting corners.
 
 **Client, same-server paired measurement** (`h2lean.connect()` vs `node:http2.connect()`, driven against nghttpd):
 
 | Workload | node client μs/req | h2lean client μs/req | Advantage |
 |---|--:|--:|---|
-| Headers only | 12.08 | **3.61** | 3.35× |
-| 16 kB | 19.66 | **11.73** | 1.68× |
-| 256 kB | 148.70 | 134.24 | within noise |
+| Headers only | 10.23 | **2.82** | 3.63× |
+| 16 kB | 18.66 | **10.38** | 1.80× |
+| 256 kB | 106.57 | 127.86 | within noise |
 
 > 💡 **Re-measure before quoting.** The project's own rule: an unpaired before/after run cannot separate a change from noise. Both benchmark matrices re-run with one command (`npm run bench:showcase`, `npm run bench:client`) — [bench/](./bench) has the arms, [CONTRIBUTING.md §3](./CONTRIBUTING.md#3-performance-work) has the method.
 

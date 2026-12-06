@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>h2lean — Pure-JavaScript HTTP/2 for Node.js | Drop-in node:http2 Replacement</title>
-<meta name="description" content="h2lean is a pure-JavaScript HTTP/2 server and client for Node.js — a drop-in replacement for node:http2 with no nghttp2 C layer. Up to 8× less CPU per request and 6.8× more requests per second. Zero dependencies, h2spec 146/146.">
+<meta name="description" content="h2lean is a pure-JavaScript HTTP/2 server and client for Node.js — a drop-in replacement for node:http2 with no nghttp2 C layer. Up to 6.12× less CPU per request and 4.96× more requests per second. Zero dependencies, h2spec 146/146.">
 <meta name="keywords" content="h2lean, node http2, node:http2, http2 node.js, pure javascript http2, nghttp2, drop-in replacement, h2c, h2s, http2 client, http2 server, fastify http2, undici http2, grpc node.js">
 <link rel="canonical" href="https://makenodegreatagain.github.io/h2lean/">
 <meta name="theme-color" content="#050b14">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="h2lean">
 <meta property="og:title" content="h2lean — the pure-JavaScript HTTP/2 stack for Node.js">
-<meta property="og:description" content="Drop-in replacement for node:http2 — without the nghttp2 C layer. Up to 8× less CPU per request, 6.8× more requests per second. Zero dependencies.">
+<meta property="og:description" content="Drop-in replacement for node:http2 — without the nghttp2 C layer. Up to 6.12× less CPU per request, 4.96× more requests per second. Zero dependencies.">
 <meta property="og:url" content="https://makenodegreatagain.github.io/h2lean/">
 <meta property="og:image" content="https://makenodegreatagain.github.io/h2lean/banner.svg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="h2lean — the pure-JavaScript HTTP/2 stack for Node.js">
-<meta name="twitter:description" content="Drop-in replacement for node:http2 — without the nghttp2 C layer. Up to 8× less CPU per request, 6.8× more requests per second.">
+<meta name="twitter:description" content="Drop-in replacement for node:http2 — without the nghttp2 C layer. Up to 6.12× less CPU per request, 4.96× more requests per second.">
 <meta name="twitter:image" content="https://makenodegreatagain.github.io/h2lean/banner.svg">
 <meta name="google-site-verification" content="o8BToV3x4986JpV6l2I-KRMBEO4OWR6KpVI7uIHGwoI">
 <link rel="icon" type="image/svg+xml" href="logo.svg">
@@ -58,7 +58,7 @@
         {
           "@type": "Question",
           "name": "How much faster is h2lean than node:http2?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Up to 8× less CPU per request and 6.8× more requests per second than node:http2 in paired, same-session benchmarks with h2load. The raw stream API reaches 765k req/s on a headers-only workload; the compat (req, res) API reaches 3.9× less CPU than the API it replaces." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Up to 6.12× less CPU per request and 4.96× more requests per second than node:http2 in paired, same-session benchmarks with h2load. The raw stream API with batch ticks reaches 894k req/s on a headers-only workload; the compat (req, res) API reaches 1.65× less CPU than the API it replaces." }
         },
         {
           "@type": "Question",
@@ -122,8 +122,8 @@
       <h1>h2lean — the pure-JavaScript HTTP/2 stack for Node.js</h1>
       <p class="hero-sub"><strong>Drop-in replacement for <code>node:http2</code></strong> — without the nghttp2 C layer. Every frame, every HPACK byte, every flow-control credit handled in pure JavaScript.</p>
       <div class="stat-chips" role="list">
-        <span class="chip" role="listitem"><strong>8×</strong> less CPU per request</span>
-        <span class="chip" role="listitem"><strong>6.8×</strong> more requests per second</span>
+        <span class="chip" role="listitem"><strong>6.12×</strong> less CPU per request</span>
+        <span class="chip" role="listitem"><strong>4.96×</strong> more requests per second</span>
         <span class="chip" role="listitem"><strong>0</strong> runtime dependencies</span>
         <span class="chip" role="listitem"><strong>146/146</strong> h2spec conformance</span>
         <span class="chip" role="listitem"><strong>200+</strong> tests ported from Node's own suite</span>
@@ -161,11 +161,14 @@
   <section class="section" id="benchmarks">
     <div class="wrap">
       <h2>Benchmarks</h2>
-      <p class="lead">Six honest responder arms answer the <em>same</em> request under the <em>same</em> offered load,
+      <p class="lead">Ten honest responder arms answer the <em>same</em> request under the <em>same</em> offered load,
       driven by <a href="https://nghttp2.org/documentation/h2load.1.html" rel="noopener">h2load</a>. Every number was
-      measured in one session on one host, cleartext h2c / HTTP/1.1 over loopback, Node v26.12.1.
+      measured in one session on one host, cleartext h2c / HTTP/1.1 over loopback, Node v26.14.0.
       <strong>req/s is the headline; µs/req — the server's own CPU time read inside the process — is the number that
-      travels.</strong> µs/req is printed under every bar, and full tables follow each chart.</p>
+      travels.</strong> Ratios are against <code>node:http2 (stream)</code>, the raw API you are replacing; the h2lean
+      comparison baseline is <code>h2lean (stream, batch ticks)</code>, the most common real-world scenario, reachable
+      with a one-line server option and no handler changes. µs/req is printed under every bar, and full tables follow
+      each chart.</p>
 
       <h3>Server — throughput across response sizes</h3>
       <p class="chart-note">Vertical bars: requests per second (higher is better). Under each arm: its CPU cost in µs/req.</p>
@@ -173,108 +176,108 @@
       <div class="chart-row" id="server-charts">
         <div class="chart-panel">
           <h4>Headers only</h4>
-          <div class="chart" role="img" aria-label="Bar chart, requests per second, headers-only workload: node:http 111278, uWebSockets 202487, node:http2 stream 173331, node:http2 compat 115779, h2lean compat 300056, h2lean stream 731957 requests per second">
+          <div class="chart" role="img" aria-label="Bar chart, requests per second, headers-only workload: node:http 135854, uWebSockets 194339, node:http2 stream 180179, node:http2 compat 117840, h2lean compat 360448, h2lean stream 893803 requests per second">
             <div class="bars">
-              <div class="bar" style="--h:15.2%"><span class="bar-val">111k</span><div class="bar-fill"></div></div>
-              <div class="bar" style="--h:27.7%"><span class="bar-val">202k</span><div class="bar-fill"></div></div>
-              <div class="bar" style="--h:23.7%"><span class="bar-val">173k</span><div class="bar-fill"></div></div>
-              <div class="bar" style="--h:15.8%"><span class="bar-val">116k</span><div class="bar-fill"></div></div>
-              <div class="bar is-lean" style="--h:41.0%"><span class="bar-val">300k</span><div class="bar-fill"></div></div>
-              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">732k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:15.2%"><span class="bar-val">136k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:21.7%"><span class="bar-val">194k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:20.2%"><span class="bar-val">180k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:13.2%"><span class="bar-val">118k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean" style="--h:40.3%"><span class="bar-val">360k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">894k</span><div class="bar-fill"></div></div>
             </div>
             <div class="bar-labels">
-              <span>node:http<br><small>9.17 µs/req</small></span>
-              <span>uWebSockets C++<br><small>4.87 µs/req</small></span>
-              <span>node:http2 stream<br><small>7.24 µs/req</small></span>
-              <span>node:http2 compat<br><small>10.74 µs/req</small></span>
-              <span>h2lean compat<br><small>5.14 µs/req</small></span>
-              <span>h2lean stream<br><small>1.43 µs/req</small></span>
+              <span>node:http<br><small>7.56 µs/req</small></span>
+              <span>uWebSockets C++<br><small>5.14 µs/req</small></span>
+              <span>node:http2 stream<br><small>7.28 µs/req</small></span>
+              <span>node:http2 compat<br><small>11.15 µs/req</small></span>
+              <span>h2lean compat<br><small>4.42 µs/req</small></span>
+              <span>h2lean stream<br><small>1.19 µs/req</small></span>
             </div>
           </div>
         </div>
 
         <div class="chart-panel">
           <h4>16 kB response</h4>
-          <div class="chart" role="img" aria-label="Bar chart, requests per second, 16 kilobyte response: node:http 74540, uWebSockets 100395, node:http2 stream 94635, node:http2 compat 87427, h2lean compat 163544, h2lean stream 282291 requests per second">
+          <div class="chart" role="img" aria-label="Bar chart, requests per second, 16 kilobyte response: node:http 103398, uWebSockets 131077, node:http2 stream 97235, node:http2 compat 82907, h2lean compat 180909, h2lean stream 275531 requests per second">
             <div class="bars">
-              <div class="bar" style="--h:26.4%"><span class="bar-val">75k</span><div class="bar-fill"></div></div>
-              <div class="bar" style="--h:35.6%"><span class="bar-val">100k</span><div class="bar-fill"></div></div>
-              <div class="bar" style="--h:33.5%"><span class="bar-val">95k</span><div class="bar-fill"></div></div>
-              <div class="bar" style="--h:31.0%"><span class="bar-val">87k</span><div class="bar-fill"></div></div>
-              <div class="bar is-lean" style="--h:57.9%"><span class="bar-val">164k</span><div class="bar-fill"></div></div>
-              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">282k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:37.5%"><span class="bar-val">103k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:47.6%"><span class="bar-val">131k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:35.3%"><span class="bar-val">97k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:30.1%"><span class="bar-val">83k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean" style="--h:65.7%"><span class="bar-val">181k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">276k</span><div class="bar-fill"></div></div>
             </div>
             <div class="bar-labels">
-              <span>node:http<br><small>13.73 µs/req</small></span>
-              <span>uWebSockets C++<br><small>9.80 µs/req</small></span>
+              <span>node:http<br><small>10.00 µs/req</small></span>
+              <span>uWebSockets C++<br><small>7.64 µs/req</small></span>
               <span>node:http2 stream<br><small>12.23 µs/req</small></span>
-              <span>node:http2 compat<br><small>13.71 µs/req</small></span>
-              <span>h2lean compat<br><small>8.27 µs/req</small></span>
-              <span>h2lean stream<br><small>4.03 µs/req</small></span>
+              <span>node:http2 compat<br><small>14.55 µs/req</small></span>
+              <span>h2lean compat<br><small>7.65 µs/req</small></span>
+              <span>h2lean stream<br><small>3.93 µs/req</small></span>
             </div>
           </div>
         </div>
 
         <div class="chart-panel">
           <h4>256 kB response</h4>
-          <div class="chart" role="img" aria-label="Bar chart, requests per second, 256 kilobyte response: node:http 18677, uWebSockets 10330, node:http2 stream 27408, node:http2 compat 25352, h2lean compat 25940, h2lean stream 28104 requests per second">
+          <div class="chart" role="img" aria-label="Bar chart, requests per second, 256 kilobyte response: node:http 27521, uWebSockets 31240, node:http2 stream 25580, node:http2 compat 24448, h2lean compat 24734, h2lean stream 26123 requests per second">
             <div class="bars">
-              <div class="bar" style="--h:66.4%"><span class="bar-val">18.7k</span><div class="bar-fill"></div></div>
-              <div class="bar" style="--h:36.8%"><span class="bar-val">10.3k</span><div class="bar-fill"></div></div>
-              <div class="bar" style="--h:97.5%"><span class="bar-val">27.4k</span><div class="bar-fill"></div></div>
-              <div class="bar" style="--h:90.2%"><span class="bar-val">25.4k</span><div class="bar-fill"></div></div>
-              <div class="bar is-lean" style="--h:92.3%"><span class="bar-val">25.9k</span><div class="bar-fill"></div></div>
-              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">28.1k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:88.1%"><span class="bar-val">27.5k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:100%"><span class="bar-val">31.2k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:81.9%"><span class="bar-val">25.6k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:78.3%"><span class="bar-val">24.4k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean" style="--h:79.2%"><span class="bar-val">24.7k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean" style="--h:83.6%"><span class="bar-val">26.1k</span><div class="bar-fill"></div></div>
             </div>
             <div class="bar-labels">
-              <span>node:http<br><small>54.93 µs/req</small></span>
-              <span>uWebSockets C++<br><small>68.71 µs/req</small></span>
-              <span>node:http2 stream<br><small>38.83 µs/req</small></span>
-              <span>node:http2 compat<br><small>42.65 µs/req</small></span>
-              <span>h2lean compat<br><small>43.03 µs/req</small></span>
-              <span>h2lean stream<br><small>39.65 µs/req</small></span>
+              <span>node:http<br><small>37.32 µs/req</small></span>
+              <span>uWebSockets C++<br><small>31.98 µs/req</small></span>
+              <span>node:http2 stream<br><small>41.44 µs/req</small></span>
+              <span>node:http2 compat<br><small>43.98 µs/req</small></span>
+              <span>h2lean compat<br><small>44.21 µs/req</small></span>
+              <span>h2lean stream<br><small>40.84 µs/req</small></span>
             </div>
           </div>
         </div>
       </div>
 
       <details class="data-details" open>
-        <summary>Full server tables (req/s, µs/req, ratios vs <code>node:http2 (compat)</code>)</summary>
+        <summary>Full server tables (req/s, µs/req, ratios vs <code>node:http2 (stream)</code>)</summary>
         <div class="table-scroll">
         <table>
           <caption>Headers only</caption>
-          <thead><tr><th>Server</th><th>req/s</th><th>µs/req</th><th>req/s vs node:http2</th><th>µs/req vs node:http2</th></tr></thead>
+          <thead><tr><th>Server</th><th>req/s</th><th>µs/req</th><th>req/s vs node:http2 (stream)</th><th>µs/req vs node:http2 (stream)</th></tr></thead>
           <tbody>
-            <tr><td>node:http (HTTP/1.1)</td><td>111,278</td><td>9.17</td><td>0.96×</td><td>1.17×</td></tr>
-            <tr><td>uWebSockets C++ (HTTP/1.1)</td><td>202,487</td><td>4.87</td><td>1.75×</td><td>2.21×</td></tr>
-            <tr><td>node:http2 (stream)</td><td>173,331</td><td>7.24</td><td>1.50×</td><td>1.48×</td></tr>
-            <tr><td>node:http2 (compat) — baseline</td><td>115,779</td><td>10.74</td><td>1.00×</td><td>1.00×</td></tr>
-            <tr class="lean-row"><td>h2lean (compat)</td><td>300,056</td><td>5.14</td><td>2.59×</td><td>2.09×</td></tr>
-            <tr class="lean-row"><td>h2lean (stream)</td><td>731,957</td><td>1.43</td><td>6.32×</td><td>7.51×</td></tr>
+            <tr><td>node:http (HTTP/1.1)</td><td>135,854</td><td>7.56</td><td>0.75×</td><td>0.96×</td></tr>
+            <tr><td>uWebSockets C++ (HTTP/1.1)</td><td>194,339</td><td>5.14</td><td>1.08×</td><td>1.42×</td></tr>
+            <tr><td>node:http2 (stream) — baseline</td><td>180,179</td><td>7.28</td><td>1.00×</td><td>1.00×</td></tr>
+            <tr><td>node:http2 (compat)</td><td>117,840</td><td>11.15</td><td>0.65×</td><td>0.65×</td></tr>
+            <tr class="lean-row"><td>h2lean (compat)</td><td>360,448</td><td>4.42</td><td>2.00×</td><td>1.65×</td></tr>
+            <tr class="lean-row"><td>h2lean (stream, batch ticks)</td><td>893,803</td><td>1.19</td><td>4.96×</td><td>6.12×</td></tr>
           </tbody>
         </table>
         <table>
           <caption>16 kB response</caption>
-          <thead><tr><th>Server</th><th>req/s</th><th>µs/req</th><th>req/s vs node:http2</th><th>µs/req vs node:http2</th></tr></thead>
+          <thead><tr><th>Server</th><th>req/s</th><th>µs/req</th><th>req/s vs node:http2 (stream)</th><th>µs/req vs node:http2 (stream)</th></tr></thead>
           <tbody>
-            <tr><td>node:http (HTTP/1.1)</td><td>74,540</td><td>13.73</td><td>0.85×</td><td>1.00×</td></tr>
-            <tr><td>uWebSockets C++ (HTTP/1.1)</td><td>100,395</td><td>9.80</td><td>1.15×</td><td>1.40×</td></tr>
-            <tr><td>node:http2 (stream)</td><td>94,635</td><td>12.23</td><td>1.08×</td><td>1.12×</td></tr>
-            <tr><td>node:http2 (compat) — baseline</td><td>87,427</td><td>13.71</td><td>1.00×</td><td>1.00×</td></tr>
-            <tr class="lean-row"><td>h2lean (compat)</td><td>163,544</td><td>8.27</td><td>1.87×</td><td>1.66×</td></tr>
-            <tr class="lean-row"><td>h2lean (stream)</td><td>282,291</td><td>4.03</td><td>3.23×</td><td>3.40×</td></tr>
+            <tr><td>node:http (HTTP/1.1)</td><td>103,398</td><td>10.00</td><td>1.06×</td><td>1.22×</td></tr>
+            <tr><td>uWebSockets C++ (HTTP/1.1)</td><td>131,077</td><td>7.64</td><td>1.35×</td><td>1.60×</td></tr>
+            <tr><td>node:http2 (stream) — baseline</td><td>97,235</td><td>12.23</td><td>1.00×</td><td>1.00×</td></tr>
+            <tr><td>node:http2 (compat)</td><td>82,907</td><td>14.55</td><td>0.85×</td><td>0.84×</td></tr>
+            <tr class="lean-row"><td>h2lean (compat)</td><td>180,909</td><td>7.65</td><td>1.86×</td><td>1.60×</td></tr>
+            <tr class="lean-row"><td>h2lean (stream, batch ticks)</td><td>275,531</td><td>3.93</td><td>2.83×</td><td>3.11×</td></tr>
           </tbody>
         </table>
         <table>
           <caption>256 kB response</caption>
-          <thead><tr><th>Server</th><th>req/s</th><th>µs/req</th><th>req/s vs node:http2</th><th>µs/req vs node:http2</th></tr></thead>
+          <thead><tr><th>Server</th><th>req/s</th><th>µs/req</th><th>req/s vs node:http2 (stream)</th><th>µs/req vs node:http2 (stream)</th></tr></thead>
           <tbody>
-            <tr><td>node:http (HTTP/1.1)</td><td>18,677</td><td>54.93</td><td>0.74×</td><td>0.78×</td></tr>
-            <tr><td>uWebSockets C++ (HTTP/1.1)</td><td>10,330</td><td>68.71</td><td>0.41×</td><td>0.62×</td></tr>
-            <tr><td>node:http2 (stream)</td><td>27,408</td><td>38.83</td><td>1.08×</td><td>1.10×</td></tr>
-            <tr><td>node:http2 (compat) — baseline</td><td>25,352</td><td>42.65</td><td>1.00×</td><td>1.00×</td></tr>
-            <tr class="lean-row"><td>h2lean (compat)</td><td>25,940</td><td>43.03</td><td>1.02×</td><td>0.99×</td></tr>
-            <tr class="lean-row"><td>h2lean (stream)</td><td>28,104</td><td>39.65</td><td>1.11×</td><td>1.08×</td></tr>
+            <tr><td>node:http (HTTP/1.1)</td><td>27,521</td><td>37.32</td><td>1.08×</td><td>1.11×</td></tr>
+            <tr><td>uWebSockets C++ (HTTP/1.1)</td><td>31,240</td><td>31.98</td><td>1.22×</td><td>1.30×</td></tr>
+            <tr><td>node:http2 (stream) — baseline</td><td>25,580</td><td>41.44</td><td>1.00×</td><td>1.00×</td></tr>
+            <tr><td>node:http2 (compat)</td><td>24,448</td><td>43.98</td><td>0.96×</td><td>0.94×</td></tr>
+            <tr class="lean-row"><td>h2lean (compat)</td><td>24,734</td><td>44.21</td><td>0.97×</td><td>0.94×</td></tr>
+            <tr class="lean-row"><td>h2lean (stream, batch ticks)</td><td>26,123</td><td>40.84</td><td>1.02×</td><td>1.01×</td></tr>
           </tbody>
         </table>
         </div>
@@ -291,36 +294,36 @@
       <div class="chart-row" id="client-charts">
         <div class="chart-panel">
           <h4>Headers only</h4>
-          <div class="chart" role="img" aria-label="Bar chart, requests per second, client headers-only: node:http2 client 115616 at 12.08 microseconds per request, h2lean client 424944 at 3.61 microseconds per request">
+          <div class="chart" role="img" aria-label="Bar chart, requests per second, client headers-only: node:http2 client 127061 at 10.23 microseconds per request, h2lean client 600416 at 2.82 microseconds per request">
             <div class="bars">
-              <div class="bar" style="--h:27.2%"><span class="bar-val">116k</span><div class="bar-fill"></div></div>
-              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">425k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:21.2%"><span class="bar-val">127k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">600k</span><div class="bar-fill"></div></div>
             </div>
             <div class="bar-labels">
-              <span>node client<br><small>12.08 µs/req</small></span>
-              <span>h2lean client<br><small>3.61 µs/req</small></span>
+              <span>node client<br><small>10.23 µs/req</small></span>
+              <span>h2lean client<br><small>2.82 µs/req</small></span>
             </div>
           </div>
         </div>
         <div class="chart-panel">
           <h4>16 kB response</h4>
-          <div class="chart" role="img" aria-label="Bar chart, requests per second, client 16 kilobyte response: node:http2 client 64017 at 19.66 microseconds per request, h2lean client 113802 at 11.73 microseconds per request">
+          <div class="chart" role="img" aria-label="Bar chart, requests per second, client 16 kilobyte response: node:http2 client 69705 at 18.66 microseconds per request, h2lean client 142287 at 10.38 microseconds per request">
             <div class="bars">
-              <div class="bar" style="--h:56.3%"><span class="bar-val">64k</span><div class="bar-fill"></div></div>
-              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">114k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:49.0%"><span class="bar-val">70k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">142k</span><div class="bar-fill"></div></div>
             </div>
             <div class="bar-labels">
-              <span>node client<br><small>19.66 µs/req</small></span>
-              <span>h2lean client<br><small>11.73 µs/req</small></span>
+              <span>node client<br><small>18.66 µs/req</small></span>
+              <span>h2lean client<br><small>10.38 µs/req</small></span>
             </div>
           </div>
         </div>
         <div class="chart-panel">
           <h4>256 kB response</h4>
-          <div class="chart" role="img" aria-label="Bar chart, requests per second, client 256 kilobyte response: node client 8651, h2lean client 9159 requests per second — parity, the work is body-bound">
+          <div class="chart" role="img" aria-label="Bar chart, requests per second, client 256 kilobyte response: node client 11828, h2lean client 13563 requests per second — parity, the work is body-bound">
             <div class="bars">
-              <div class="bar" style="--h:94.4%"><span class="bar-val">8.7k</span><div class="bar-fill"></div></div>
-              <div class="bar is-lean is-best" style="--h:100%"><span class="bar-val">9.2k</span><div class="bar-fill"></div></div>
+              <div class="bar" style="--h:87.2%"><span class="bar-val">11.8k</span><div class="bar-fill"></div></div>
+              <div class="bar is-lean" style="--h:100%"><span class="bar-val">13.6k</span><div class="bar-fill"></div></div>
             </div>
             <div class="bar-labels">
               <span>node client<br><small>body-bound</small></span>
@@ -337,9 +340,9 @@
           <caption>h2lean <code>connect()</code> vs <code>node:http2.connect()</code>, same-server paired measurement</caption>
           <thead><tr><th>Workload</th><th>node client µs/req</th><th>h2lean client µs/req</th><th>Advantage</th></tr></thead>
           <tbody>
-            <tr class="lean-row"><td>Headers only</td><td>12.08</td><td>3.61</td><td>3.35×</td></tr>
-            <tr class="lean-row"><td>16 kB</td><td>19.66</td><td>11.73</td><td>1.68×</td></tr>
-            <tr><td>256 kB</td><td>148.70</td><td>134.24</td><td>within noise — the work is body-bound</td></tr>
+            <tr class="lean-row"><td>Headers only</td><td>10.23</td><td>2.82</td><td>3.63×</td></tr>
+            <tr class="lean-row"><td>16 kB</td><td>18.66</td><td>10.38</td><td>1.80×</td></tr>
+            <tr><td>256 kB</td><td>106.57</td><td>127.86</td><td>within noise — the work is body-bound</td></tr>
           </tbody>
         </table>
         </div>
@@ -481,7 +484,7 @@ const fastify = Fastify({
         <dt>What is h2lean?</dt>
         <dd>A pure-JavaScript HTTP/2 library for Node.js whose public surface is <code>node:http2</code>. Swap one require and your handler code keeps working on a stack with no nghttp2 C inside.</dd>
         <dt>How much faster is it than node:http2?</dt>
-        <dd>Up to 8× less CPU per request and 6.8× more requests per second in paired, same-session h2load benchmarks. The raw stream API reaches 765k req/s on a headers-only workload; the compat <code>(req, res)</code> API spends 3.9× less CPU than the API it replaces. At 256 kB the two are at parity — the work is body-bound, and h2lean does not win by cutting corners.</dd>
+        <dd>Up to 6.12× less CPU per request and 4.96× more requests per second in paired, same-session h2load benchmarks. The raw stream API with batch ticks reaches 894k req/s on a headers-only workload; the compat <code>(req, res)</code> API spends 1.65× less CPU than the API it replaces. At 256 kB the two are at parity — the work is body-bound, and h2lean does not win by cutting corners.</dd>
         <dt>Is it really drop-in?</dt>
         <dd>Yes. Same class names, event names, argument shapes, settings semantics and wire-visible frame sequences, all 240 protocol constants re-exported from <code>node:http2</code> itself. Both transports on both sides: <code>createServer</code> (h2c), <code>createSecureServer</code> (h2s), <code>connect()</code> over cleartext and TLS, plus <code>performServerHandshake()</code> and server push on both ends.</dd>
         <dt>What are the requirements?</dt>
