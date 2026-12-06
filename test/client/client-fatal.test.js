@@ -30,7 +30,7 @@ function frame(type, flags, sid, payload) {
 // arrives, so the test can look for the GOAWAY the client was supposed to send.
 // The socket is held open long enough for a client that ignores the frame to
 // still be alive when the test looks.
-function rawServer(answerFrames) {
+function rawServer(answerFrames, split) {
   return new Promise((resolve) => {
     const sockets = [];
     const got = [];
@@ -61,7 +61,14 @@ function rawServer(answerFrames) {
           off += f.HEADER_LEN + len;
           if (type === f.HEADERS) {
             for (const af of answerFrames) {
-              sock.write(af);
+              if (split) {
+                // Deliver the frame across two reads so the client takes its
+                // split-frame HEADERS path (Http2ClientSession._beginHeadersPieces).
+                sock.write(af.subarray(0, f.HEADER_LEN + 1));
+                setTimeout(() => sock.write(af.subarray(f.HEADER_LEN + 1)), 10);
+              } else {
+                sock.write(af);
+              }
             }
           }
         }
@@ -75,8 +82,8 @@ function rawServer(answerFrames) {
 // What the client made of the malformed frame. The deadline is the point: a
 // client that accepts the frame keeps its stream open until the server hangs up,
 // so the events are only complete when the frame was refused.
-async function run(impl, answerFrames) {
-  const { srv, sockets, got } = await rawServer(answerFrames);
+async function run(impl, answerFrames, split) {
+  const { srv, sockets, got } = await rawServer(answerFrames, split);
   try {
     const events = [];
     const sess = impl.connect(`http://127.0.0.1:${srv.address().port}`);
@@ -165,9 +172,9 @@ function responseOnEvenSid() {
 // wire GOAWAY with the pinned code and no JS event at all. h2lean
 // pins the v24+ surface in all cases; in legacy mode the node arm only has to have sent
 // a fatal GOAWAY with one of the measured codes.
-async function assertFatalParity(answerFrames, legacy, wantCode = 1) {
+async function assertFatalParity(answerFrames, legacy, wantCode = 1, split) {
   for (const [who, impl] of [['node', http2], ['h2lean', h2lean]]) {
-    const { events, got } = await run(impl, answerFrames);
+    const { events, got } = await run(impl, answerFrames, split);
     const joined = events.join(' | ');
     const goaway = got.find((g) => g.type === f.GOAWAY);
     assert.ok(goaway !== undefined,
@@ -261,4 +268,37 @@ test('a WINDOW_UPDATE that overflows a stream send window: GOAWAY(FLOW_CONTROL_E
 
 test('a WINDOW_UPDATE that overflows the connection send window: GOAWAY(FLOW_CONTROL_ERROR)', async () => {
   await assertFatalParity(windowOverflow(0), !WINDOW_OVERFLOW_FATAL, f.FLOW_CONTROL_ERROR);
+});
+
+// RFC 9113 6.2: a frame "too small to contain mandatory frame data" that carries a
+// field block MUST be a connection error of type FRAME_SIZE_ERROR. The mandatory
+// data here is the 5-octet priority section of a HEADERS with PRIORITY. Measured
+// off a live node v26.14.0 server: payload 0/1/3/4 give GOAWAY(6) and no
+// RST_STREAM, exactly 5 gives RST_STREAM(PROTOCOL_ERROR) on the stream with the
+// session alive, and 6 gives GOAWAY(COMPRESSION_ERROR). Both client paths -- a
+// whole frame and a frame cut across two reads -- must refuse the truncated
+// section before decoding a block.
+function truncatedPriority(n) {
+  return [frame(f.HEADERS, f.F_PRIORITY | f.F_END_HEADERS, 1, Buffer.alloc(n))];
+}
+
+test('a HEADERS whose PRIORITY section is truncated: GOAWAY(FRAME_SIZE_ERROR)', async () => {
+  await assertFatalParity(truncatedPriority(3), true, f.FRAME_SIZE_ERROR);
+});
+
+test('a split HEADERS whose PRIORITY section is truncated: GOAWAY(FRAME_SIZE_ERROR)', async () => {
+  await assertFatalParity(truncatedPriority(3), true, f.FRAME_SIZE_ERROR, true);
+});
+
+test('exactly five PRIORITY octets: an empty block is a stream error, not a fatal frame', async () => {
+  for (const [who, impl] of [['node', http2], ['h2lean', h2lean]]) {
+    const { events, got } = await run(impl, truncatedPriority(5));
+    const joined = events.join(' | ');
+    assert.ok(!got.some((g) => g.type === f.GOAWAY),
+      `${who}: a GOAWAY answered the empty block (${joined})`);
+    assert.ok(events.includes('stream error ERR_HTTP2_STREAM_ERROR'),
+      `${who}: no stream error for the empty block (${joined})`);
+    assert.ok(events.includes('stream close') && !events.includes('session close'),
+      `${who}: the session did not stay up (${joined})`);
+  }
 });

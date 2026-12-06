@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.17] - 2026-12-05
+### Fixed
+- The client now refuses a HEADERS frame whose PRIORITY section is truncated (fewer than 5 octets, with or without padding) with `GOAWAY(FRAME_SIZE_ERROR)`, matching the server's existing check (`lib/server/Http2ServerSession.js` `_headersPrefix`). Measured against a live node v26.14.0 server: payload 0, 1, 3 and 4 give GOAWAY code 6 with no RST_STREAM, exactly 5 octets leave an empty block that is a stream error, and 6 gives GOAWAY(COMPRESSION_ERROR); RFC 9113 §6.2 requires the connection error for a frame too small to contain mandatory frame data that carries a field block. The whole-frame and split-frame client paths both apply the check; before it the split path could start its block cursor past the last received octet.
+
 ## [0.19.16] - 2026-12-05
 ### Measured
 - Frame dispatch now reads the four result fields of `readHeader` from a plain-property mirror instead of calling the `FH_*` getters on `module.exports` once per field, and `readHeader`/`writeHeader` move the stream-id octets with indexed byte stores instead of `Buffer.readUInt32BE`/`writeUInt32BE`. The wire bytes and the `FH_*` getters are unchanged; a random and boundary round-trip over stream ids 0..0xffffffff and lengths 0..0xffffff passed 200,028 checks. The paired matrix measurement is pending, so no speed claim is made.
