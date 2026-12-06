@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.22] - 2026-12-05
+### Measured
+- `respond()` shares frozen option bags on the cache-hit path instead of allocating them per call. Both `hdr.prepare()` and `sendHeadersAt()`/`_writeBlockAt()` only read `sendDate` from the bag, and nothing stores it, so the three shapes (`no options`, `sendDate: true`, `sendDate: false`) are module constants. Interleaved call-shaped microbench on the real `Http2ServerStream.respond()` with a frozen, already-cached block (50k ops x 8 rounds x 6 interleaved runs per arm): retained heap 32.1 -> 0.1 B/op with compat's three-field options, 5.0-5.6 -> 0.1 B/op with no options. Median 45.7 -> 45.4 ns/op and 48.5 -> 45.6 ns/op, with per-run spread up to 82 ns; the CPU difference is not claimed. The buffer-form `huffEncode` stays exported: `test/hpack.test.js` compares it against the live string encoder and uses it for the RFC vector, and `tools/probe-huff.js` generates well-formed encodings for the decoder differential, so it is the independent oracle rather than dead code. A comment in `lib/hpack.js` now says so.
+
 ## [0.19.21] - 2026-12-05
 ### Measured
 - `Decoder.str()` now publishes its result in module-level slots (`STR_VALUE`, `STR_P`) instead of allocating `{ value, p }` for every literal name and value. Every caller reads both slots before the next call: `literal()` consumes the name before it decodes the value, and the piece-wise decoder uses the separate `PieceCursor.str()` result. Real-decoder ABBA microbench over 4096 fresh, unique eight-field-line blocks (literal-only encoding, no session shape cache; `node bench/micro/probe-decoder-str-slots.js`, 200k decodes x5 interleaved rounds): 2948.8 ns/decode before against 2649.1 ns after (-10.2%, 299.7 ns per block, 37.5 ns per field line; rounds 2909.0..2974.3 against 2590.9..2697.7). A second pass measured 2973.6 against 2659.2 ns (-10.6%). Outputs were compared field by field on all 4096 blocks. The paired end-to-end matrix is pending, so no end-to-end speed claim is made.
