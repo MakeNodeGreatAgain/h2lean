@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.15] - 2026-12-05
+### Fixed
+- A reused non-frozen headers object passed to client `request()` replayed its first HPACK encoding forever, so a mutation between two requests sent the old field values to the server. The client now applies the server's block-cache rule (`lib/headers.js`): only a frozen object whose encode leaves both the dynamic-table epoch and `onceCount` unchanged is cached, and a previously cached entry is deleted when the encode is unsettled. Wire probe, same frozen object: 220, 209, 22, 22, 22 octets written per request with the guard versus 220, 211, 211, 211, 211, 211 before (the old cache pinned a 202-octet literal block forever; the settled cached block is 13 octets).
+
 ## [0.19.14] - 2026-12-04
 ### Fixed
 - Server `sendTrailers()` pseudo-header refusal, client `maxOutstandingPings`, stream-id exhaustion, `maxHeaderListPairs` and trailer validation, server `maxSettings`, custom compat request/response subclasses, unsolicited PING ACKs, half-window flow-control grants and the pre-ACK receive-window seed now match node v26.12.1. Every verdict was read from node's bundled source or measured on a live binary in the same session.

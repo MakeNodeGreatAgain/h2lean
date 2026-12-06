@@ -164,19 +164,46 @@ test('a block larger than maxFrameSize splits into CONTINUATION with END_STREAM 
   assert.equal(field(out, 'x-big'), value);
 });
 
-test('a repeated headers object replays the very same block bytes', async () => {
-  const headers = { ':path': '/cached', 'x-cache': 'hit' };
+test('a repeated frozen headers object replays the very same block bytes', async () => {
+  const headers = Object.freeze({ ':path': '/cached', 'x-cache': 'hit' });
   const wire = await withWire({
-    count: 2,
+    count: 4,
     run: async (c) => {
+      // The first two encodes move the table (a first sighting, then the insertion)
+      // and are not cacheable; from the third on the block is stable and replayed.
+      await get(c, headers);
+      await get(c, headers);
       await get(c, headers);
       await get(c, headers);
     }
   });
   const blocks = wire.filter((w) => w.type === f.HEADERS).map((w) => w.payload);
+  assert.equal(blocks.length, 4);
+  assert.notEqual(blocks[0].toString('hex'), blocks[1].toString('hex'));
+  assert.equal(blocks[2].toString('hex'), blocks[3].toString('hex'));
+  // One decoder over the whole sequence keeps the dynamic table the block refers to.
+  assert.equal(field(decoded(wire.filter((w) => w.type === f.HEADERS)), 'x-cache'), 'hit');
+});
+
+test('a reused non-frozen headers object sends its mutated field values', async () => {
+  const headers = { ':path': '/a', 'x-cache': 'old' };
+  const wire = await withWire({
+    count: 2,
+    run: async (c) => {
+      await get(c, headers);
+      headers[':path'] = '/b';
+      headers['x-cache'] = 'new';
+      await get(c, headers);
+    }
+  });
+  const blocks = wire.filter((w) => w.type === f.HEADERS).map((w) => w.payload);
   assert.equal(blocks.length, 2);
-  assert.equal(blocks[0].toString('hex'), blocks[1].toString('hex'));
-  assert.equal(field(decoded([{ payload: blocks[1] }]), 'x-cache'), 'hit');
+  const first = decoded([{ payload: blocks[0] }]);
+  const second = decoded([{ payload: blocks[1] }]);
+  assert.equal(field(first, ':path'), '/a');
+  assert.equal(field(first, 'x-cache'), 'old');
+  assert.equal(field(second, ':path'), '/b');
+  assert.equal(field(second, 'x-cache'), 'new');
 });
 
 test('two requests staged in one turn keep their own blocks', async () => {
