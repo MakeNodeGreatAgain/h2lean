@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.23] - 2026-12-05
+### Measured
+- The `Decoder.str()` module slots from 0.19.21 are reverted. A re-run of the same real-decoder ABBA probe (`node bench/micro/probe-decoder-str-slots.js <slots-hpack.js> <object-hpack.js>`, 4096 fresh unique blocks, 200k decodes x5 interleaved rounds) on a confirmed-quiet CPU measured 819.2 against 819.3 ns/decode (+0.0%) and, in a second pass, 818.8 against 830.2 ns (+1.4% against the slots). The 0.19.21 numbers (~2950 -> ~2650 ns) were taken on a loaded host and do not reproduce: the allocation removal is real, but there is no measured speed win, so the slots are out and `str()` returns `{ value, p }` again. The probe stays committed as the instrument for this record. The client close-delivery changes of 0.19.21 (the `_tick` route and the direct `_trackClose` call) are parity and structure, not speed claims, and stay.
+
 ## [0.19.22] - 2026-12-05
 ### Measured
 - `respond()` shares frozen option bags on the cache-hit path instead of allocating them per call. Both `hdr.prepare()` and `sendHeadersAt()`/`_writeBlockAt()` only read `sendDate` from the bag, and nothing stores it, so the three shapes (`no options`, `sendDate: true`, `sendDate: false`) are module constants. Interleaved call-shaped microbench on the real `Http2ServerStream.respond()` with a frozen, already-cached block (50k ops x 8 rounds x 6 interleaved runs per arm): retained heap 32.1 -> 0.1 B/op with compat's three-field options, 5.0-5.6 -> 0.1 B/op with no options. Median 45.7 -> 45.4 ns/op and 48.5 -> 45.6 ns/op, with per-run spread up to 82 ns; the CPU difference is not claimed. The buffer-form `huffEncode` stays exported: `test/hpack.test.js` compares it against the live string encoder and uses it for the RFC vector, and `tools/probe-huff.js` generates well-formed encodings for the decoder differential, so it is the independent oracle rather than dead code. A comment in `lib/hpack.js` now says so.
