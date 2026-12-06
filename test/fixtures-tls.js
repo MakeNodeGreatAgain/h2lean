@@ -58,14 +58,18 @@ module.exports = function certificates() {
 // probes. rustls, the TLS stack behind faith, rejects the pair above: webpki
 // requires an extendedKeyUsage of serverAuth on the server certificate and the
 // fixture has no EKU extension at all (measured: InvalidCertificate(EkuError) on
-// connect). Same recipe plus the extension. The paths are handed back because the
-// caller passes them to a child process, so they stay on disk for its lifetime.
+// connect). Same recipe plus the extension. A second requirement surfaced with
+// rustls 0.13.5 (faith 1.1.0): `openssl req -x509` marks the self-signed leaf as
+// CA:TRUE, which webpki refuses as InvalidCertificate(CaUsedAsEndEntity), so the
+// leaf also needs basicConstraints=CA:FALSE. The paths are handed back because
+// the caller passes them to a child process, so they stay on disk for its lifetime.
 let withEku = null;
 
 module.exports.serverAuth = function serverAuthCertificates() {
   if (withEku === null) {
     const { keyPath, certPath } = generate('serverauth',
-      ['-addext', 'extendedKeyUsage=serverAuth']);
+      ['-addext', 'extendedKeyUsage=serverAuth',
+        '-addext', 'basicConstraints=CA:FALSE']);
     withEku = {
       key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath),
       keyPath, certPath

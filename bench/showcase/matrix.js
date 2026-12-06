@@ -1,10 +1,11 @@
-// Showcase matrix: the six arms x three payload sizes, run in interleaved
+// Showcase matrix: the ten arms x three payload sizes, run in interleaved
 // rounds, aggregated by median, written to PERFORMANCE.md at the repository
 // root. This is the advertising benchmark; the A/B proof harness stays in
 // bench/matrix.sh. It is honest by construction rather than flattering:
 //
 //   * every arm is driven by the SAME tool (h2load) at the SAME offered
-//     concurrency, so the only difference is the stack terminating the protocol;
+//     concurrency, so the difference is the stack terminating the protocol, or
+//     one opt-in knob on that stack (the four real-world h2lean variants);
 //   * rounds reverse arm order (ABBA) so no arm always runs first -- the repo's
 //     own convention is that the first arm of a pair systematically wins;
 //   * the metric reported is median over rounds, and cpuPerReq (server-side cost
@@ -38,9 +39,11 @@ const PAYLOADS = [
   { n: 16384, label: '16 kB response' },
   { n: 262144, label: '256 kB response' }
 ];
-// The drop-in baseline every row is compared against: the thing you replace when
-// you swap `require('node:http2')` for `require('h2lean')`.
-const BASELINE = 'node:http2 compat';
+// The baseline every row is compared against: node's raw stream API versus the
+// h2lean stream arm with the batched tick pump opted in. `batch ticks` is the
+// baseline because it is the most common real-world scenario reachable without
+// editing application code -- a one-line server option, not a handler rewrite.
+const BASELINE = 'node:http2 stream';
 
 function median(xs) {
   if (!xs.length) {
@@ -128,6 +131,56 @@ function hostMeta() {
   };
 }
 
+// The client matrix (bench/client/matrix.js) writes raw samples to
+// out/client-raw.json but no markdown. Render them here so PERFORMANCE.md holds
+// both sides of the drop-in claim. Until a client run exists, show the historical
+// paired numbers from README rather than inventing any.
+function renderClientSection() {
+  const L = [];
+  L.push('## Client benchmarks');
+  L.push('');
+  L.push('The client matrix drives `node:http2.connect()`, `h2lean.connect()` and the other ' +
+         'client arms against one shared nghttpd C server, so the server never moves and only ' +
+         'the client library (or one option on it) changes. `cpuPerReq` is read inside the ' +
+         'client process. Re-run with `npm run bench:client`; raw samples go to ' +
+         '`out/client-raw.json` and are rendered here on the next `npm run bench:showcase`.');
+  L.push('');
+  const rawPath = path.join(__dirname, '..', '..', 'out', 'client-raw.json');
+  if (!fs.existsSync(rawPath)) {
+    L.push('No client samples have been generated in this checkout yet. The numbers below are ' +
+           'historical (from an earlier paired run against nghttpd) and are shown for scale only.');
+    L.push('');
+    L.push('| Workload | **node:http2 client** μs/req | **h2lean client** μs/req | Advantage |');
+    L.push('|---|--:|--:|---|');
+    L.push('| Headers only | 12.08 | **3.61** | 3.35× |');
+    L.push('| 16 kB | 19.66 | **11.73** | 1.68× |');
+    L.push('| 256 kB | 148.70 | 134.24 | within noise |');
+    L.push('');
+    return L;
+  }
+  const d = JSON.parse(fs.readFileSync(rawPath, 'utf8'));
+  const arms = Object.keys(d.agg);
+  const base = d.agg['node client'];
+  L.push(`Measured ${d.meta.date} on ${d.meta.cpu}, ${d.meta.cores} cores, ${d.meta.os}; ` +
+         `Node ${d.meta.node}; ${d.rounds} rounds x ${d.duration}s. ` +
+         'Ratios are against **node:http2 client**.');
+  L.push('');
+  for (const n of d.bodies) {
+    L.push(`### ${n === 0 ? 'Headers only' : n + ' B response'}`);
+    L.push('');
+    L.push('| Client | μs/req | req/s | μs/req vs node:http2 client |');
+    L.push('|---|--:|--:|--:|');
+    for (const a of arms) {
+      const cell = d.agg[a][n];
+      const ratio = base && base[n].cpu ? base[n].cpu / cell.cpu : NaN;
+      L.push(`| ${a === 'node client' ? '**node:http2 client**' : a === 'h2lean client' ? '**h2lean client**' : a} ` +
+             `| ${fmt(cell.cpu, 2)} | ${fmt(cell.rps)} | ${fmt(ratio, 2)}× |`);
+    }
+    L.push('');
+  }
+  return L;
+}
+
 function renderMd() {
   const m = hostMeta();
   const L = [];
@@ -138,19 +191,25 @@ function renderMd() {
   L.push('');
   L.push('## What this measures');
   L.push('');
-  L.push('Six HTTP servers answering the **same** request (a fixed header set and one of ' +
-         'three response bodies) under the **same** offered load, driven by h2load. Each arm ' +
-         'is a plain, honest responder — no tuning, no cache warmed by hand — so the number ' +
-         'describes the stack, not a benchmark trick.');
+  L.push('Ten HTTP servers answering the **same** request (a fixed header set and one of ' +
+         'three response bodies) under the **same** offered load, driven by h2load. Six arms ' +
+         'are plain responders; the four h2lean variants deliberately change one knob each ' +
+         '(unfrozen headers, `batchNextTick: true`, `shareHeaders: true`, `reuseBuffers: false`) ' +
+         'to show the real-world cost of those choices. No cache is warmed by hand — the ' +
+         'number describes the stack, not a benchmark trick.');
   L.push('');
   L.push('| Arm | Protocol | What it is |');
   L.push('|---|---|---|');
   L.push('| node:http | HTTP/1.1 | Node\'s HTTP/1.1 server |');
   L.push('| uWebSockets (http1) | HTTP/1.1 | The C++ HTTP/1 server often cited as the Node-ecosystem ceiling |');
-  L.push('| node:http2 (stream) | h2c | Node\'s HTTP/2, the raw `Http2Stream` API |');
-  L.push('| node:http2 (compat) | h2c | Node\'s HTTP/2, the `(req, res)` compatibility layer — **the drop-in baseline** |');
-  L.push('| h2lean (stream) | h2c | This library, the `Http2Stream` API |');
-  L.push('| h2lean (compat) | h2c | This library, the `(req, res)` API — what replaces `node:http2` in an app |');
+  L.push('| **node:http2 (stream)** | h2c | Node\'s HTTP/2, the raw `Http2Stream` API — **the baseline** |');
+  L.push('| **node:http2 (compat)** | h2c | Node\'s HTTP/2, the `(req, res)` compatibility layer |');
+  L.push('| **h2lean (stream)** | h2c | This library, the `Http2Stream` API |');
+  L.push('| **h2lean (compat)** | h2c | This library, the `(req, res)` API — what replaces `node:http2` in an app |');
+  L.push('| **h2lean (stream, no freeze)** | h2c | Same stream arm with an **unfrozen** header object — the real-world shape without the response-block cache |');
+  L.push('| **h2lean (stream, batch ticks)** | h2c | Same stream arm with `batchNextTick: true` — **the comparison baseline**: the most common real-world scenario, reachable without editing application code |');
+  L.push('| **h2lean (stream, share headers)** | h2c | Same stream arm with `shareHeaders: true` — the application receives frozen shared inbound headers |');
+  L.push('| **h2lean (stream, no reuse)** | h2c | Same stream arm with `reuseBuffers: false` — staging buffers allocated per batch instead of pooled |');
   L.push('');
   L.push('## How to read these numbers');
   L.push('');
@@ -163,15 +222,17 @@ function renderMd() {
          ' connections to match the ' + ARMS['h2lean compat'].inflight + ' in-flight requests the ' +
          'HTTP/2 arms carry over ' + ARMS['h2lean stream'].conn + ' connections. The per-request ' +
          'cost comparison is fair; the req/s ceiling is shaped by the protocol\'s connection model.');
-  L.push('- **Ratios are against `node:http2 (compat)`** — the API you are replacing. ' +
-         'Higher req/s is better; lower μs/req is better.');
+  L.push('- **Ratios are against `node:http2 (stream)`** — the raw API you are replacing. ' +
+         'The h2lean comparison baseline is **`h2lean (stream, batch ticks)`**: batch ticks ' +
+         'is the most common real-world scenario, reachable with a one-line server option ' +
+         'and no changes to application handler code. Higher req/s is better; lower μs/req is better.');
   L.push('');
 
   for (const p of PAYLOADS) {
     const base = agg[BASELINE][p.n];
     L.push(`### ${p.label.charAt(0).toUpperCase() + p.label.slice(1)}`);
     L.push('');
-    L.push('| Server | req/s | μs/req | req/s vs node:http2 | μs/req vs node:http2 |');
+    L.push('| Server | req/s | μs/req | req/s vs node:http2 (stream) | μs/req vs node:http2 (stream) |');
     L.push('|---|--:|--:|--:|--:|');
     for (const a of Object.keys(ARMS)) {
       const cell = agg[a][p.n];
@@ -200,5 +261,6 @@ function renderMd() {
   L.push('- **Re-measure before quoting.** Numbers here are point-in-time on one host; per the ' +
          'project\'s own rule an unpaired before/after run cannot separate a change from noise.');
   L.push('');
+  L.push(...renderClientSection());
   return L.join('\n');
 }

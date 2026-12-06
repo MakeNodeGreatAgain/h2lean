@@ -6,7 +6,7 @@
 
 **Drop-in replacement for `node:http2` — without the nghttp2 C layer.**
 
-[![npm](https://img.shields.io/badge/npm-v0.1.0-cb3837)](https://www.npmjs.com/package/h2lean)
+[![npm](https://img.shields.io/badge/npm-v0.19.23-cb3837)](https://www.npmjs.com/package/h2lean)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-339933)](https://nodejs.org)
 [![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](package.json)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
@@ -20,7 +20,7 @@ Up to **8× less CPU per request** and **6.8× more requests per second** than `
 ## 📑 Table of Contents
 
 - ⚡ [Why h2lean?](#-why-h2lean)
-- 🏎️ [Performance](#️-performance)
+- 🏎 [Performance](#-performance)
 - 🔌 [Compatibility — Drop-in Replacement](#-compatibility--drop-in-replacement)
 - 📦 [Installation](#-installation)
 - 🚀 [Getting Started](#-getting-started)
@@ -31,12 +31,12 @@ Up to **8× less CPU per request** and **6.8× more requests per second** than `
   - [Fastify and other frameworks](#fastify-and-other-frameworks)
   - [h2lean as the HTTP/2 client of an undici `fetch`](#h2lean-as-the-http2-client-of-an-undici-fetch)
   - [Monkey-patching for frameworks without injection](#monkey-patching-for-frameworks-without-injection)
-- 🛠️ [Advanced Tuning](#️-advanced-tuning)
+- 🛠 [Advanced Tuning](#-advanced-tuning)
 - 🔒 [Security](#-security)
-- ⚠️ [Known Divergences](#️-known-divergences)
+- ⚠ [Known Divergences](#-known-divergences)
 - 📚 [Documentation](#-documentation)
 - 🤝 [Contributing](#-contributing)
-- ⚖️ [License](#️-license)
+- ⚖ [License](#-license)
 
 ## ⚡ Why h2lean?
 
@@ -51,9 +51,9 @@ The result is a library that keeps `node:http2`'s exact public surface while spe
 - 🤖 **AI backends** — long-lived streams, high connection counts, every CPU cycle matters
 - 🔁 **Behind a reverse proxy** — pair h2lean with an HTTP/2-terminating edge and stop paying for HTTP/1.1
 
-## 🏎️ Performance
+## 🏎 Performance
 
-Every number below is `node`'s own per-request CPU time (μs/req, read inside the process — the metric that travels) or requests per second, measured with [h2load](https://nghttp2.org/documentation/h2load.1.html) against six honest responder arms on the same machine in the same session. Full methodology, caveats and re-run instructions: **[PERFORMANCE.md](./PERFORMANCE.md)**.
+Every number below is `node`'s own per-request CPU time (μs/req, read inside the process — the metric that travels) or requests per second, measured with [h2load](https://nghttp2.org/documentation/h2load.1.html) against six honest responder arms on the same machine in the same session. The matrix now runs ten arms; the four added real-world h2lean variants are not in these historical numbers — re-run `npm run bench:showcase` to regenerate them. The comparison baseline is **`node:http2 (stream)`** versus **`h2lean (stream, batch ticks)`** — batch ticks is the most common real-world scenario, reachable with a one-line server option and no handler changes. Full methodology, both server and client results, caveats and re-run instructions: **[PERFORMANCE.md](./PERFORMANCE.md)**.
 
 **Server, headers-only workload** (the workload HTTP/2 exists for):
 
@@ -75,7 +75,7 @@ Every number below is `node`'s own per-request CPU time (μs/req, read inside th
 | 16 kB | 19.66 | **11.73** | 1.68× |
 | 256 kB | 148.70 | 134.24 | within noise |
 
-> 💡 **Re-measure before quoting.** The project's own rule: an unpaired before/after run cannot separate a change from noise. Both benchmark matrices re-run with one command (`npm run bench:showcase`, `npm run bench:client`) — [bench/](./bench) has the arms, [CONTRIBUTING.md](./CONTRIBUTING.md) §3 has the method.
+> 💡 **Re-measure before quoting.** The project's own rule: an unpaired before/after run cannot separate a change from noise. Both benchmark matrices re-run with one command (`npm run bench:showcase`, `npm run bench:client`) — [bench/](./bench) has the arms, [CONTRIBUTING.md §3](./CONTRIBUTING.md#3-performance-work) has the method.
 
 ## 🔌 Compatibility — Drop-in Replacement
 
@@ -248,13 +248,40 @@ nodeHttp2.createSecureServer = h2lean.createSecureServer;
 nodeHttp2.connect = h2lean.connect;
 ```
 
-## 🛠️ Advanced Tuning
+## 🛠 Advanced Tuning
 
 - ♻️ **Freeze reusable header objects.** `Object.freeze()` on a header set enables h2lean's per-connection response-block cache — the HPACK bytes are encoded once and copied afterwards. Measured **~25% CPU saved** on a headers-only workload ([PERFORMANCE.md](./PERFORMANCE.md)):
 
   ```javascript
   const HEADERS = Object.freeze({ ':status': 200, 'content-type': 'application/json' });
   server.on('stream', (stream) => stream.respond(HEADERS));
+  ```
+
+- ⚡ **Batch deferred callbacks with `batchNextTick: true`.** Every callback the session would schedule with `process.nextTick` goes through one shared pump — one real tick per event-loop turn instead of one per callback. Measured −3.8% CPU on the stream arm at headers-only; the compat arm at saturation showed no gain, which is why the default stays node's own tick. **Use it when your handlers do not rely on `AsyncLocalStorage` inside deferred callbacks and do not interleave their own `process.nextTick()` calls with the session's** — the pump runs deferred callbacks in its own async context and drains them as one queue entry, so it cannot preserve a foreign tick's position between two of ours or the caller's `AsyncLocalStorage` context. If neither applies (the most common case), set the flag to `true` ([OPTIMIZATION.md](./OPTIMIZATION.md), item 47):
+
+  ```javascript
+  const server = http2.createServer({ batchNextTick: true });
+  const session = http2.connect('http://localhost:8080', { batchNextTick: true });
+  ```
+
+- 🤝 **Share frozen request headers with `shareHeaders: true` (server).** The application is handed one frozen, per-shape headers object, so byte-identical request blocks skip object construction. Measured ~200 ns saved per repeating request (−28% CPU on repeating blocks), but **+7% on varying ones** — production traffic with a trace-id per request sits in the second column. **Use it when your requests repeat the same header block and your handlers only read `req.headers`. Do not use it if any handler writes to `req.headers`** — with this option the object is frozen and shared across requests of the same shape, so a write throws a `TypeError` instead of changing just that one request (node lets applications rewrite `req.headers` freely). The option is off by default because that mutability is part of node's public contract ([OPTIMIZATION.md](./OPTIMIZATION.md), item 22):
+
+  ```javascript
+  const server = http2.createServer({ shareHeaders: true }, (req, res) => {
+    // req.headers is frozen and shared across requests of the same shape.
+    // Reading is fine; writing throws. Do not mutate it.
+    res.end('ok');
+  });
+  ```
+
+  The client needs no such option: `connect()` already caches the encoded request block by the identity of the headers object you pass to `request()`. Reuse one frozen object across requests and you get the same effect — that is what the `h2lean client (frozen headers)` benchmark arm measures.
+
+- ♻️ **Recycle staging buffers with `reuseBuffers` / `stagingPool`.** Completed output buffers return to a pool through the socket write callback instead of being allocated per batch. `reuseBuffers` defaults to true on both sides; set it to `false` for allocate-per-batch. `connect()` also accepts `stagingPool` to share one pool across sessions (a server owns one pool for all its sessions). This is a steady-state memory bound, not a CPU win — measured several-fold lower `arrayBuffers` on both sides ([OPTIMIZATION.md](./OPTIMIZATION.md), items 69 and 71):
+
+  ```javascript
+  const pool = [];
+  const session = http2.connect('http://localhost:8080', { stagingPool: pool });
+  // createServer({ reuseBuffers: false }) opts out of pooling on the server
   ```
 
 - 📏 **Raise `initialWindowSize`** for high-throughput downloads (see the [settings object reference](https://nodejs.org/api/http2.html#settings-object)) — default flow-control windows are conservative and will throttle bulk transfer.
@@ -268,11 +295,11 @@ h2lean terminates **untrusted bytes from the internet** and turns them into obje
 - 🛡️ **Every denial-of-service limit matches nghttp2** (the engine inside node) or was measured against a live node server — a peer's budget against node is its budget against h2lean: SETTINGS-entry cap (CVE-2020-11080), CONTINUATION cap (CVE-2024-28182), rapid-reset budget (CVE-2023-44487), outbound staging, parked-stream and history bounds.
 - 🚫 **Request-smuggling defense by construction** (RFC 9113 §10.3): field names must be lower-case tokens, values may not carry NUL/CR/LF, connection-specific fields are refused in both directions — all refused at encode time, *before a single octet reaches the wire*. This is a deliberate, measured divergence from node in the strict direction ([DIVERGENCES.md](./DIVERGENCES.md), entry 19).
 - ✅ **Verified, not assumed:**
-  - **300+ differential tests** — application scripts run against both `node:http2` and h2lean, transcripts compared;
+  - **919 tests** — application scripts run against both `node:http2` and h2lean, transcripts compared;
   - **h2spec 146/146** — full RFC 9113/7541 conformance, same verdict as node's own HTTP/2 (`npm run spec`);
   - **mutation-tested guards** — every defensive limit is rewritten in place and proven to fail the suite ([tools/mutate-guards.js](./tools/mutate-guards.js)).
 
-## ⚠️ Known Divergences
+## ⚠ Known Divergences
 
 The core surface is implemented: server (stream + compat), client (`connect`),
 `performServerHandshake`, and server push (`pushStream` / PUSH_PROMISE reception).
@@ -299,12 +326,12 @@ material; it is a decision record, not a to-do list.
 
 Contributions are welcome! The project holds itself to an unusual standard and expects the same from patches:
 
-- **"node behaves this way" needs proof** — read from node's bundled source or measured off a live server, not recalled ([CONTRIBUTING.md](./CONTRIBUTING.md) §3).
+- **"node behaves this way" needs proof** — read from node's bundled source or measured off a live server, not recalled ([AGENTS.md §3](./AGENTS.md#3-how-to-find-out-what-node-actually-does)).
 - **"it's faster" needs a paired benchmark** — same session, same shape, ABBA-interleaved.
-- `npm test` (300+ differential tests) and `npm run lint` must be green before a commit lands.
+- `npm test` (919 tests) and `npm run lint` must be green before a commit lands.
 
 Good first contributions: fuzzing harness (start from [tools/probe-wire.js](./tools/probe-wire.js)), more differential scenarios in [test/](./test), documentation.
 
-## ⚖️ License
+## ⚖ License
 
 [Apache-2.0](./LICENSE)

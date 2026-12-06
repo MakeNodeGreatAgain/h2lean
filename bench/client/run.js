@@ -55,6 +55,14 @@ const duration = Number(opt.duration || 6);
 const port = Number(opt.port || 8970);
 const quiet = opt.verbose !== true && opt.verbose !== '1';
 const isFetch = arm.kind === 'fetch';
+// Real-world scenario knobs, set per arm in arms.js. `freeze` reuses one frozen
+// request-header object across every slot so the client's outbound block cache
+// can replay the encoded block; `batch` opts connect() into lib/fast-tick.js's
+// batched tick pump; `noreuse` disables staging-buffer recycling. All default
+// off, so the shipped arms keep their old shape.
+const freeze = arm.freeze === true;
+const batch = arm.batch === true;
+const noreuse = arm.noreuse === true;
 
 // A paired tree-vs-tree driver may point at another checkout's entry point; without
 // the env var this is the shipped tree, which is what matrix.js measures.
@@ -106,7 +114,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // UNIQUE_HEADERS=1 gives every request its own headers object, so the client's
 // request-block cache misses on every slot and the encode path is exercised. Off
 // (the default) keeps the one shared object the other client benches always used.
-const UNIQUE_HEADERS = process.env.UNIQUE_HEADERS === '1';
+// The `freeze` arm always uses its one frozen shared object: unique objects would
+// defeat the block cache this arm exists to measure.
+const UNIQUE_HEADERS = process.env.UNIQUE_HEADERS === '1' && !freeze;
 let headerSeq = 0;
 
 function once(sess, headers, slot) {
@@ -164,7 +174,9 @@ async function onceFetch(agent, url, slot) {
   }
   await wait(200);
 
-  const headers = { ':method': 'GET', ':path': servedPath };
+  const headers = freeze
+    ? Object.freeze({ ':method': 'GET', ':path': servedPath })
+    : { ':method': 'GET', ':path': servedPath };
   const origin = (arm.tls ? 'https://' : 'http://') + '127.0.0.1:' + port;
   const round = isFetch ? onceFetch : once;
   const target = isFetch ? origin + servedPath : headers;
@@ -179,7 +191,8 @@ async function onceFetch(agent, url, slot) {
       ? new impl.Agent({
         tls: { extraRoots: [tlsPair.cert], revocation: { onecrl: false, crlite: false } }
       })
-      : impl.connect(origin);
+      : batch ? impl.connect(origin, { batchNextTick: true })
+        : noreuse ? impl.connect(origin, { reuseBuffers: false }) : impl.connect(origin);
     if (!isFetch) {
       sess.on('error', () => {});
     }

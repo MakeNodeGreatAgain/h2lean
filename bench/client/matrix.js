@@ -5,8 +5,9 @@
 // and it is built to fail that claim honestly:
 //
 //   * ONE server shape (nghttpd, C, static file, 4 MB windows) for every arm, so
-//     the only moving part is the client library in the measuring process;
-//   * rounds reverse arm order (ABBA with two arms, ABC/CBA with three) because
+//     the server never moves; the client library, or one option on it, is the
+//     only moving part in the measuring process;
+//   * rounds reverse arm order (the arm list is reversed on odd rounds) because
 //     the first arm of a pair systematically wins on this machine's conventions
 //     -- a saving only counts when the arms do NOT overlap;
 //   * cpuPerReq (user+system read inside the client) is the verdict metric;
@@ -16,6 +17,13 @@
 // The faith arm is a whole-client comparison, not a codec comparison: it has no
 // h2c prior knowledge, so it alone runs over TLS+ALPN and its cpuPerReq includes
 // the TLS record protection the h2c arms never pay (arms.js has the full list).
+//
+// Three extra h2lean arms are real-world variants of the default one: `freeze`
+// reuses a frozen request-header object (outbound block-cache hits), `batch`
+// passes `batchNextTick: true` to connect(), and `noreuse` passes
+// `reuseBuffers: false` to disable staging-buffer recycling. Each changes one
+// knob, so a delta against `h2lean client` is attributable; the default arm
+// stays unfrozen.
 //
 //   node bench/client/matrix.js --rounds=3 --duration=6
 //   node bench/client/matrix.js --rounds=1 --duration=3   # quick smoke
@@ -66,7 +74,7 @@ for (const body of bodies) {
     const order = Object.keys(ARMS);
     if (r % 2 === 1) {
       order.reverse();
-    } // ABBA (ABC/CBA with three arms)
+    } // reverse the arm list on odd rounds (ABBA-style interleaving)
     for (const armName of order) {
       const port = ++portCursor;
       process.stdout.write(`  [${body}B r${r + 1}/${rounds}] ${armName} ... `);

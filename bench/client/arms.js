@@ -38,9 +38,25 @@
 //   * connections are the pool's decision: a warm Agent multiplexes its slots
 //     onto one h2 connection (measured via agent.connections()), so 8 agents
 //     approximate the 8-connection shape without pinning sockets.
+//
+// The three extra h2lean arms are real-world variants, not new workloads:
+// `freeze` reuses one frozen request-header object across every slot (the
+// client's outbound block cache then replays the encoded block), `batch` passes
+// `batchNextTick: true` to connect(), and `noreuse` passes `reuseBuffers: false`
+// to disable staging-buffer recycling. The default h2lean arm deliberately does
+// NOT freeze, so `freeze` is the scenario that has to be added, not removed.
 module.exports = {
   'node client': { impl: 'node:http2', label: 'node:http2 client', conn: 8, streams: 64 },
   'h2lean client': { impl: 'h2lean', label: 'h2lean client', conn: 8, streams: 64 },
+  // Three honest real-world variants of the h2lean client. `freeze` hands every
+  // slot the SAME Object.freeze()d request-header object, so the client's
+  // outbound block cache hits (the default arm deliberately does not freeze).
+  // `batch` opts connect() into the batched tick pump; `noreuse` disables
+  // staging-buffer recycling. Each differs from `h2lean client` in one knob
+  // only, so the delta is attributable.
+  'h2lean client freeze': { impl: 'h2lean', label: 'h2lean client (frozen headers)', conn: 8, streams: 64, freeze: true },
+  'h2lean client batch': { impl: 'h2lean', label: 'h2lean client (batch ticks)', conn: 8, streams: 64, batch: true },
+  'h2lean client noreuse': { impl: 'h2lean', label: 'h2lean client (no reuse)', conn: 8, streams: 64, noreuse: true },
   'faith client': {
     impl: '@passcod/faith', label: 'faith (Rust fetch) client',
     conn: 8, streams: 64, kind: 'fetch', tls: true
