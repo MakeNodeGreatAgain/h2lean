@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.18] - 2026-12-05
+### Measured
+- Client `request()` now reuses the normalised header list and stream origin when an earlier call passed the same frozen headers object whose fields are all primitives (frozen arrays of primitive pairs included). Per-call options — `endStream`, `waitForTrailers` and `signal` — are still read from each call. A frozen object holding nested values, or a `sensitiveHeaders` array, is re-normalised: freezing the owner does not freeze the nested value that `String()` reads. The wire bytes are unchanged — the request-block cache and its epoch/`onceCount` guard still govern byte replay. The paired matrix measurement is pending, so no speed claim is made.
+
 ## [0.19.17] - 2026-12-05
 ### Fixed
 - The client now refuses a HEADERS frame whose PRIORITY section is truncated (fewer than 5 octets, with or without padding) with `GOAWAY(FRAME_SIZE_ERROR)`, matching the server's existing check (`lib/server/Http2ServerSession.js` `_headersPrefix`). Measured against a live node v26.14.0 server: payload 0, 1, 3 and 4 give GOAWAY code 6 with no RST_STREAM, exactly 5 octets leave an empty block that is a stream error, and 6 gives GOAWAY(COMPRESSION_ERROR); RFC 9113 §6.2 requires the connection error for a frame too small to contain mandatory frame data that carries a field block. The whole-frame and split-frame client paths both apply the check; before it the split path could start its block cursor past the last received octet.

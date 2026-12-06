@@ -63,7 +63,7 @@ async function withWire({ count = 1, maxFrameSize, run }) {
         const payload = Buffer.from(pending.subarray(off + f.HEADER_LEN,
           off + f.HEADER_LEN + len));
         off += f.HEADER_LEN + len;
-        if (type === f.HEADERS || type === f.CONTINUATION) {
+        if (type === f.HEADERS || type === f.CONTINUATION || type === f.DATA) {
           captured.push({ type, flags, sid, payload });
           if (type === f.HEADERS) {
             openSid = sid;
@@ -183,6 +183,135 @@ test('a repeated frozen headers object replays the very same block bytes', async
   assert.equal(blocks[2].toString('hex'), blocks[3].toString('hex'));
   // One decoder over the whole sequence keeps the dynamic table the block refers to.
   assert.equal(field(decoded(wire.filter((w) => w.type === f.HEADERS)), 'x-cache'), 'hit');
+});
+
+test('options stay per-call when the same frozen headers object is reused', async () => {
+  // OPTIONS does not default END_STREAM, so the wire can show what each call's
+  // options did: HEADERS alone, HEADERS with END_STREAM, and a deferred close.
+  const headers = Object.freeze({ ':method': 'OPTIONS', ':path': '/per-call' });
+  let wanted = 0;
+  const wire = await withWire({
+    count: 5, // four requests plus the trailer block of the waitForTrailers one
+    run: async (c) => {
+      const one = c.request(headers);
+      one.on('error', () => {});
+      one.resume();
+      one.end();
+      await once(one, 'end');
+
+      const two = c.request(headers, { endStream: true });
+      two.on('error', () => {});
+      two.resume();
+      await once(two, 'end');
+
+      const three = c.request(headers, { waitForTrailers: true });
+      three.on('error', () => {});
+      three.resume();
+      three.on('wantTrailers', () => {
+        wanted++;
+        three.sendTrailers({ 'x-tail': 'v' });
+      });
+      three.end();
+      await once(three, 'end');
+
+      const four = c.request(headers);
+      four.on('error', () => {});
+      four.resume();
+      four.end();
+      await once(four, 'end');
+    }
+  });
+  const first = new Map();
+  for (const w of wire) {
+    if (w.type === f.HEADERS && !first.has(w.sid)) {
+      first.set(w.sid, w);
+    }
+  }
+  assert.equal(first.size, 4);
+  assert.equal(first.get(1).flags & f.F_END_STREAM, 0);
+  assert.notEqual(first.get(3).flags & f.F_END_STREAM, 0);
+  assert.equal(first.get(5).flags & f.F_END_STREAM, 0);
+  assert.equal(first.get(7).flags & f.F_END_STREAM, 0);
+  assert.deepStrictEqual(wire.filter((w) => w.type === f.DATA).map((w) => w.sid), [1, 7]);
+  assert.equal(wanted, 1);
+});
+
+test('a per-call AbortSignal is honoured on a memo hit', async () => {
+  const headers = Object.freeze({ ':path': '/signal' });
+  let abortedCode;
+  const wire = await withWire({
+    count: 3, // all three HEADERS go out; the signal only destroys the middle stream
+    run: async (c) => {
+      await get(c, headers);
+      const ac = new AbortController();
+      const aborted = c.request(headers, { signal: ac.signal });
+      aborted.on('error', () => {});
+      aborted.resume();
+      ac.abort(new Error('stop'));
+      // events.once() rejects on 'error', so wait for 'close' by hand here.
+      await new Promise((resolve) => aborted.once('close', resolve));
+      abortedCode = aborted.rstCode;
+      await get(c, headers);
+    }
+  });
+  assert.equal(abortedCode, 8); // CANCEL, derived from this call's signal
+  assert.equal(wire.filter((w) => w.type === f.HEADERS).length, 3);
+});
+
+test('a frozen object with a mutable value is re-normalized on reuse', async () => {
+  // Object.freeze fixes the slot, not the object in it; String() can give a new
+  // value on the next request, exactly as node's processHeader does every time.
+  let value = 'one';
+  const headers = Object.freeze({ ':path': '/mutable', 'x-mutable': { toString: () => value } });
+  const wire = await withWire({
+    count: 2,
+    run: async (c) => {
+      await get(c, headers);
+      value = 'two';
+      await get(c, headers);
+    }
+  });
+  const blocks = wire.filter((w) => w.type === f.HEADERS).map((w) => w.payload);
+  assert.equal(blocks.length, 2);
+  assert.equal(field(decoded([{ payload: blocks[0] }]), 'x-mutable'), 'one');
+  assert.equal(field(decoded([{ payload: blocks[1] }]), 'x-mutable'), 'two');
+});
+
+test('frozen arrays of pairs: primitive fields are memoized, nested values are not', async () => {
+  const flat = Object.freeze([':path', '/flat', 'x-flat', 'v']);
+  let value = 'one';
+  const nested = Object.freeze([':path', '/nested', 'x-nested', { toString: () => value }]);
+  const wire = await withWire({
+    count: 4,
+    run: async (c) => {
+      const addField = c._addField;
+      let calls = 0;
+      c._addField = function (...args) {
+        calls++;
+        return addField.apply(this, args);
+      };
+      await get(c, flat);
+      const first = calls;
+      await get(c, flat);
+      assert.equal(calls, first); // the second sighting skipped _addField
+      c._addField = addField;
+      await get(c, nested);
+      value = 'two';
+      await get(c, nested);
+    }
+  });
+  const blocks = wire.filter((w) => w.type === f.HEADERS).map((w) => w.payload);
+  assert.equal(blocks.length, 4);
+  // One decoder over the sequence: an indexed field refers to the table built
+  // by the earlier blocks, so the blocks cannot be decoded in isolation.
+  const dec = new Decoder();
+  const out = blocks.map((b) => {
+    const fields = [];
+    dec.decode(b, 0, b.length, fields);
+    return fields;
+  });
+  assert.equal(field(out[2], 'x-nested'), 'one');
+  assert.equal(field(out[3], 'x-nested'), 'two');
 });
 
 test('a reused non-frozen headers object sends its mutated field values', async () => {
