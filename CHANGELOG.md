@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.16] - 2026-12-05
+### Measured
+- Frame dispatch now reads the four result fields of `readHeader` from a plain-property mirror instead of calling the `FH_*` getters on `module.exports` once per field, and `readHeader`/`writeHeader` move the stream-id octets with indexed byte stores instead of `Buffer.readUInt32BE`/`writeUInt32BE`. The wire bytes and the `FH_*` getters are unchanged; a random and boundary round-trip over stream ids 0..0xffffffff and lengths 0..0xffffff passed 200,028 checks. The paired matrix measurement is pending, so no speed claim is made.
+
 ## [0.19.15] - 2026-12-05
 ### Fixed
 - A reused non-frozen headers object passed to client `request()` replayed its first HPACK encoding forever, so a mutation between two requests sent the old field values to the server. The client now applies the server's block-cache rule (`lib/headers.js`): only a frozen object whose encode leaves both the dynamic-table epoch and `onceCount` unchanged is cached, and a previously cached entry is deleted when the encode is unsettled. Wire probe, same frozen object: 220, 209, 22, 22, 22 octets written per request with the guard versus 220, 211, 211, 211, 211, 211 before (the old cache pinned a 202-octet literal block forever; the settled cached block is 13 octets).
