@@ -47,14 +47,14 @@ const anchors = [
   {
     file: 'lib/server/server.js',
     what: 'server.updateSettings() reaches the sessions created afterwards',
-    from: '    this._sessionOptions.settings = this.settings;',
+    from: '    this._sessionOptions.settings = this._settings;',
     to: ''
   },
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'session.settings() answers nothing, the way node does',
-    from: '    this._flush();\n    if (cb) {\n      // Queue the callback: it fires when THIS submit\'s ACK arrives, alongside\n      // \'localSettings\' emission. Measured on a live node 26 server: two ACKs\n      // produced two \'localSettings\' events and one callback, in the order event,\n      // callback. The duration is a monotonic clock reading in milliseconds.\n      this._settingsAcks.push({ cb, values: settings ? buildSubmission(\n        submissionValues(settings), settings.customSettings).ackValues : [] });\n    }\n  }',
-    to: '    this._flush();\n    if (cb) {\n      // Queue the callback: it fires when THIS submit\'s ACK arrives, alongside\n      // \'localSettings\' emission. Measured on a live node 26 server: two ACKs\n      // produced two \'localSettings\' events and one callback, in the order event,\n      // callback. The duration is a monotonic clock reading in milliseconds.\n      this._settingsAcks.push({ cb, values: settings ? buildSubmission(\n        submissionValues(settings), settings.customSettings).ackValues : [] });\n    }\n    return this;\n  }'
+    from: '    this._settingsAcks.push({ cb, values: ackValues });\n  }',
+    to: '    this._settingsAcks.push({ cb, values: ackValues });\n    return this;\n  }'
   },
   {
     file: 'lib/server/Http2ServerSession.js',

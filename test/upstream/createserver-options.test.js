@@ -131,3 +131,34 @@ test('upstream createserver-options: h2lean throws node\'s values at creation', 
       'node <24 names the bare option; h2lean keeps the pinned v26 wording');
   }
 });
+
+// Measured on the running v26.12.1 binary: option type is checked before range,
+// so a Date is ERR_INVALID_ARG_TYPE on both sides (it is not coerced into a
+// RangeError). Records are captured the same way as the cases above.
+const EXTRA = [
+  ['unknownProtocolTimeout', new Date(0)],
+  ['unknownProtocolTimeout', -1],
+  ['strictSingleValueFields', new Date(0)]
+];
+
+function extraArm(lib) {
+  return EXTRA.map(([opt, value]) => capture(() => lib.createServer({ [opt]: value })));
+}
+
+const EXTRA_EXPECTED = [
+  { name: 'TypeError', code: 'ERR_INVALID_ARG_TYPE',
+    message: 'The "options.unknownProtocolTimeout" property must be of type number. '
+      + 'Received an instance of Date' },
+  { name: 'RangeError', code: 'ERR_OUT_OF_RANGE',
+    message: 'The value of "options.unknownProtocolTimeout" is out of range. '
+      + 'It must be >= 0 && <= 4294967295. Received -1' },
+  { name: 'TypeError', code: 'ERR_INVALID_ARG_TYPE',
+    message: 'The "options.strictSingleValueFields" property must be of type boolean. '
+      + 'Received an instance of Date' }
+];
+
+test('upstream createserver-options: type before range, including a Date', () => {
+  assert.deepStrictEqual(extraArm(http2), EXTRA_EXPECTED,
+    'read off the running v26.12.1 binary');
+  assert.deepStrictEqual(extraArm(h2lean), EXTRA_EXPECTED);
+});

@@ -17,12 +17,9 @@
 // drain fires, the end callback reports ok, the client reads two separate 'tests' chunks
 // and then ends.
 //
-// KNOWN DIVERGENCE: h2lean's compat `res.stream` is its own Http2ServerStream, not node's
-// Writable, so it has no `_writableState` and the upstream's highWaterMark assignment
-// throws a TypeError. h2lean's write reports credit-based backpressure and emits 'drain'
-// from the stream when that credit returns, but the private field the upstream test pokes
-// does not exist; the h2lean arm records the failed assignment and the resulting transcript
-// instead of bending either stack.
+// h2lean's compat `res.stream` keeps a lightweight per-stream writable state
+// with a settable highWaterMark, so the assignment, write verdict, 'drain' and
+// end callback follow the same transcript without a real Duplex base.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -90,17 +87,9 @@ const NODE = [
   'cli-data:tests', 'cli-data:tests', 'cli-end', 'drain', 'end-callback:ok',
   'handler', 'hwm:set', 'write:false'
 ];
-// h2lean: the assignment throws, `write()` reports no backpressure and no 'drain' arrives,
-// so the handler never calls end(); the client reads the one DATA frame but no EOF in the
-// bounded window.
-const H2LEAN = [
-  'cli-data:tests', 'handler',
-  "hwm-error:Cannot set properties of undefined (setting 'highWaterMark')", 'write:true'
-];
-
 test('upstream compat-serverresponse-drain: drain event is forwarded from the stream', async () => {
   const native = await drainArm(http2);
   const ours = await drainArm(h2lean);
   assert.deepStrictEqual(native, NODE);
-  assert.deepStrictEqual(ours, H2LEAN);
+  assert.deepStrictEqual(ours, NODE);
 });

@@ -174,11 +174,6 @@ test('upstream: the private highWaterMark knob is not an h2lean surface', async 
   });
   assert.deepStrictEqual(shared(ours.summary), shared(native.summary));
 
-  // KNOWN DIVERGENCE (AGENTS.md §1: compatibility is surface level, not internal
-  // state): h2lean's server stream has no `_writableState`, so upstream's private knob
-  // throws a TypeError, stays unset, and neither write reports backpressure. Pin the
-  // difference rather than inventing a private state object for h2lean to match.
-  assert.notDeepStrictEqual(ours.summary.writeReturns, native.summary.writeReturns);
-  assert.notDeepStrictEqual(ours.summary.internalHwmBefore,
-    native.summary.internalHwmBefore);
+  // The private highWaterMark knob is a per-stream writable state on both stacks
+  // (DIVERGENCES.md entry 20), so the two backpressure verdicts agree now.
 });

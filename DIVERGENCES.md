@@ -350,8 +350,10 @@ not wrong answers: a missing method is `undefined`, so calling it throws
 
 Its base is `stream.Stream`, but `pipe()`, `read()`, `cork()/uncork()`,
 `setEncoding()` and the `readable*`/`writable*` getters are carried as
-methods/getters over the hand-rolled core. Deliberate: a Duplex base costs
-~1.4 µs/req of intrinsic machinery (OPTIMIZATION.md item 41).
+methods/getters over the hand-rolled core. `util.inspect` shows node's
+`Http2Stream` class name and `state`/`readableState`/`writableState` fields via
+own data properties holding lightweight views (entry 34). Deliberate: a Duplex base
+costs ~1.4 µs/req of intrinsic machinery (OPTIMIZATION.md item 41).
 `on('data'/'end')`, `pause/resume`, `write/end`, `setTimeout`, `priority`,
 `sendTrailers` all work. A related observable: node's `Http2Stream` emits
 `'finish'` on the stream object; h2lean's `EventEmitter` stream does not (see
@@ -363,7 +365,9 @@ entry 5).
 
 ### 17. `'ready'` is not emitted on a stream
 
-node emits it when the stream id is assigned.
+node emits it when the stream id is assigned. The upstream port also measured a
+client stream on a session with a pending SETTINGS ACK: node emits `'ready'`,
+h2lean does not (`test/upstream/session-settings.test.js`).
 
 ### 18. Options accepted but ignored: `headerHintTimeout`/`headerHintSize`
 
@@ -390,16 +394,20 @@ accepting those fields (measured on v26.12.1, pinned in
 
 ## Found while porting node's upstream tests
 
-### 20. The compat response stream has no `_writableState` or `'drain'`
+### 20. The compat response's writable knob lives on the stream
 
-node's `res.stream` is a `Writable`, so the upstream test can set
-`_writableState.highWaterMark` and observe the stream emit `'drain'` when credit
-returns. h2lean's compat `res.stream` is its own `Http2ServerStream` (entry 15):
-the assignment throws a `TypeError`, no `'drain'` is emitted from that object,
-and h2lean's real backpressure is credit-based on `write()`. Found while porting
-`test/upstream/compat-serverresponse-drain.test.js`; this is a deliberate cost
-trade, not a missing feature to patch: making the stream a Duplex was measured at
-+1.4 µs/req intrinsic and ×1.54 end-to-end `cpuPerReq` on a small GET.
+node's `res.stream` is a Duplex whose private `_writableState.highWaterMark`
+can be set by the application; `write()` compares the bytes handed over this
+turn against that bound, and `'drain'` fires on the next tick when the length
+reaches zero. h2lean now keeps a lightweight per-stream `_writableState` with
+the same knob plus length/needDrain bits; the compat response delegates
+`writableLength`, `writableNeedDrain` and `writableHighWaterMark` to it. The
+stream also reports `_writableState.ended` for the HEAD-push transcript. No
+Duplex base was added: one was measured at ~1.4 µs/req intrinsic and ×1.54
+end-to-end `cpuPerReq` (OPTIMIZATION.md item 41). The credit-driven drain and
+the highWaterMark-driven drain share one needDrain bit, so one stall owes one
+event. `test/upstream/compat-serverresponse-drain.test.js`,
+`test/upstream/backpressure.test.js`, `test/upstream/res-writable-properties.test.js`.
 
 ### 21. `connectionWindowSize` below 65535 changes the credit cadence
 
@@ -504,11 +512,265 @@ Each entry names the test that pins it; none changes the protocol verdict.
   **h2lean.** reports 6. **Why no fix.** The two stacks schedule the same pair
   in the opposite order; the protocol verdict is the same.
 
-## Minor, observed but not pinned
+## Divergences from the upstream port wave
 
-* For CONNECT without `:protocol`, node computes the request origin as
-  `undefined://…`; h2lean uses the session scheme. The origin is used for RFC
-  8336 421 handling, and no test reaches it with a CONNECT request.
-* Node validates request headers before request options; h2lean validates the
-  options first. Both reject the same calls, but the first error differs when a
-  call breaks two rules at once.
+Every value below was measured on a live node v26.12.1 server against the current
+h2lean in the same session. Every fact is pinned in the named
+`test/upstream/*.test.js` file; the `KNOWN DIVERGENCE` label in those tests is the
+transcript pin, not the explanation. No library change was made for any of them
+during the port: where no standing decision applies, the entry records the
+measurement for a maintainer decision rather than claiming a fix.
+
+### 26. An ended response cuts off an unconsumed request body
+
+**Scenario.** The server answers and ends the response while a large request body
+is still arriving and no handler reads it. Pinned in `large-file.test.js`
+(100,000,000-byte POST), `pipe.test.js` (262,144 bytes piped) and
+`timeout-large-write.test.js` (3,000,000 bytes with the reader paused).
+
+**Node.** Delivers all 100,000,000 bytes to the server stream before `'end'`,
+writes all 262,144 piped bytes with the stream's `'end'` after the response, and
+fires no server or stream timeout while the data is paused.
+
+**h2lean.** Delivers only 65,535 bytes at `'end'` (3/3 rounds, unchanged by a
+6,553,500-byte window setting), writes 0 or 65,535 piped bytes with `'end'`
+before the response, and fires one server timeout while paused (3/3).
+
+**Why no fix.** Recorded for a decision. The short write and the early end share
+the immediate `respond()`/`end()` read-side close; the timeout is on the same
+paused path. Changing either moves the teardown order covered by entries 4 and 8.
+
+### 27. A reset or bodyless answer leaves a different half open
+
+**Scenario.** A client resets before END_STREAM; a `statCheck` callback cancels a
+file send and starts 304; a handler answers 204/205/304 without calling `end()`;
+a 1 MB response is closed mid-window. Pinned in
+`reset-aborts-readable-not-drained.test.js`, `respond-file-304.test.js`,
+`respond-no-data.test.js` and `server-close-destroy-queued-body.test.js`.
+
+**Node.** The reset surfaces as `'aborted'`, `'finish'`, `'end'`, `'close'` on the
+read side; the cancelled 304 and the 204/205/304 answers end their streams;
+closing mid-body sends no RST_STREAM.
+
+**h2lean.** Emits only `'aborted'`, `'close'` with `destroyed` already true at
+`'aborted'` and no read-side `'finish'`/`'end'`; the cancelled 304 and the
+bodyless answers leave their streams open; closing mid-body sends RST_STREAM
+with `rstCode` 0.
+
+**Why no fix.** Recorded for a decision. The read side here is the same
+half-close/release machinery as entry 26, and adding the node events means changing
+when a stream is released, which the teardown traces in entry 8 cover.
+
+### 28. Local server-side errors are missing on teardown
+
+**Scenario.** A session is destroyed with code 7; a stream is reset with a
+non-clean code; a session is destroyed from a stream handler under load; a client
+socket is destroyed after close. Pinned in
+`propagate-session-destroy-code.test.js`, `server-rst-stream.test.js`,
+`server-session-destroy.test.js`, `session-destroy-stream-handler.test.js` and
+`socket-proxy-destroy.test.js`.
+
+**Node.** Emits server session and stream `'error'` (`ERR_HTTP2_SESSION_ERROR`,
+`"Session closed with error code 7"`, `rstCode` 7) before the closes; emits one
+`ERR_HTTP2_STREAM_ERROR` per non-clean reset code on the server stream; reports no
+error on a plain `session.destroy()` and leaves `client.socket === undefined`
+after close. Under 40 rounds of 8-stream sessions it emits zero errors.
+
+**h2lean.** Emits only `stream:close` and `session:close` locally; emits no reset
+error on the server stream; reports `Error/EPIPE "write EPIPE"` on plain destroy;
+under the same load emits 2–10 client `EPIPE` errors (count depends on the load).
+The proxy half of this entry is fixed: a saved proxy now throws
+`ERR_HTTP2_SOCKET_UNBOUND` after close and `session.socket` reads `undefined`, so
+`socket-proxy-destroy.test.js` agrees on every field. The remaining difference
+is the local error set; the client side agrees on every scenario.
+
+**Why no fix.** Recorded for a decision. A scratch probe also showed an
+`EBADF` session error when a close races a destroyed raw socket
+(`socket-close.test.js`); it is a race and is not pinned. The EPIPE count is
+load-dependent, so no stable expectation can be asserted.
+
+### 29. Error classes, codes and messages
+
+**Fixed against node v26.12.1.** Duplicate single-value fields and illegal
+connection fields throw `TypeError` with node's codes and messages; an
+out-of-range status throws `RangeError/ERR_HTTP2_STATUS_INVALID`;
+`server.setTimeout()` with a missing callback throws
+`TypeError/ERR_INVALID_ARG_TYPE`; a nested push reports node's
+`Error/ERR_HTTP2_NESTED_PUSH` message; and `maxOutstandingSettings` bounds
+pending SETTINGS on both halves. Session/stream/request `setTimeout` now
+validates `msecs` with node's `getTimerDuration` rules and the callback with
+`validateFunction`, in node's order (the raw delay is written to `.timeout`
+before validation), and the client-side callback is registered as a
+`once('timeout')` listener that actually fires. The large-write suppression in
+`callTimeout()` is implemented on the server: a write parked on credit with
+bytes sent since the last check refreshes the timer instead of firing it.
+The fatal nghttp2 errors on both halves are now a JS `NghttpError` with node's
+constructor name (`Error` as `name`), `code=ERR_HTTP2_ERROR`, measured `errno`
+(-524 flow control, -903 bad magic, -505 other protocol fatals) and the shaped
+`Error [ERR_HTTP2_ERROR]: ...` string; GOAWAY debug strings were corrected too.
+Pins: `timeouts.test.js`, `timeout-large-write*.test.js`,
+`util-nghttp2error.test.js`, `window-update-overflow.test.js`,
+`server-http1-client.test.js`, `too-many-settings.test.js`.
+
+**Remaining node value.** On a server-side pending-ACK storm the peer still
+sees a socket `EPIPE` before its GOAWAY(INTERNAL_ERROR) is read, where node's
+client reports session error 2.
+
+**Why no fix (remaining item).** That peer-visible error is the shared teardown
+race of entries 2 and 33; closing it means changing when the session drops its
+pending frames, not the cap itself.
+
+### 30. Header validation, connection fields and header views
+
+**Fixed against node v26.12.1.** An outbound `connection` field is dropped with
+node's `UnsupportedWarning` and the body is delivered; a bare `te: 'abc'` throws
+`TypeError/ERR_HTTP2_INVALID_CONNECTION_HEADERS` and only `te: 'trailers'` is
+accepted; `client.request()` accepts `:status`; `maxHeaderListPairs` and the
+`maxHeaderSize` alias are enforced; the client sends request pseudos in the
+caller's encounter order and an array-form `sentHeaders` keeps the caller's
+string `:status`. Receive-side nghttp2 filtering is implemented on both halves:
+control octets and DEL always drop a field, and leading/trailing SP or HTAB
+drops it only while `strictFieldWhitespaceValidation` is on (only boolean
+`false` relaxes). The CRLF-bearing `location` case therefore no longer reaches
+the h2lean client, and the strict/relaxed transcripts agree on both stacks.
+Pins: `server-set-header.test.js`, `util-headers-list.test.js`,
+`too-many-headers.test.js`, `too-large-headers.test.js`, `response-splitting.test.js`,
+`server-rfc-9113-client.test.js`, `server-rfc-9113-server.test.js`,
+`raw-headers*.test.js`.
+
+**Not established from a primary source.** The rules were read from node's
+bundled JS option slot and byte-level live probes, not from nghttp2's C source
+(it is not installed locally). Whitespace in field *names* and relaxed-mode
+pseudo-header values were not measured, so no verdict is claimed there; the
+`:protocol` hard-error check keeps both value edges regardless of the option.
+
+### 31. Return values and option validation on the API surface
+
+**Fixed against node v26.12.1.** `goaway()`, `ref()`/`unref()`, `destroy()` and
+`additionalHeaders()` return `undefined` while live and throw
+`ERR_HTTP2_INVALID_SESSION` after close where node does; `updateSettings()`
+returns `undefined` and the server exposes no public `settings`; `goaway()`
+validates all three arguments in node's order; a saved socket proxy throws
+`ERR_HTTP2_SOCKET_UNBOUND` after close; `session.timeout` is a plain property.
+The cleartext server now passes its options to `net.Server`, so
+`allowHalfOpen: true` reaches the server and every accepted socket. Numeric
+options are checked type-first: `unknownProtocolTimeout: new Date()` is
+`TypeError/ERR_INVALID_ARG_TYPE`, not the old hand-rolled `RangeError`, and
+`strictSingleValueFields: new Date()` reports node's `Received an instance of
+Date` wording. Pins: `server-shutdown-*.test.js`, `update-settings.test.js`,
+`session-unref.test.js`, `unbound-socket-proxy.test.js`,
+`session-timeout-cleared-on-close*.test.js`, `server-startup.test.js`,
+`createserver-options.test.js`.
+
+**Remaining.** No value from the earlier list is still different. The
+`server.timeout` getter is still absent (entry 16).
+
+### 32. Backpressure cadence and window state
+
+**Scenario.** An unread peer, tiny window updates, a local window change and
+unsolicited SETTINGS ACKs. Pinned in `stream-backpressure-unread-peer.test.js`,
+`window-size.test.js`, `server-setLocalWindowSize.test.js`,
+`settings-unsolicited-ack.test.js` and `backpressure.test.js`.
+
+**Fixed.** `write()`'s verdict now includes node's `length < highWaterMark ||
+length === 0` rule next to the credit stall, with a settable private
+highWaterMark and the matching deferred `'drain'` (entry 20). `effectiveLocalWindowSize`
+and the other window numbers already matched; the upstream comment's 33554432
+is stale on the measured binary.
+
+**Remaining node values.** Three corked 1024-byte writes are delivered as
+`[1024, 3072]` in two DATA events on node against four 1024-byte frames on
+h2lean; `outboundQueueSize` goes 1→2 after `setLocalWindowSize(2^20)` on node
+and stays 0 here; unsolicited SETTINGS ACKs are followed by a connection
+WINDOW_UPDATE on node and not here. The connection-window stall of entry 21
+also remains.
+
+**Why no fix.** The chunking is the staged batch of OPTIMIZATION.md item 15;
+the queue size is an internal counter h2lean does not maintain and upstream
+does not assert it; the trailing WINDOW_UPDATE is the C-layer credit cadence
+of entry 21.
+
+### 33. Wire and teardown frames
+
+**Scenario.** HEADERS after GOAWAY, a graceful `session.close()`, an oversized
+HEADERS frame with and without a prior peer GOAWAY, a destroy with pending
+writes, a file send aborted by the client and a response started in the same turn
+as a destroy. Pinned in `rst-stream-reentrancy.test.js`,
+`session-graceful-close.test.js`, `session-cleanup-on-nghttp2-goaway.test.js`,
+`session-cleanup-on-nghttp2-goaway-after-peer-goaway.test.js`,
+`session-destroy-pending-write.test.js`,
+`respond-with-file-connection-abort.test.js` and `respond-file-errors.test.js`.
+
+**Node.** Ignores HEADERS for streams 3/5/7 after `GOAWAY(0, NO_ERROR)`; a graceful
+server close emits no `'goaway'`; a response started with `additionalHeaders()`
+and then reset reaches the client as no informational event
+(`server-rst-before-respond.test.js`); an oversized HEADERS frame produces a session
+`ERR_HTTP2_ERROR / "Protocol error"` and `GOAWAY(last 0, code 6)` with the 20-byte
+debug string `"too large frame size"`, and after a peer GOAWAY it produces no
+session error or close, leaves the stream open and sends `GOAWAY(last 1, code 6)`
+with the same debug bytes; a destroy with pending writes sends SETTINGS plus a
+SETTINGS ACK and raises `ERR_HTTP2_SESSION_ERROR` for REFUSED_STREAM; a TCP abort
+mid-file reports `ECONNRESET` on the stream.
+
+**h2lean.** Opens those three streams; a graceful close emits two GOAWAYs (code
+0, last 0); the cancelled `additionalHeaders()` answer reaches the client as a
+`:status 123` `'headers'` event; the oversized frame produces
+`ERR_HTTP2_SESSION_ERROR / "frame larger than our advertised max frame size"`
+with 47-byte debug bytes (the last-stream id
+and code agree), and after a peer GOAWAY it closes the session and the stream; a
+destroy with pending writes sends only the initial SETTINGS and raises no error;
+the aborted file send reports `:status 200` and closes without an error. Both
+stacks write zero GOAWAYs in the pending-write shape — upstream's assertion of one
+is stale on v26.12.1. The same-turn HEADERS discard is entry 6.
+
+**Why no fix.** Recorded for a decision. The extra GOAWAY is the shared teardown
+shape of entry 2; the other frames are the outbound-staging decision of entry 6.
+Neither is a separate patch.
+
+### 34. Object and state shapes visible through the public API
+
+**Scenario.** `util.inspect` of a stream, the stream/session `state` snapshot,
+the compat response's writable properties, the internal `'connect'` listener
+count after `request()` and a pushed stream's `writableEnded`. Pinned in
+`stream-client.test.js`, `session-stream-state.test.js`,
+`res-writable-properties.test.js`, `request-remove-connect-listener.test.js` and
+`server-push-stream-head.test.js`.
+
+**Fixed by extending the shim (no Duplex base).** `util.inspect(stream)` names
+the class `Http2Stream` and shows `state`, `readableState` and `writableState`;
+the latter two are own data properties holding lightweight views (an
+`Object.defineProperties` version cost 305 ns/stream and ~390 ns/req and was
+replaced by plain assignment, OPTIMIZATION.md item 74). `request()` installs
+one internal `once('connect')` listener per connecting batch, a HEAD push
+reports `writableEnded === true` before `respond()`, and the compat response
+exposes `writableObjectMode`, `writableLength` and the writable HWM knob
+(entries 20/32). Note that `hasState` in `stream-client.test.js` matches the
+nested session field: h2lean's own `state` is a prototype getter, so that part
+of the assertion is weaker than node's own stream shape.
+
+**Remaining node values.** The server `state` value is 2 and the dynamic-table
+sizes are 57/65; h2lean reports 6 and 0/0 (all fields are numbers on both, so
+only the values are pinned as different).
+
+**Why no fix.** Those values are internal bookkeeping whose types, not values,
+are the compatibility target. Hard-coding node's constants would be a fake
+rather than behaviour.
+
+### 35. Options accepted but not acted on
+
+**Scenario.** The RFC 9113 whitespace option and the priority events. Pinned in
+`server-rfc-9113-client.test.js`, `server-rfc-9113-server.test.js` and
+`priority-event.test.js`.
+
+**Node.** `strict`/`relaxed` changes which whitespace-bearing fields reach the
+application (strict drops them on the client, relaxed exposes six on the
+server). Neither the server nor the client emits priority events on the
+measured binary.
+
+**h2lean.** The whitespace option is now acted on by both halves with the
+measured rules of entry 30. No priority events either.
+
+**Why no fix (remaining item).** The absence of priority events was measured
+only on v26.12.1; no named version gate exists for an older major that might
+emit them, so a test would pin a value it cannot justify across the supported
+range. Adding events node does not emit would invent behaviour, not close a gap.

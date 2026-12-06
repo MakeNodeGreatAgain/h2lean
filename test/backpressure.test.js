@@ -56,7 +56,7 @@ test('a reader that attaches late still gets every byte, in order', async (t) =>
 
 test('a body nobody reads stalls the sender, not the server', async (t) => {
   const srv = h2lean.createServer();
-  const window = srv.settings.initialWindowSize;
+  const window = srv._settings.initialWindowSize;
   const streams = new Map();
   srv.on('stream', (stream) => {
     streams.set(stream.id, stream);
@@ -141,7 +141,7 @@ test('closing a stream with an unread body returns its credit to the connection'
 test('pause() mid-body holds the sender; resume() delivers the rest intact', async (t) => {
   const payload = Buffer.alloc(300000, 0x7c);
   const srv = h2lean.createServer();
-  const window = srv.settings.initialWindowSize;
+  const window = srv._settings.initialWindowSize;
   const chunks = [];
   const seen = {};
   srv.on('stream', (stream) => {

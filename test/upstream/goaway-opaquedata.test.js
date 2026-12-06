@@ -12,7 +12,8 @@
 // never depends on a string encoding. The 'buffer' case now hands every arm a Buffer:
 // h2lean accepts Buffer/TypedArray opaque data and substitutes the highest received
 // stream id for a non-positive lastStreamID, as node's C++ layer does. The 'string'
-// case is kept as the explicit-id control; h2lean preserves its older string form.
+// case is kept as the explicit-id control; both arms now receive the Buffer,
+// matching node's validateBuffer rule on opaqueData.
 //
 // Node values pinned (read off the running v26.12.1 binary): with a Buffer reason and
 // lastStreamID 0 the client sees { code: 0, lastStreamID: 1, data: '0102030405',
@@ -40,7 +41,7 @@ const GOAWAY_SKIP = GOAWAY_CLOSE_DRAINS ? false
 
 const DATA = Buffer.from([0x1, 0x2, 0x3, 0x4, 0x5]);
 
-async function arm(serverLib, clientLib, lastStreamID, reasonKind) {
+async function arm(serverLib, clientLib, lastStreamID) {
   const facts = {
     serverStreams: 0,
     sessionErrors: [],
@@ -65,11 +66,9 @@ async function arm(serverLib, clientLib, lastStreamID, reasonKind) {
       }
     });
     session.on('close', () => {});
-    // node only accepts a view as opaqueData, so it gets the Buffer in both kinds;
-    // the 'string' control keeps h2lean's older string form.
-    const reason = serverLib === nodeHttp2 || reasonKind === 'buffer'
-      ? DATA : DATA.toString('latin1');
-    session.goaway(0, lastStreamID, reason);
+    // node's validateBuffer admits only ArrayBuffer views as opaqueData, and
+    // h2lean now applies the same rule.
+    session.goaway(0, lastStreamID, DATA);
     stream.respond();
     stream.end();
     stream.on('error', () => {});
@@ -144,7 +143,7 @@ const nodeFacts = {
 test('upstream: GOAWAY(0, 0, Buffer) carries opaque bytes on node', {
   skip: GOAWAY_SKIP
 }, async () => {
-  assert.deepStrictEqual(await arm(nodeHttp2, nodeHttp2, 0, 'buffer'), nodeFacts,
+  assert.deepStrictEqual(await arm(nodeHttp2, nodeHttp2, 0), nodeFacts,
     'read off the running v26.12.1 binary');
 });
 
@@ -154,7 +153,7 @@ test('upstream: all pairs carry a Buffer GOAWAY reason and substitute a zero id'
   for (const [serverLib, clientLib] of [
     [nodeHttp2, nodeHttp2], [h2lean, nodeHttp2], [nodeHttp2, h2lean], [h2lean, h2lean]
   ]) {
-    assert.deepStrictEqual(await arm(serverLib, clientLib, 0, 'buffer'), nodeFacts,
+    assert.deepStrictEqual(await arm(serverLib, clientLib, 0), nodeFacts,
       `client=${clientLib === h2lean ? 'h2lean' : 'node'} server=${serverLib === h2lean ? 'h2lean' : 'node'}`);
   }
 });
@@ -165,7 +164,7 @@ test('upstream: with lastStreamID 1 the opaque GOAWAY data agrees on all pairs',
   for (const [serverLib, clientLib] of [
     [nodeHttp2, nodeHttp2], [h2lean, nodeHttp2], [nodeHttp2, h2lean], [h2lean, h2lean]
   ]) {
-    const facts = await arm(serverLib, clientLib, 1, 'string');
+    const facts = await arm(serverLib, clientLib, 1);
     assert.deepStrictEqual(facts, nodeFacts,
       `client=${clientLib === h2lean ? 'h2lean' : 'node'} server=${serverLib === h2lean ? 'h2lean' : 'node'}`);
   }
