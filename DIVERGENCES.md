@@ -359,10 +359,6 @@ costs ~1.4 µs/req of intrinsic machinery (OPTIMIZATION.md item 41).
 `'finish'` on the stream object; h2lean's `EventEmitter` stream does not (see
 entry 5).
 
-### 16. `server.timeout` getter is absent
-
-`setTimeout()` is present; the getter is not.
-
 ### 17. `'ready'` is not emitted on a stream
 
 node emits it when the stream id is assigned. The upstream port also measured a
@@ -371,7 +367,16 @@ h2lean does not (`test/upstream/session-settings.test.js`).
 
 ### 18. Options accepted but ignored: `headerHintTimeout`/`headerHintSize`
 
-No 1xx informational-flood guard. `paddingStrategy` (0/1/2, with node's
+Not a divergence: node ignores these names too. A scan of every bundled JS
+entry in node v26.14.0 (`process.binding('natives')`) found no `headerHint`
+text, and `initializeOptions`/`validateSessionOptions` (internal/http2/core.js)
+copy unknown fields into the private options bag without reading them. Measured
+on a live node server sending eight `writeEarlyHints()` 103 blocks: the default
+server and servers created with `{ headerHintTimeout: 1, headerHintSize: 1 }`,
+with large values, and with wrong-typed or negative values all produced the
+same eight `103`s and final `200`, with no creation-time refusal. h2lean also
+accepts the names without acting on them, so there is no option-selected 1xx
+flood guard on either stack to implement. `paddingStrategy` (0/1/2, with node's
 8-octet-aligned and 255-octet-pad wire shapes) and `maxSessionMemory`
 (per-stream and retained-header budget with node's ENHANCE_YOUR_CALM refusal
 and callback-failure teardown) are implemented and documented in SECURITY.md.
@@ -662,8 +667,9 @@ Date` wording. Pins: `server-shutdown-*.test.js`, `update-settings.test.js`,
 `session-timeout-cleared-on-close*.test.js`, `server-startup.test.js`,
 `createserver-options.test.js`.
 
-**Remaining.** No value from the earlier list is still different. The
-`server.timeout` getter is still absent (entry 16).
+**Remaining.** No value from the earlier list is still different: the
+`server.timeout` property is now set to node's initial value and pinned by
+`test/idle-timeout.test.js`.
 
 ### 32. Backpressure cadence and window state
 

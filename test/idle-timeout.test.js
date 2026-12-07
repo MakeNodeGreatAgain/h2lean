@@ -123,6 +123,32 @@ async function ask(client, log) {
 const armSession = (ms, cb) => (session) => session.setTimeout(ms, cb);
 const armServer = (ms) => (session, srv) => srv.setTimeout(ms);
 
+test('server.timeout is a plain property with node\'s measured values', () => {
+  // node's Http2Server constructor (internal/http2/core.js) sets `this.timeout = 0`
+  // before any option handling, and setTimeout(msecs) writes the raw value back to
+  // that same property. Measured on a live node server: 0 fresh, 500 after
+  // setTimeout(500), 0 again after setTimeout(0). It is an own enumerable data
+  // property at each step, with no timeout accessor on the prototype.
+  const seen = [];
+  for (const impl of [nodeHttp2, h2lean]) {
+    const srv = impl.createServer();
+    const snapshot = () => {
+      const own = Object.getOwnPropertyDescriptor(srv, 'timeout');
+      const proto = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(srv), 'timeout');
+      return `${srv.timeout}|own:${!!own && own.enumerable && 'value' in own}|proto:${!!proto}`;
+    };
+    const steps = [snapshot()];
+    srv.setTimeout(500);
+    steps.push(snapshot());
+    srv.setTimeout(0);
+    steps.push(snapshot());
+    seen.push(steps.join(' '));
+  }
+  const want = '0|own:true|proto:false 500|own:true|proto:false 0|own:true|proto:false';
+  assert.strictEqual(seen[0], want, `node: ${seen[0]}`);
+  assert.strictEqual(seen[1], want, `h2lean: ${seen[1]} vs node: ${seen[0]}`);
+});
+
 test('a session timeout fires on silence and closes nothing', async () => {
   const got = [];
   for (const impl of [nodeHttp2, h2lean]) {

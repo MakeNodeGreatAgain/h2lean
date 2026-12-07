@@ -3,6 +3,11 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.24] - 2026-12-06
+### Fixed
+- `server.timeout` is an own enumerable data property initialized to 0 and written raw by
+  `setTimeout()`, with no prototype getter — a fresh server no longer reads `undefined`.
+
 ## [0.19.23] - 2026-12-05
 ### Measured
 - The `Decoder.str()` module slots from 0.19.21 are reverted. A re-run of the same real-decoder ABBA probe (`node bench/micro/probe-decoder-str-slots.js <slots-hpack.js> <object-hpack.js>`, 4096 fresh unique blocks, 200k decodes x5 interleaved rounds) on a confirmed-quiet CPU measured 819.2 against 819.3 ns/decode (+0.0%) and, in a second pass, 818.8 against 830.2 ns (+1.4% against the slots). The 0.19.21 numbers (~2950 -> ~2650 ns) were taken on a loaded host and do not reproduce: the allocation removal is real, but there is no measured speed win, so the slots are out and `str()` returns `{ value, p }` again. The probe stays committed as the instrument for this record. The client close-delivery changes of 0.19.21 (the `_tick` route and the direct `_trackClose` call) are parity and structure, not speed claims, and stay.
