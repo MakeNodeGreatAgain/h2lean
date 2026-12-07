@@ -14,14 +14,13 @@
 // client and server is torn down in a finally block and the generated `date`
 // response header is excluded from the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary): the file stream's
-// pipe() returns the request, the response status is 200 with an empty body,
-// 'file:end' arrives before 'stream:end' and the written file is exactly 262144
-// bytes, matching the source, in every observed round. The event order is
-// stream, response:200, req:end, file:end, req:close, stream:end, dest:finish,
-// with no errors. h2lean measured 0 or 65535 written bytes and 'stream:end'
-// before the response in every round below: the immediate end() closes the
-// readable half while at most one flow-control window has arrived.
+// Node values pinned on a live v26.14.0 server in the same session: the file
+// stream's pipe() returns the request, the response status is 200 with an empty
+// body, 'file:end' arrives before 'stream:end' and the written file is exactly
+// 262144 bytes, matching the source. The event order is stream, response:200,
+// req:end, file:end, req:close, stream:end, dest:finish, with no errors. h2lean
+// now matches every fact: responding and ending before the upload completes no
+// longer cuts the request's read half off at the first flow-control window.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -130,22 +129,9 @@ test('upstream pipe: a piped request body reaches the file writable in full', as
 
   assert.deepStrictEqual(native.events, [
     'stream', 'response:200', 'req:end', 'file:end', 'req:close', 'stream:end', 'dest:finish'
-  ], 'the event order was read off the running node binary');
+  ], 'the event order was read off the running node v26.14.0 binary');
   assert.deepStrictEqual(native.sizes, { source: SIZE, responseBody: 0, written: SIZE });
   assert.strictEqual(native.pipeReturn, true);
   assert.deepStrictEqual(native.errors, []);
-  assert.strictEqual(ours.pipeReturn, native.pipeReturn);
-  assert.deepStrictEqual(ours.errors, native.errors);
-  assert.deepStrictEqual(ours.sizes.source, native.sizes.source);
-  assert.deepStrictEqual(ours.sizes.responseBody, native.sizes.responseBody);
-  assert.strictEqual(ours.events[0], 'stream');
-  assert.strictEqual(ours.events.includes('response:200'), true);
-
-  // KNOWN DIVERGENCE: h2lean ends the readable half inside respond()/end(), so
-  // only the first flow-control window reaches the file (65535 of 262144 bytes,
-  // 5/5 rounds) and 'stream:end' precedes the response, while node keeps the
-  // readable half open until the peer's END_STREAM and writes the whole file.
-  assert.strictEqual(ours.sizes.written < native.sizes.written, true);
-  assert.strictEqual(ours.events.indexOf('stream:end') < ours.events.indexOf('response:200'), true);
-  assert.strictEqual(native.events.indexOf('stream:end') > native.events.indexOf('response:200'), true);
+  assert.deepStrictEqual(ours, native);
 });

@@ -14,12 +14,11 @@
 // bounded and every client/session is destroyed and the server closed in `finally`.
 // No `date` header takes part in the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-upstream-assign-lz.js and out/probe-lz-large-variants.js): 100000000
+// Node values pinned on a live v26.14.0 server in the same session: 100000000
 // bytes written, response body 'ok', request 'close' observed, and 100000000 bytes
-// delivered to the server stream at 'end'. h2lean matches the client-side facts but
-// delivers only 65535 bytes to the server stream when the response is ended before
-// the request body has arrived (KNOWN DIVERGENCE, pin below).
+// delivered to the server stream at 'end' even though respond()/end() ran before
+// the body arrived. h2lean now matches every fact: an unread request stays open
+// until the peer's END_STREAM, so the whole upload is delivered before 'end'.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -121,18 +120,6 @@ test('upstream large-file: a stream larger than one window completes', async () 
     serverBodyBytes: 100000000
   };
   assert.deepStrictEqual(native, expected,
-    'the large-window transfer was read off the running node v26.12.1 binary');
-
-  const shared = (fact) => ({
-    writtenBytes: fact.writtenBytes,
-    responseBody: fact.responseBody,
-    closed: fact.closed
-  });
-  assert.deepStrictEqual(shared(ours), shared(native));
-
-  // KNOWN DIVERGENCE: with the response ended before the request body has been
-  // consumed, h2lean stops delivering the request stream after the first 65535
-  // octets (measured: 65535), while node delivers all 100000000. Pin the rule on
-  // node's side and record that h2lean differs; do not bend the expectation.
-  assert.notDeepStrictEqual(ours.serverBodyBytes, native.serverBodyBytes);
+    'the large-window transfer was read off the running node v26.14.0 binary');
+  assert.deepStrictEqual(ours, expected);
 });

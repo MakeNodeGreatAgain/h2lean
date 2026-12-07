@@ -12,13 +12,13 @@
 // generated `date` header is compared. The probe is out/probe-upstream-ten.js
 // (mode reset-aborts).
 //
-// Node values pinned (read off the running v26.12.1 binary, 5/5 rounds): the
-// server stream emits aborted, finish, end, close in that order, with aborted
-// true at every event and destroyed false until close; no 'error' event fires.
-// The client stream emits aborted then close. Upstream's no-end/no-finish and
-// error assertions do not hold on this binary. h2lean emits only aborted then
-// close, has destroyed true already at 'aborted', and likewise has no server
-// 'error' event. The difference is pinned below as a KNOWN DIVERGENCE.
+// Node values pinned on a live v26.14.0 server in the same session: the server
+// stream emits aborted, finish, end, close in that order, with aborted true at
+// every event and destroyed false until close; no 'error' event fires. The
+// client stream emits aborted then close. Upstream's no-end/no-finish and error
+// assertions do not hold on this binary. h2lean now matches every fact: a clean
+// peer reset before END_STREAM runs the read half's teardown through both ends
+// of the stream, while the public destroyed bit waits for 'close'.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -111,16 +111,6 @@ test('upstream RST before END_STREAM: event order on server and client', async (
     errors: []
   };
   assert.deepStrictEqual(native, expected,
-    'the event order was read off the running node binary');
-
-  // KNOWN DIVERGENCE: h2lean's read side emits neither 'finish' nor 'end' on a
-  // reset, and marks the stream destroyed at 'aborted'. Both stacks agree on
-  // the client sequence and on the absence of a server 'error' event.
-  assert.deepStrictEqual(ours.serverEvents, [
-    { event: 'aborted', error: null, aborted: true, destroyed: true },
-    { event: 'close', error: null, aborted: true, destroyed: true }
-  ]);
-  assert.deepStrictEqual(ours.atAborted, { aborted: true, destroyed: true });
-  assert.deepStrictEqual(ours.clientEvents, expected.clientEvents);
-  assert.deepStrictEqual(ours.errors, []);
+    'the event order was read off the running node v26.14.0 binary');
+  assert.deepStrictEqual(ours, expected);
 });

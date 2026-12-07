@@ -1830,13 +1830,17 @@ test('maxSessionMemory: node bounds stream records, h2lean bounds the bytes it h
   // small scratch buffers, far below even a 1 MB cap, so the whole flood is
   // accepted with no refusal and no teardown. This is the deliberate deviation
   // from node's fixed per-stream charge, recorded in DIVERGENCES.md.
+  // No reset reaches the peer at all: the handler's res.end() does not close the
+  // read half of a request whose body never arrives, and node sends no
+  // RST_STREAM at socket close for such live streams either (measured on a live
+  // v26.14.0 server with the same arm, tools/probe-teardown-rst.js: 0 resets on
+  // both stacks at 5 and at 50 streams). This is the deliberate deviation from
+  // node's fixed per-stream charge, recorded in DIVERGENCES.md.
   const ours = await memoryRun(h2lean, 1, 2000);
   assert.strictEqual(ours.accepted, 2000,
     `h2lean: no sizeof() proxy is charged per stream, got ${ours.accepted}`);
-  // The only resets are the NO_ERROR ones the teardown sends for streams that
-  // were still live when the probe closed the socket; none is a memory refusal.
-  assert.deepStrictEqual([...new Set(ours.rst)], ['NO_ERROR'],
-    `h2lean: no stream is refused for memory, got ${[...new Set(ours.rst)].join(',')}`);
+  assert.deepStrictEqual(ours.rst, [],
+    `h2lean: no stream is refused or reset for memory, got ${ours.rst.join(',')}`);
   assert.deepStrictEqual(ours.goaway, [], 'h2lean: no GOAWAY');
   // ECONNRESET is the probe closing the socket, not a protocol failure.
   assert.ok(!ours.errors.some((e) => e.includes('ERR_HTTP2')),

@@ -3,6 +3,17 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.21.2] - 2026-12-07
+### Fixed
+- An unread request body stays open until the peer's END_STREAM or reset: answering and
+  ending the response no longer cuts the read half off at the first flow-control window
+  (a 100 MB unread POST and a 262144-byte pipe are delivered in full), a clean peer
+  `RST_STREAM(NO_ERROR)` before END_STREAM runs node's both-halves teardown (`aborted`,
+  `finish`, `end`, `close`, with `destroyed` false until the last), and the stream's
+  `setTimeout()` is its own handle that refreshes while a body is parked on credit. The
+  ~2000 `RST_STREAM(NO_ERROR)` the server used to send at socket close for live streams
+  whose body never arrives are gone — node sends none.
+
 ## [0.21.1] - 2026-12-07
 ### Fixed
 - Bodyless statuses 204, 205 and 304 (including a 304 started from a cancelled

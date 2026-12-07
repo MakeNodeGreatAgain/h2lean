@@ -168,16 +168,27 @@ that an error code a peer cannot act on matches octet for octet.
 
 ### 8. Teardown event order
 
-For a request the application never read, node emits `req`'s `'end'`/`'close'`
-before the response finishes; h2lean emits them as the stream is torn down.
-All events fire; the order within the teardown turn differs. Documented in
-`lib/server/compat.js` and tolerated in `test/event-order.test.js` by exactly
-two allowances: the compat teardown tail is compared as a sorted **set**
-(`TEARDOWN_IGNORED` is empty — every event is present on both sides), and
-`normalize()` collapses a **repeated** `session.goaway`, because node's
-already-destroyed session never reports the peer's echo of ours while h2lean
-is still reading it. Nothing else in any trace is forgiven; adding a third
-rule needs a reason written next to it.
+The read-side teardown orders that this record used to tolerate now match node,
+measured on a live v26.14.0 server in the same session:
+
+* a clean `RST_STREAM(NO_ERROR)` before END_STREAM gives the server stream
+  `'aborted'`, `'finish'`, `'end'`, `'close'`, with `destroyed` false until the
+  last one (`test/upstream/reset-aborts-readable-not-drained.test.js`);
+* a body piped into a file while the response has already ended gives
+  `stream`, `response:200`, `req:end`, `file:end`, `req:close`, `stream:end`,
+  `dest:finish` on both stacks (`test/upstream/pipe.test.js`).
+
+One order was NOT moved by that work and stays as an allowance, not a new one:
+in the compat handler that answers without reading a body, node reports
+`req:end`, `req:close`, `res:finish`, `res:close`, while h2lean reports the
+response pair first. Every event is still present on both sides; matching it
+means moving the compat response's `'finish'` from `end()` to the stream close
+and belongs to a separate change. `test/event-order.test.js` therefore still
+compares the compat teardown tail as a sorted **set** (`TEARDOWN_IGNORED` is
+empty) and still collapses a **repeated** `session.goaway` in `normalize()`,
+because node's already-destroyed session never reports the peer's echo of ours
+while h2lean is still reading it. Nothing else in any trace is forgiven; adding
+a third rule needs a reason written next to it.
 
 ### 9. Which guard refuses a second `sendTrailers()` in the turn of the first
 
@@ -560,29 +571,38 @@ transcript pin, not the explanation. No library change was made for any of them
 during the port: where no standing decision applies, the entry records the
 measurement for a maintainer decision rather than claiming a fix.
 
-### 26. An ended response cuts off an unconsumed request body
+### 26. An ended response cutting off an unconsumed request body: resolved
 
 **Scenario.** The server answers and ends the response while a large request body
-is still arriving and no handler reads it. Pinned in `large-file.test.js`
-(100,000,000-byte POST), `pipe.test.js` (262,144 bytes piped) and
-`timeout-large-write.test.js` (3,000,000 bytes with the reader paused).
+is still arriving and no handler has read it yet. Pinned in
+`test/upstream/large-file.test.js` (100,000,000-byte POST), `test/upstream/pipe.test.js`
+(262,144 bytes piped) and the timeout pins in `test/unread-body-timeout.test.js`.
 
-**Node.** Delivers all 100,000,000 bytes to the server stream before `'end'`,
-writes all 262,144 piped bytes with the stream's `'end'` after the response, and
-fires no server or stream timeout while the data is paused.
+**Node, measured on a live v26.14.0 server in one session.** Delivers all
+100,000,000 bytes to the server stream before `'end'`, writes all 262,144 piped
+bytes with the stream's `'end'` after the response, and sends no RST_STREAM when
+the peer eventually ends the request. On timeouts, the earlier note in this entry
+was wrong: a body arriving slowly refreshes both timers and then produces ONE
+server and ONE stream timeout when it goes quiet (measured 903 ms with a 300 ms
+timeout on both); a reader that pauses past the deadline produces both at the
+deadline (306 ms). Only a HEADERS-only request that never sends a body and is
+auto-closed after the answer gives a server timeout alone (303 ms). A long
+RESPONSE write paused by its reader still produces neither
+(`test/upstream/timeout-large-write.test.js`).
 
-**h2lean.** Delivers only 65,535 bytes at `'end'` (3/3 rounds, unchanged by a
-6,553,500-byte window setting), writes 0 or 65,535 piped bytes with `'end'`
-before the response, and fires one server timeout while paused (3/3).
+**h2lean now matches every one of those facts.** The unread-request auto-close
+re-checks the read state in its deferred turn, as node's `Http2Stream[kMaybeDestroy]`
+does: a DATA frame in the same read batch as the answer makes the stream a reader,
+so the read half stays open until the peer's END_STREAM or a reset. The stream's
+`setTimeout()` is its own handle now (node's `setStreamTimeout` emits on the
+stream, not on the session), with node's write-in-progress refresh on a body
+parked on credit. Entry 10's credit guard and the `_heldCost()` ceiling are
+unchanged; entry 4's graceful-close predicate still sees the live stream.
 
-**Why no fix.** Recorded for a decision. The short write and the early end share
-the immediate `respond()`/`end()` read-side close; the timeout is on the same
-paused path. Changing either moves the teardown order covered by entries 4 and 8.
+### 27. A reset or bodyless answer leaves a different half open: resolved
 
-### 27. A reset or bodyless answer leaves a different half open (partly resolved)
-
-**A3/A4 — resolved against node v26.14.0.** Two of the four shapes in the original
-scenario are fixed; the client-reset read side below stays open.
+**All four shapes are fixed against node v26.14.0.** A3/A4 covered the two answer
+shapes; A1/A2 below cover the two read-side shapes.
 
 *Bodyless answers.* node's `respond()` calls `end()` for 204, 205 and 304
 (`internal/http2/core.js`, `HTTP_STATUS_NO_CONTENT`/`RESET_CONTENT`/`NOT_MODIFIED`),
@@ -606,14 +626,17 @@ Measured wire on both stacks: SETTINGS, ACK, HEADERS, then four DATA frames of
 `destroy()` wins that race. `test/upstream/server-close-destroy-queued-body.test.js`
 asserts the node-measured wire.
 
-**Remaining (A1/A2).** A client resets before END_STREAM: node surfaces the reset as
-`'aborted'`, `'finish'`, `'end'`, `'close'` on the read side; h2lean emits only
-`'aborted'`, `'close'`, with `destroyed` already true at `'aborted'` and no read-side
-`'finish'`/`'end'`. Pinned in `reset-aborts-readable-not-drained.test.js`. This is
-entry 26's read-half/credit machinery: the response already closes h2lean's read
-half at respond() time, while node keeps reading until the peer's END_STREAM or RST.
-Adding those events changes when a stream is released, which the teardown traces in
-entry 8 cover; it is the next stage, not a blind fix.
+*Peer reset before END_STREAM.* With a response started and no body parked on
+credit, node surfaces a clean `RST_STREAM(NO_ERROR)` as `'aborted'`, `'finish'`,
+`'end'`, `'close'` on the read side: `destroyed` is false at the first three and
+`writableFinished` is true from `'finish'` on. A non-clean code or a body still
+parked on credit keeps node's shorter `'aborted'`/`'close'` (or `'error'`)
+teardown. h2lean now runs the clean case through both halves of its stream and
+holds the public `destroyed` bit back until `'close'`. Measured on a live v26.14.0
+server and pinned in `test/upstream/reset-aborts-readable-not-drained.test.js`
+and the `'reset'` traces of `test/event-order.test.js`. This was entry 26's
+read-half timing: the stream is released on the peer's END_STREAM or reset, not
+when the answer is framed.
 
 ### 28. Load-dependent EPIPE on local teardown
 
