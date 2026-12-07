@@ -9,7 +9,7 @@
 // may still let the peer finish the current window before the first read. So
 // the pin is the forwarded state and the bounded credit, not "no bytes arrive
 // while paused". Stream grants stay in half-window steps; the connection grant
-// may be larger than node's, which is recorded in DIVERGENCES.md entry 10.
+// may be larger than node's, which is recorded in DIVERGENCES.md entry 21.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

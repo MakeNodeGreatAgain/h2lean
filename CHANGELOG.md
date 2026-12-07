@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.21.3] - 2026-12-07
+### Changed
+- `DIVERGENCES.md` now holds only gaps that are still open. The nine entries whose gaps were fixed (2's second GOAWAY, 4, 10, 11, 18, 26, 27, 30, 31) and the fixed paragraphs inside eight others are gone; the fixes stay recorded in this changelog and in git history. Entry 2 is rewritten around its two remaining gaps (the first GOAWAY's code and debug string, and the N−1 resets), entry 11's remaining caller-array difference moved to entry 34, and the two comments that pointed at entry 10 now point at entry 21. No behaviour change.
+
 ## [0.21.2] - 2026-12-07
 ### Fixed
 - An unread request body stays open until the peer's END_STREAM or reset: answering and
