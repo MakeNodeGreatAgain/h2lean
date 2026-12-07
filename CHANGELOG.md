@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.20.0] - 2026-12-06
+### Added
+- The `'ready'` event on streams, emitted when the stream id is assigned: inside the server
+  stream constructor, before the nextTick `'stream'` delivery, and on the client when a
+  request made while the session is still connecting receives its id — node's order
+  (measured: `client:connect(pending=true)` → `stream:ready(id=1, pending=true)` on both
+  stacks).
+
 ## [0.19.25] - 2026-12-06
 ### Fixed
 - A gracefully closing session whose last answer is still in flight now finishes when the

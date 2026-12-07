@@ -359,15 +359,9 @@ methods/getters over the hand-rolled core. `util.inspect` shows node's
 own data properties holding lightweight views (entry 34). Deliberate: a Duplex base
 costs ~1.4 µs/req of intrinsic machinery (OPTIMIZATION.md item 41).
 `on('data'/'end')`, `pause/resume`, `write/end`, `setTimeout`, `priority`,
-`sendTrailers` all work. A related observable: node's `Http2Stream` emits
-`'finish'` on the stream object; h2lean's `EventEmitter` stream does not (see
-entry 5).
-
-### 17. `'ready'` is not emitted on a stream
-
-node emits it when the stream id is assigned. The upstream port also measured a
-client stream on a session with a pending SETTINGS ACK: node emits `'ready'`,
-h2lean does not (`test/upstream/session-settings.test.js`).
+`sendTrailers` all work. node's `Http2Stream` emits `'finish'` on the stream
+object; h2lean's stream emits it too, queued on the writable-side finish
+(`lib/server/Http2ServerStream.js`).
 
 ### 18. Options accepted but ignored: `headerHintTimeout`/`headerHintSize`
 
