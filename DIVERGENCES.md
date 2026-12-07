@@ -198,11 +198,32 @@ reordering of node's own guards, which then gets the after-`'close'` case
 wrong. Pinned as two explicit expectations in `test/upstream/trailers.test.js`
 rather than folded into a general tolerance.
 
-### 10. `req.pause()`/`req.read()` do not slow the peer down
+### 10. `req.pause()`/`req.read()` backpressure: resolved
 
-Stream credit is released as the buffered body is consumed and connection
-credit in half-window steps, not per `read()`. Documented in
-`lib/server/compat.js`; closing it would need partial credit accounting.
+**Fixed against node v26.14.0.** node's compat request subscribes to its own
+'pause'/'resume' events and forwards them to `stream.pause()`/`stream.resume()`
+(`internal/http2/compat.js:168,337-338`); the stream's `readStop()`/`readStart()`
+is what stops credit for bytes the application has not taken. h2lean now does
+the same in `lib/server/compat.js`: two module-level handlers subscribed once
+in the request constructor, guarded by `_closed`/`destroyed`, call the
+stream's `pause()`/`resume()`. Measured with a raw-socket client against both
+live servers (`tools/probe-partial-credit.js`, pinned by
+`test/compat-partial-credit.test.js`): `req.stream.isPaused()` is true in the
+handler that just called `req.pause()` on both stacks and false again after
+`req.resume()`; a paused request delivers no body events outside its explicit
+`read()` calls, and stream credit is granted in chunks of at least a half-window.
+Before the change the h2lean arm reported `isPaused() === false` at the pause
+and kept pushing into the compat request's buffer until its high-water mark.
+Credit granted before the pause still lets the peer finish the current window
+(node sent 32768 more octets, h2lean 63488), so "no bytes arrive while paused"
+is not node's behaviour and is not pinned.
+
+**Remaining node values.** In that upload h2lean releases one connection
+WINDOW_UPDATE of 63488 octets at the pause where node sends 32768, and node
+grants three pairs after the first 1024-byte read where h2lean grants one.
+Neither is per-`read()` accounting: both follow the session's read batching and
+nghttp2's credit cadence (entry 21). The test pins only the shared floor -- a
+half-window per grant -- rather than a count.
 
 ### 11. A caller that mutates its headers object after `respond()` sees the mutation in h2lean's `sentHeaders`, not in node's
 
@@ -260,7 +281,7 @@ break the other, so this stays a documented divergence.
 
 `npm run spec` prints three buckets and the middle one ("both (n) — node
 deviates too, parity keeps it") is the one that gets read as a bug list. Four
-arms sit in it over h2c and six over TLS on the run in `out/spec-final2.txt`;
+arms sit in it over h2c and six over TLS on the latest full `npm run spec` run;
 the count moves because two of them are a race (entry 14). h2spec 2.6.0 was
 written against RFC 7540: three of the four check wording RFC 9113 changed and
 the fourth checks a rule RFC 9113 dropped, so the tool's expectation is not
@@ -312,8 +333,7 @@ answered in between, the answer closed the stream, and the late `DATA` lands on
 a closed stream, where RFC 9113 §5.1 lets the endpoint discard it; the tool's
 wait for the error then times out. The report of a failing run says which of
 the two happened: its last event is the answer's 14-octet `DATA` frame, i.e.
-the server had answered and the frame was discarded. Measured with
-`out/probe-h2spec-51.js` (local scratch; both frames in one write versus two
+the server had answered and the frame was discarded. Measured with a throwaway probe (both frames in one write versus two
 writes, six rounds each): the two shapes do not separate on loopback —
 back-to-back writes land in one segment — and the run that separates them is a
 delay between the writes (`tools/probe-inbound-limits.js` case U1 with

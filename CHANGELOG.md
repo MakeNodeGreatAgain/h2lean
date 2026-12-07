@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.20.2] - 2026-12-06
+### Fixed
+- A paused compat request stops the peer's stream credit: `req.pause()`/`req.resume()`
+  forward to the stream, so a paused request slows the peer instead of buffering to its
+  high-water mark. h2lean still releases one whole connection `WINDOW_UPDATE` per read
+  batch where node sends half-window steps — recorded in `DIVERGENCES.md`, not fixed.
+
 ## [0.20.1] - 2026-12-06
 ### Fixed
 - A bodyless `end()` on a stream that never responded frames nothing — no 200 with an
