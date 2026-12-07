@@ -76,33 +76,37 @@ as entry 2. `close()` before connect *was* aligned (its `'connect'`/`'close'`
 order is pinned in `test/upstream/client-shutdown-before-connect.test.js`);
 `destroy()` was deliberately left alone.
 
-### 4. Graceful close: who is allowed to finish it
+### 4. Graceful close: resolved
 
-h2lean's predicate is
-`_liveStreams === 0 && _outLen === 0 && _frozenLen === 0` (bytes handed to the
-socket with the write callback still owed) and it is re-run at `close()` and on
-a stream teardown. node's is `handle.hasPendingData()` — bytes still inside
-nghttp2, which its own write path drains before returning — re-run from
-`Http2Stream`'s teardown in a `setImmediate` ("Delay with setImmediate so we
-don't do it on the nghttp2 stack") and from nghttp2's
-`ongracefulclosecomplete`. The consequence is measured, not theoretical:
-close a session whose last stream is then answered normally, with a peer that
-says nothing back, and node destroys it within milliseconds while h2lean sits
-with live streams 0, queued bytes 0 and the callback delivered — forever
-(`test/goaway.test.js` pins both arms; `tools/probe-stream-teardown.js`, case
-`request-ended`, prints it). Two fixes were tried and both were measured, so
-this is a decision and not an oversight: re-checking inside `_onWritten` costs
-seventeen event-order traces that agree with node today, and the node-faithful
-deferred version (`setImmediate`) still costs seven — the session's `'close'`
-then goes out before the peer's. The third option is the structural one:
-node's `finishSessionClose` **does not destroy the socket of a gracefully
-closing session** — it ends it, `resume()`s it and waits for the peer, and
-`session.destroyed` is a state flag set in `closeSession()`, not a statement
-about the socket. h2lean still conflates the two: the socket teardown now has
-node's shape (end, then destroy after the flush — AGENTS.md §8, anchor 15), but
-the read side does not, so the peer's answer to our GOAWAY cannot arrive. What
-is missing here is the predicate, not the teardown: nothing re-runs
-`_maybeFinishClose()` once the last stream has answered.
+The gap was liveness, not wire shape: with the last stream answered normally and
+a peer that never answered our GOAWAY, h2lean sat closed-but-alive. Its predicate
+(`_liveStreams === 0 && _outLen === 0 && _frozenLen === 0 && _stageLen === 0`)
+was re-run at `close()` and on stream teardown, but the last answer's bytes were
+still in flight at both points and nothing looked again when the write callback
+landed. node's mechanism, read from its bundled JS: `close()` sets
+`SESSION_FLAGS_CLOSED`, sends GOAWAY, calls `handle.setGracefulClose()` and then
+`[kMaybeDestroy]()`; the predicate is `!closed || streams.size || pendingStreams.size
+|| handle.hasPendingData()`, with `ongracefulclosecomplete` bound to
+`[kMaybeDestroy]` for nghttp2's deferred re-check once pending data drains and a
+`setImmediate` re-check in `Http2Stream`'s teardown. Its `finishSessionClose`
+ends and `resume()`s the socket of a gracefully closing session, waits for the
+peer and emits session `'close'` on socket `'close'`; it only destroys the socket
+when `!session.closed`.
+
+h2lean now asks for one deferred re-check when the predicate finds that only
+bytes stand between a closed session and its completion, and consumes it in the
+write path after the batch has been handed over — not on every write callback,
+not through `setImmediate`. `destroy()` on a closed session ends and resumes the
+socket rather than destroying it, which keeps session `'close'` behind both the
+server's and the peer's answer. Measured with `tools/probe-stream-teardown.js`,
+case `request-ended` with `session.close()` after the response: before, h2lean
+reported `session=true/false`, `fin=false`, `writable=true`; after, both arms
+report `session=true/true`, `fin=true`, `writable=false` within the probe's
+250 ms window. `test/goaway.test.js` pins both arms; all twelve event-order
+traces stay green (the two rejected shapes recorded here cost seventeen and
+seven traces respectively). The remaining wire difference is that node
+sends a second GOAWAY when its graceful close completes; that is not a liveness
+gap. The unread-stream cases in the same probe stay as documented in entry 8.
 
 ### 5. An `end()` with no body on a stream that never responded
 

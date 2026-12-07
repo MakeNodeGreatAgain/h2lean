@@ -223,32 +223,21 @@ async function silentPeerDrain(impl) {
   return got;
 }
 
-// KNOWN DIVERGENCE, not an endorsement: this is the silent-peer case of AGENTS.md §10
-// ("Graceful close: who is allowed to finish it"). The request is complete, the session is
-// closed, the last stream is answered normally, and the peer says nothing back. h2lean then
-// sits with nothing left to carry -- live streams 0, queued bytes 0, write callback delivered
-// -- and is never let go, because the only events that re-run the closing predicate are a
-// stream teardown that has already happened while bytes were still owed, and the peer's answer
-// that is never coming. node destroys it within milliseconds of the answer and does so on
-// every run, so this is a state the two stacks reach rather than a race;
+// A closing session whose last stream answered normally is let go even when the peer never
+// answers our GOAWAY. The request is complete, the stream has dropped, and the only thing that
+// deferred the close was the bytes of the answer itself. node's nghttp2 calls
+// ongracefulclosecomplete once those bytes drain; h2lean re-runs the deferred predicate once
+// from that write's completion. Both arms then report destroyed=true and the peer reads a FIN.
 // `tools/probe-stream-teardown.js`, case `request-ended` with `session.close()` after the
-// response, prints it for both stacks.
-//
-// Pinned in this shape rather than as a passing parity test on purpose: the fix is the decision
-// recorded in §10 (re-check the close once our own write has landed, or separate the `destroyed`
-// flag from the socket teardown the way node's finishSessionClose does), and both cost event-order
-// traces that agree with node today. When that decision is taken, the h2lean arm below becomes
-// node's shape and the second assertion has to be rewritten to want it.
-test('a closing session whose last stream answered is not let go when the peer says nothing', async () => {
+// response, prints the same shape for both stacks.
+test('a closing session whose last stream answered is let go when the peer says nothing', async () => {
   const got = await Promise.all([silentPeerDrain(nodeHttp2), silentPeerDrain(h2lean)]);
-  assert.deepStrictEqual(got[0], {
+  const want = {
     afterClose: { closed: true, destroyed: false, peer: [] },
     afterStream: { closed: true, destroyed: true, peer: ['fin'] }
-  }, `node: ${JSON.stringify(got[0])}`);
-  assert.deepStrictEqual(got[1], {
-    afterClose: { closed: true, destroyed: false, peer: [] },
-    afterStream: { closed: true, destroyed: false, peer: [] }
-  }, `h2lean, as it behaves today: ${JSON.stringify(got[1])}`);
+  };
+  assert.deepStrictEqual(got[0], want, `node: ${JSON.stringify(got[0])}`);
+  assert.deepStrictEqual(got[1], want, `h2lean ${JSON.stringify(got[1])} vs node ${JSON.stringify(got[0])}`);
 });
 
 // One live server session, handed to `act` after a request has arrived on it. The request is

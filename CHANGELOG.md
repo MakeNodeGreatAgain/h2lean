@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.19.25] - 2026-12-06
+### Fixed
+- A gracefully closing session whose last answer is still in flight now finishes when the
+  write lands, instead of sitting closed-but-alive behind a peer that never answers the
+  GOAWAY; `destroy()` on a closed session ends and resumes the socket, keeping the
+  session's `'close'` behind the peer's answer.
+
 ## [0.19.24] - 2026-12-06
 ### Fixed
 - `server.timeout` is an own enumerable data property initialized to 0 and written raw by
