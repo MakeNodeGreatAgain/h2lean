@@ -3,6 +3,15 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.20.1] - 2026-12-06
+### Fixed
+- A bodyless `end()` on a stream that never responded frames nothing — no 200 with an
+  empty DATA/ES on the wire; a body of any length, including `''` and an empty Buffer,
+  still counts as a write and starts the response.
+- Local server-side errors on teardown: `destroy(code)` builds `ERR_HTTP2_SESSION_ERROR`
+  for a non-zero numeric code, and stream teardown synthesizes `ERR_HTTP2_STREAM_ERROR`
+  for every non-clean reset code except `NO_ERROR` and `CANCEL`.
+
 ## [0.20.0] - 2026-12-06
 ### Added
 - The `'ready'` event on streams, emitted when the stream id is assigned: inside the server

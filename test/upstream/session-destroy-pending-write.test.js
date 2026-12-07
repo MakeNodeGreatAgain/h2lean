@@ -25,9 +25,9 @@
 // records 'socket.finish' then 'close', and only an error from REFUSED_STREAM is emitted
 // on the session. The socket receives two frames: a SETTINGS (type 4, no ACK) and a
 // SETTINGS ACK (type 4, flag 1), both length 0; zero GOAWAY frames. h2lean agrees on the
-// synchronous destroy, stream 'close' and frame finish, but writes only the initial
-// SETTINGS and emits no session error for REFUSED_STREAM — both are KNOWN DIVERGENCES
-// recorded below and in the report.
+// synchronous destroy, the stream and session errors for REFUSED_STREAM, and frame finish;
+// it writes only the initial SETTINGS. The missing SETTINGS ACK is the remaining
+// KNOWN DIVERGENCE, recorded below.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -154,12 +154,14 @@ test('upstream session-destroy-pending-write: node flushes settings, no GOAWAY',
 test('upstream session-destroy-pending-write: h2lean transcript', async () => {
   for (const [code, deferDestroy] of COMBINATIONS) {
     const ours = await arm(h2lean, code, deferDestroy);
-    // KNOWN DIVERGENCES: only the initial SETTINGS is written (node also writes a SETTINGS
-    // ACK), and a REFUSED_STREAM destroy raises no error on either the stream or session.
+    // KNOWN DIVERGENCE: only the initial SETTINGS is written; node also writes a
+    // SETTINGS ACK. The error verdicts now agree with node on both arms.
     assert.deepStrictEqual(ours, {
-      streamEvents: ['stream', 'close'],
+      streamEvents: code === 0
+        ? ['stream', 'close']
+        : ['stream', 'error:ERR_HTTP2_SESSION_ERROR', 'close'],
       sessionEvents: ['socket.finish', 'close'],
-      errors: [],
+      errors: code === 0 ? [] : ['session:ERR_HTTP2_SESSION_ERROR'],
       goaways: [],
       frames: [{ type: 4, flags: 0, length: 0 }],
       pendingWasFunction: true,

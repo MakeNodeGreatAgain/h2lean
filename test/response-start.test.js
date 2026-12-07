@@ -8,9 +8,9 @@
 //     a stream that has no headers yet is not a cosmetic ordering difference: RFC 9113 8.1 puts
 //     the response HEADERS before any content, so a strict peer has nothing to attach the DATA
 //     to. h2lean used to queue the body first and answer the headers after it.
-//   * an end() with NO body at all is where the two stacks part company: node puts nothing on
-//     the wire and leaves headersSent false, while h2lean answers 200 with an empty DATA/ES.
-//     Pinned below as a KNOWN DIVERGENCE, with the reason in AGENTS.md section 10.
+//   * an end() with NO body at all puts nothing on the wire on either stack and leaves
+//     headersSent false: the writable side finishes and the stream goes with the connection.
+//     A body of zero octets still goes through write() and starts the response.
 //   * node also closes a stream whose request body nobody read (RST_STREAM(NO_ERROR) after the
 //     response). That is the second open item of section 10, so the transcripts here compare
 //     the response frames and record the reset separately.
@@ -190,20 +190,17 @@ test('an explicit respond() is left alone', async () => {
   assert.strictEqual(got[1].wire, got[0].wire, `h2lean: ${got[1].wire}`);
 });
 
-test('KNOWN DIVERGENCE: end() with no body answers 200 where node says nothing', async () => {
-  // node finishes the writable side without the response ever starting: no HEADERS, no DATA,
-  // no END_STREAM, and headersSent stays false -- the stream is let go only when the connection
-  // is. h2lean answers a plain 200 with an empty DATA/ES instead, and the response that started
-  // also arms the unread-request auto-close: RST(0) follows the empty answer, where node has
-  // nothing to close and nothing on the wire at all. The divergence is the answer itself
-  // (recorded in AGENTS.md §10); the RST(0) behind it is node's own auto-close rule.
+test('end() with no body starts no response and leaves the stream open', async () => {
+  // Both stacks finish the writable side without ever starting a response: no HEADERS, no
+  // DATA, no END_STREAM and no unread-request RST, with headersSent false. The stream is
+  // released with the connection, not by end(). A body of zero octets is different -- ''
+  // and an empty Buffer go through write() and do start the response (out/probe-end-empty.js).
   const got = await both((stream) => {
     stream.end();
   });
   assert.strictEqual(got[0].wire, '(nothing)', `node: ${got[0].wire}`);
   assert.strictEqual(got[0].state, '{"headersSent":false,"rst":0}', `node: ${got[0].state}`);
-  assert.strictEqual(got[1].wire, 'HEADERS/EH{:status=200} DATA()/ES RST(0)', `h2lean: ${got[1].wire}`);
-  assert.strictEqual(got[1].state, '{"headersSent":true,"rst":0}', `h2lean: ${got[1].state}`);
+  assert.deepStrictEqual(got[1], got[0], `h2lean: ${JSON.stringify(got[1])}`);
 });
 
 test('a non-empty write flushes the response even when the stream is destroyed at once', async () => {

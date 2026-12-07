@@ -15,10 +15,10 @@
 // above is node closing a stream whose request nobody read (see probe-stream-teardown.js),
 // not part of the response.
 //
-// h2lean answers the headers on write() too. Where it differs is the empty end(): it replies
-// 200 with an empty DATA/ES rather than saying nothing, because a stream the peer never gets
-// an answer on is only let go by the idle timeout. That split is pinned in
-// test/response-start.test.js and recorded in AGENTS.md section 10.
+// h2lean answers the headers on write() too. An end() with no body puts nothing on the
+// wire on either stack: no HEADERS, no DATA, no END_STREAM, headersSent false, and the
+// stream is let go with the connection. A zero-octet body ('', an empty Buffer) still
+// takes the write path. Both verdicts are pinned in test/response-start.test.js.
 //
 //   node tools/probe-response-start.js          -> both stacks
 //   node tools/probe-response-start.js node     -> node only

@@ -21,8 +21,8 @@
 // NGHTTP2_INTERNAL_ERROR, and none for NO_ERROR(0) or CANCEL(8). The client records
 // ['aborted', 'close'] for the three dirty codes and ['aborted', 'end', 'close'] for
 // the clean ones; its error is ERR_HTTP2_STREAM_ERROR on the dirty codes, absent on
-// the clean ones, and rstCode equals the submitted code in every case. h2lean's client
-// side matches exactly; its server side emits no 'error' at all for any code.
+// the clean ones, and rstCode equals the submitted code in every case. h2lean matches
+// on both sides, including the server stream's per-code error synthesis.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -138,11 +138,7 @@ test('upstream server-rst-stream: only non-clean codes error the server stream',
     rstcode: code, events: ['aborted', 'close'], errors: streamError(code)
   })), 'the server-side error synthesis was read off the running node binary');
 
-  // KNOWN DIVERGENCE: h2lean sends the same RST_STREAM frames and gives the client
-  // the same verdict, but never emits 'error' on the originating server stream.
   const ours = await arm(h2lean);
   assert.deepStrictEqual(ours.serverErrors, []);
-  assert.deepStrictEqual(ours.server, CODES.map(([, code]) => ({
-    rstcode: code, events: ['aborted', 'close'], errors: []
-  })));
+  assert.deepStrictEqual(ours.server, native.server);
 });

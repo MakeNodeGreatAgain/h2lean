@@ -108,21 +108,6 @@ seven traces respectively). The remaining wire difference is that node
 sends a second GOAWAY when its graceful close completes; that is not a liveness
 gap. The unread-stream cases in the same probe stay as documented in entry 8.
 
-### 5. An `end()` with no body on a stream that never responded
-
-node puts nothing on the wire: no HEADERS, no DATA, no END_STREAM, and
-`headersSent` stays false — the writable side finishes and the stream is let
-go only when the connection is. h2lean answers `200` with an empty `DATA/ES`,
-because a stream the peer never gets an answer on is released only by the idle
-timeout. Pinned as a KNOWN DIVERGENCE in `test/response-start.test.js`, which
-`tools/probe-response-start.js` measures both arms for. Matching node means a
-local-half close with no frame at all, a shape no teardown trace covers today.
-Two adjacent measured facts go with it: the auto-respond h2lean now shares
-with node belongs to the **write** path, not to `end()` (`write('x')` alone puts
-HEADERS in front of the DATA — h2lean used to queue the body first), and node's
-`Http2Stream` is a `Duplex`, so it emits `'finish'` on the stream object while
-h2lean's stream is an `EventEmitter` and does not.
-
 ### 6. An answer queued in the same read batch as a refusal goes out here and is discarded by node
 
 A handler that responds as soon as the stream opens has its HEADERS flushed by
@@ -564,33 +549,42 @@ with `rstCode` 0.
 half-close/release machinery as entry 26, and adding the node events means changing
 when a stream is released, which the teardown traces in entry 8 cover.
 
-### 28. Local server-side errors are missing on teardown
+### 28. Load-dependent EPIPE on local teardown
 
-**Scenario.** A session is destroyed with code 7; a stream is reset with a
-non-clean code; a session is destroyed from a stream handler under load; a client
+**Scenario.** A session is destroyed from a stream handler under load; a client
 socket is destroyed after close. Pinned in
-`propagate-session-destroy-code.test.js`, `server-rst-stream.test.js`,
-`server-session-destroy.test.js`, `session-destroy-stream-handler.test.js` and
-`socket-proxy-destroy.test.js`.
+`session-destroy-stream-handler.test.js` and `socket-proxy-destroy.test.js`.
 
-**Node.** Emits server session and stream `'error'` (`ERR_HTTP2_SESSION_ERROR`,
-`"Session closed with error code 7"`, `rstCode` 7) before the closes; emits one
-`ERR_HTTP2_STREAM_ERROR` per non-clean reset code on the server stream; reports no
-error on a plain `session.destroy()` and leaves `client.socket === undefined`
-after close. Under 40 rounds of 8-stream sessions it emits zero errors.
+**Node.** Under 40 rounds of 8-stream sessions it emits zero errors; after a
+plain `session.destroy()` it reports no error and leaves `client.socket === undefined`.
 
-**h2lean.** Emits only `stream:close` and `session:close` locally; emits no reset
-error on the server stream; reports `Error/EPIPE "write EPIPE"` on plain destroy;
-under the same load emits 2–10 client `EPIPE` errors (count depends on the load).
-The proxy half of this entry is fixed: a saved proxy now throws
-`ERR_HTTP2_SOCKET_UNBOUND` after close and `session.socket` reads `undefined`, so
-`socket-proxy-destroy.test.js` agrees on every field. The remaining difference
-is the local error set; the client side agrees on every scenario.
+**h2lean.** Under the same load it emits 2–10 client `EPIPE` errors, with the
+count moving from round to round; a plain destroy can also report
+`Error/EPIPE "write EPIPE"` where node reports nothing. The proxy half is fixed:
+a saved proxy throws `ERR_HTTP2_SOCKET_UNBOUND` after close and `session.socket`
+reads `undefined`, so `socket-proxy-destroy.test.js` agrees on every field.
+The client side agrees on every other scenario.
 
-**Why no fix.** Recorded for a decision. A scratch probe also showed an
-`EBADF` session error when a close races a destroyed raw socket
-(`socket-close.test.js`); it is a race and is not pinned. The EPIPE count is
-load-dependent, so no stable expectation can be asserted.
+**Fixed part of the former entry.** A numeric destroy code and a non-clean reset
+code are both reported locally now, read off node's bundled source
+(`internal/http2/core.js`: `destroy()` turns a non-zero numeric code into
+`ERR_HTTP2_SESSION_ERROR` at 1631-1635, `emitClose()` emits error then close at
+1181-1187, and stream `_destroy` synthesizes `ERR_HTTP2_STREAM_ERROR` for every
+code but NO_ERROR and CANCEL at 2543-2547). A session destroyed with code 7 now
+yields server `stream:error`, `stream:close`, `session:error`, `session:close`
+with node's exact error snapshots and `rstCode` 7
+(`propagate-session-destroy-code.test.js`); `stream.close(code)` yields one
+`ERR_HTTP2_STREAM_ERROR` for each of PROTOCOL_ERROR, REFUSED_STREAM and
+INTERNAL_ERROR and none for NO_ERROR or CANCEL (`server-rst-stream.test.js`);
+a destroy with a pending write reports the same errors as node
+(`session-destroy-pending-write.test.js`). Fatal-frame and inbound-refusal paths
+keep their own specific errors instead of adding a synthesized one.
+
+**Why the remainder stays open.** The EPIPE count depends on how many writes land
+after a peer has torn its socket down, so no stable expectation can be asserted;
+the test pins only the class of error, not how many there are. A scratch probe
+also showed an `EBADF` session error when a close races a destroyed raw socket
+(`socket-close.test.js`); it is a race and is not pinned.
 
 ### 29. Error classes, codes and messages
 

@@ -12,9 +12,10 @@
 // Adaptations: `common.mustCall` becomes recorded facts behind a bounded promise;
 // `localhost` becomes a loopback port; throws are captured as { name, code,
 // message } objects. Upstream reads the client state on the stream's 'ready'
-// event, which h2lean does not emit in this shape, so the port reads it on the
-// session's 'connect' event on both stacks — `pendingSettingsAck` is true there on
-// both. The two initialWindowSize range cases above 2^31-1 are gated with
+// event; the request is therefore made while the session is still connecting on
+// both stacks, so the listener is in place before the id is assigned, and the
+// pendingSettingsAck read there is pinned alongside the one at 'connect'. The
+// two initialWindowSize range cases above 2^31-1 are gated with
 // `INITIAL_WINDOW_CEILING_2_31` from test/node-version.js: below 26 the native
 // binary accepts the value in JS and then CHECK-fails when submitting it, so
 // driving that case would abort the process rather than produce a throw. h2lean's
@@ -29,8 +30,9 @@
 // first localSettings event carries enablePush false, initialWindowSize 123456,
 // maxFrameSize 16384 and customSettings[55] 12; its two remoteSettings events
 // carry maxConcurrentStreams 4294967295 then 2; two localSettings events reach
-// the client in total; pendingSettingsAck is true at 'connect'; the cached
-// settings objects compare identical on repeat reads. All
+// the client in total; pendingSettingsAck is true at 'connect' and at the
+// request's 'ready' (id 1), which node emits after the deferred kInit; the
+// cached settings objects compare identical on repeat reads. All
 // twelve named range errors are RangeError/ERR_HTTP2_INVALID_SETTING_VALUE with
 // messages naming the setting and value; the three custom-setting errors name
 // "customSettings:id" or "customSettings:value"; the seven enablePush errors are
@@ -74,6 +76,7 @@ async function arm(impl) {
     clientRemoteEvents: [],
     clientLocalCount: 0,
     pendingAtConnect: null,
+    readyEvents: [],
     validation: null,
     timedOut: false
   };
@@ -114,6 +117,13 @@ async function arm(impl) {
       remoteCustomSettings: [1244]
     });
     client.on('error', (err) => facts.errors.push(`client:${err.code || err.message}`));
+    // Upstream reads the settings state on the request's 'ready'. Make the request
+    // before 'connect' so node's deferred kInit runs after the listener is attached.
+    const req = client.request({ ':path': '/' });
+    req.on('ready', () => facts.readyEvents.push({
+      pending: client.pendingSettingsAck, id: req.id
+    }));
+    req.on('error', (err) => facts.errors.push(`request:${err.code || err.message}`));
     client.on('localSettings', (settings) => {
       facts.clientLocalCount++;
       facts.clientLocalEvents.push(JSON.parse(JSON.stringify(settings)));
@@ -157,8 +167,6 @@ async function arm(impl) {
         capture(() => client.settings({ enablePush: value })))
     };
 
-    const req = client.request({ ':path': '/' });
-    req.on('error', (err) => facts.errors.push(`request:${err.code || err.message}`));
     await new Promise((resolve) => {
       const guard = setTimeout(resolve, 4000);
       let responded = false;
@@ -223,6 +231,7 @@ test('upstream: settings shapes, custom settings and the cached getters', async 
       serverCustom: facts.serverCustom,
       cachedSettings: facts.cachedSettings,
       pendingAtConnect: facts.pendingAtConnect,
+      readyEvents: facts.readyEvents,
       firstLocal: facts.clientLocalEvents[0],
       remoteEvents: facts.clientRemoteEvents,
       timedOut: facts.timedOut
@@ -233,6 +242,7 @@ test('upstream: settings shapes, custom settings and the cached getters', async 
       serverCustom: { local: { 1244: 456 }, remote: { 55: 12 } },
       cachedSettings: true,
       pendingAtConnect: true,
+      readyEvents: [{ pending: true, id: 1 }],
       firstLocal: {
         headerTableSize: 4096,
         enablePush: false,

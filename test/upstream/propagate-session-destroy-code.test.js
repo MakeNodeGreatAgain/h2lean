@@ -17,8 +17,7 @@
 // event orders are both [stream:error, stream:close, session:error,
 // session:close]; every error is ERR_HTTP2_SESSION_ERROR with message "Session
 // closed with error code 7"; at error time closed is false and destroyed is
-// true; the client stream's rstCode is 7. h2lean agrees on the whole client
-// side but emits no server-side session or stream error at all.
+// true; the client stream's rstCode is 7. h2lean agrees on both sides.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -143,10 +142,9 @@ test('upstream session destroy code: code 7 reaches both peers', async () => {
     errors: expected.errors
   });
 
-  // KNOWN DIVERGENCE: node reports the local destroy as an error on both the
-  // server session and its stream before closing them; h2lean only emits the
-  // close events, so neither local error snapshot exists.
-  assert.deepStrictEqual(ours.serverEvents, ['stream:close', 'session:close']);
-  assert.strictEqual(ours.serverSessionError, null);
-  assert.strictEqual(ours.serverStreamError, null);
+  // The local destroy is reported on the server session and its stream first,
+  // in exactly the order and with exactly the snapshots node reports.
+  assert.deepStrictEqual(ours.serverEvents, expected.serverEvents);
+  assert.deepStrictEqual(ours.serverSessionError, expected.serverSessionError);
+  assert.deepStrictEqual(ours.serverStreamError, expected.serverStreamError);
 });
