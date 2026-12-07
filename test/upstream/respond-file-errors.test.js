@@ -13,11 +13,11 @@
 // message} facts and mustCall becomes a bounded wait for the request's close.
 // The generated `date` header is outside this scenario; the client is only
 // used to drive the handler and to check that no late error appears. In
-// particular the response block is not compared here: node v26 discards
-// HEADERS queued when the handler destroys the stream in the same turn while
-// h2lean frames them immediately (CONTRIBUTING.md §2, gated by
-// SAME_TURN_HEADERS_DISCARDED), and that is not what this upstream test
-// exercises. Clients are destroyed, servers closed and the directory removed
+// particular the response block is not compared here: a same-turn destroy discards
+// queued HEADERS on node v26 and on h2lean, while node's older majors have no stable
+// verdict (CONTRIBUTING.md §2, gated by SAME_TURN_HEADERS_DISCARDED), and that is not
+// what this upstream test exercises. Clients are destroyed, servers closed and the
+// directory removed
 // in finally.
 //
 // Node values pinned (read off the running v26.12.1 binary with

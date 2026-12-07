@@ -75,15 +75,13 @@ carries the numbered performance knowledge; `SECURITY.md` is the outward-facing 
 * **Batching-dependent verdicts.** A raw client that resolves its transcript on a
   deadline must not assert on a verdict that lives or dies with the peer's write
   batching. The message-framing rules of AGENTS.md §8/B2 are only visible to nghttp2 once
-  the application has read, and an answer queued in the same read batch as a refusal is
-  discarded by node **most** of the time — measured 6/6 in one shape and 0/6 under
-  full-suite load in another. Assert the verdict frame (the rule), not the whole
-  transcript, and write the measured frequency next to the relaxed assertion. The
-  destroy-side same-turn divergence in `test/response-start.test.js` is the same class
-  from the other side (`DIVERGENCES.md`, entry 6): node 22 discarded the queued
-  response in CI where the pre-26 norm sends, so its node arm pins the rule (the
-  reset of a started response) and the
-  per-major wires stay as norms in the failure message.
+  the application has read, and an answer queued in the same read batch as a refusal was
+  once such a race: node discarded it most of the time, but under full-suite load it
+  answered once. Both stacks now discard it at refuse/destroy time
+  (`test/inbound-limits.test.js`, `test/response-start.test.js`), so those pins assert
+  the refusal verdict; the per-major wires stay only as norms in the failure message.
+  Assert the verdict frame (the rule), not the whole transcript, and write the measured
+  frequency next to any relaxed assertion that remains.
 * **Timing tests use sub-second values** (`< 1000 ms`) unless they deliberately test the
   shared FastTimer path: delays ≥ 1000 ms ride a 499 ms clock with ±500 ms accuracy, so a
   strict assertion against wall clock will flake.

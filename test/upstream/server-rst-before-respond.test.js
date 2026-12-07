@@ -20,9 +20,9 @@
 // throws Error/ERR_HTTP2_INVALID_STREAM "The stream has been destroyed". The client
 // records ['end', 'close'], no 'headers', 'information', 'response' or error event, and
 // rstCode 0. The originating stream's 'aborted' event is a race with the peer's reset
-// and is not pinned. h2lean agrees on the after-close throw and the rstCode, but its
-// additionalHeaders() returns an object and a :status 123 'headers' event reaches the
-// client; both differences are recorded below.
+// and is not pinned. h2lean agrees on the after-close throw, the client transcript and
+// the rstCode; its additionalHeaders() still returns an object where node returns
+// undefined, which is the one difference recorded below.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -133,13 +133,14 @@ test('upstream server-rst-before-respond: the client sees only a NO_ERROR reset'
     events: ['end', 'close'], errors: [], information: [], rstCode: 0
   }, 'the clean-reset transcript was read off the running node binary');
 
-  // KNOWN DIVERGENCE: h2lean's queued :status 123 block survives the close and
-  // reaches the node client as a legacy 'headers' event.
+  // The :status 123 block h2lean framed in additionalHeaders() used to survive the
+  // close; the destroy-side purge now discards it, so the client sees the clean-reset
+  // transcript on both stacks.
   const ours = await arm(h2lean);
   assert.deepStrictEqual({
     events: ours.clientEvents, errors: ours.clientErrors,
     information: ours.information, rstCode: ours.rstCode
   }, {
-    events: ['headers:123', 'end', 'close'], errors: [], information: [], rstCode: 0
+    events: ['end', 'close'], errors: [], information: [], rstCode: 0
   });
 });

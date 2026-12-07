@@ -1347,49 +1347,23 @@ test('KNOWN DIVERGENCE: a header frame that is both over size and undecodable', 
     'FRAME_SIZE_ERROR', 'h2lean reports the frame size');
 });
 
-test('KNOWN DIVERGENCE: an answer queued in the same batch as a refusal goes out here', async () => {
-  // Measured, and left alone rather than emulated. A handler that answers as soon as the stream
-  // opens puts a response on the wire, and if the frames in that same read batch break a
-  // message-framing rule, nghttp2 often throws the queued response away: it refuses the stream (or
-  // the connection) and the peer never sees a HEADERS for it. h2lean always flushes what the
-  // handler wrote before the refusal is processed, so its transcript always starts with ANSWERED.
-  // Measured with tools/probe-inbound-limits.js, cases M1, M1b, N1, N2, P6 and P8 -- three runs of
-  // each: h2lean ANSWERED plus the refusal every time, node the same refusal and NOTHING answered
-  // in most runs. Not in all of them: the full-suite run caught node answering this very shape once
-  // too, which is what the relaxed assertion below records -- WHETHER node's response escapes is
-  // nghttp2's own write-batch timing, and only the discard behaviour is a rule. Asserting the exact
-  // string made this test fail in one run out of four for a reason that is node's, not ours.
-  //
-  // The codes are identical, which is why this is pinned instead of fixed: the peer is refused by
-  // the same rule either way, and the only difference is whether it also gets a response it has to
-  // discard. Matching node would mean dropping queued output at refuse time -- the stream-object
-  // lifetime and graceful-close conflation AGENTS.md §10 carries as the open problem, not a
-  // verdict this file can settle. A handler that answers only after reading the body ends the race
-  // on its own: the refusal lands before any response exists, and both stacks then say the same
-  // thing (see 'content-length that is too short is the stream's problem').
+test('an answer queued in the same batch as a refusal is discarded on both stacks', async () => {
+  // A handler that answers as soon as the stream opens stages HEADERS in the same
+  // read batch that carries the refusal. node's measured verdict for this shape is the
+  // reset alone -- nghttp2 discards the queued answer when it refuses the stream -- and
+  // the uninstalled h2lean used to send the answer ahead of it. Measured with
+  // tools/probe-inbound-limits.js (cases M1, M1b, N1, N2, P6, P8, three runs each):
+  // the codes already agreed, only the answer differed; the refuse-time purge now
+  // makes the whole verdict agree. Pinned to node's value, not to h2lean's old one.
+  // A handler that answers only after reading the body has nothing queued at refuse
+  // time, which is why the message-framing rules above use respond: 'read'.
   const trailer = (sock) => {
     sock.write(frame(f.HEADERS, EOH, 1, REQ));
     sock.write(frame(f.DATA, 0, 1, Buffer.from('test', 'ascii')));
     sock.write(frame(f.HEADERS, EOH, 1, Buffer.from('4085f2b24a84ff026f6b', 'hex')));
   };
-  const nodeGot = (await once(nodeHttp2, undefined, true, trailer, 700)).verdict;
-  const oursGot = (await once(h2lean, undefined, true, trailer, 700)).verdict;
-  // node's arm is printed and not pinned: whether its response escapes, and with which reset code
-  // the refusal then reaches the peer, is nghttp2's write-batch timing. h2lean's arm has the same
-  // kind of race since the unread-request auto-close (lib/Http2Stream.js _maybeAutoClose): the three
-  // writes can arrive as separate reads, and if the auto-close RST(NO_ERROR) lands between them,
-  // the trailer is discarded silently against the already-closed stream instead of refused -- node
-  // discards it in exactly the same window. Both codes are therefore the same verdict: the peer
-  // heard either the refusal or the reset that the refusal's rule produced.
-  // The two accepted verdicts: the refusal's RST(PROTOCOL_ERROR), or the unread-request
-  // auto-close's RST(NO_ERROR). The harness drops a zero-code RST_STREAM (`c !== 0`
-  // above -- every natural stream completion ends in one), so the NO_ERROR branch
-  // records as bare 'ANSWERED'. It cannot be a served trailer: a served trailer adds a
-  // second HEADERS, and the verdict would read 'ANSWERED ANSWERED'.
-  assert.ok(/RST\((PROTOCOL_ERROR|NO_ERROR)\)/.test(oursGot) || oursGot === 'ANSWERED',
-    `h2lean must still end the stream at the trailer shape, however node answered it (${nodeGot}): ${oursGot}`);
-  assert.ok(oursGot.startsWith('ANSWERED'),
-    `the queued answer is flushed here -- that is the divergence: ${oursGot}, node ${nodeGot}`);
+  await both('queued answer ahead of a refused trailer', undefined, true, trailer,
+    'RST(PROTOCOL_ERROR)', 700, 'RST(PROTOCOL_ERROR)');
 });
 
 // ---- unknown frame types -------------------------------------------------------------------

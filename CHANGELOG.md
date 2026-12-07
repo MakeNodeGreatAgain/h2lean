@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.21.4] - 2026-12-07
+### Fixed
+- A refused or destroyed server stream now has its queued outbound frames carved out of
+  the staging queue at refuse/destroy time. The peer sees the refusal alone, as node does:
+  no HEADERS staged by an open-time handler escapes ahead of `RST_STREAM(PROTOCOL_ERROR)`
+  or the connection's `GOAWAY(INTERNAL_ERROR)`, and a response started and destroyed in the
+  same turn no longer reaches the peer. The connection send window is refunded for dropped
+  DATA. Measured with `tools/probe-inbound-limits.js` (cases M1, M1b, N1, N2, P6, P8, three
+  runs each) and `tools/probe-zero-write.js`; the pins in `test/inbound-limits.test.js`
+  and `test/response-start.test.js` now compare node's verdict. The divergence is gone
+  from `DIVERGENCES.md`.
+
 ## [0.21.3] - 2026-12-07
 ### Changed
 - `DIVERGENCES.md` now holds only gaps that are still open. The nine entries whose gaps were fixed (2's second GOAWAY, 4, 10, 11, 18, 26, 27, 30, 31) and the fixed paragraphs inside eight others are gone; the fixes stay recorded in this changelog and in git history. Entry 2 is rewritten around its two remaining gaps (the first GOAWAY's code and debug string, and the N−1 resets), entry 11's remaining caller-array difference moved to entry 34, and the two comments that pointed at entry 10 now point at entry 21. No behaviour change.

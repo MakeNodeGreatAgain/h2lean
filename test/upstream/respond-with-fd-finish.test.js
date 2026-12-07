@@ -19,14 +19,13 @@
 // closes, and onStreamCloseResponse emits res finish + close with only a head-request
 // guard). The port pins the measured behavior: the res events fire on both stacks.
 //
-// The abort shape also differs on the wire in a way that is already this project's
-// documented divergence (the queued-HEADERS discard on a same-turn destroy): node 26 drops
-// the response it had queued in the turn and the client sees no 'response' event at all,
-// while h2lean's HEADERS were framed inside the call and reach the peer on every version.
-// Below 26 the verdict is not a rule: 20/22/24 delivered it in the measured local runs
-// and 22 discarded it once on the CI runner -- nghttp2's write-batch timing, the same
-// load race AGENTS.md 10 records for this family, so the node arm's 'response' is printed
-// and not pinned below the gate (test/node-version.js SAME_TURN_HEADERS_DISCARDED).
+// The abort shape also has a wire verdict: node 26 drops the response queued in the
+// same turn and the client sees no 'response' event at all; h2lean's HEADERS are framed
+// inside respondWithFD(), so the destroy-side purge now discards them too. Below 26
+// node's verdict is not a rule: 20/22/24 delivered it in the measured local runs and
+// 22 discarded it once on the CI runner -- nghttp2's write-batch timing, so the node
+// arm's 'response' is printed and not pinned below the gate
+// (test/node-version.js SAME_TURN_HEADERS_DISCARDED). h2lean keeps the node 26 norm.
 // The stream-side and
 // compat-side transcripts are pinned per stack; what is pinned on both is the writable
 // semantics this file exists for: no 'finish', no 'aborted', 'close' with
@@ -127,11 +126,11 @@ test('upstream: an aborted file pipe reports no finish and no aborted', async ()
   const nodeGot = await arm(http2, true);
   const leanGot = await arm(h2lean, true);
   // The stream-side and compat-side semantics are the shared claim; the client's view of
-  // the response is the queued-HEADERS divergence (see the header): node 26 discards the
-  // response queued in the same turn, and h2lean delivers the HEADERS it framed in the
-  // call on every version. Below 26 both verdicts have been measured -- delivered in the
-  // local runs, discarded once on the CI runner on 22 -- so there is no value to pin the
-  // node arm to and only the rest of its transcript is checked.
+  // the response is the queued-HEADERS verdict (see the header): node 26 discards the
+  // response queued in the same turn, and h2lean's destroy-side purge now does too.
+  // Below 26 both node verdicts have been measured -- delivered in the local runs,
+  // discarded once on the CI runner on 22 -- so there is no value to pin the node arm
+  // to and only the rest of its transcript is checked there.
   const want = {
     stream: ['close'],
     res: ['finish', 'close'],
@@ -146,6 +145,6 @@ test('upstream: an aborted file pipe reports no finish and no aborted', async ()
     delete nodeRest.response;
     assert.deepStrictEqual(nodeRest, want, `node: ${JSON.stringify(nodeGot)}`);
   }
-  assert.deepStrictEqual(leanGot, { ...want, response: true },
+  assert.deepStrictEqual(leanGot, { ...want, response: false },
     `h2lean: ${JSON.stringify(leanGot)}`);
 });

@@ -19,10 +19,11 @@
 //
 // So the trigger is the TURN, not the empty write: node submits the HEADERS to nghttp2 and
 // nothing sends them before the destroy, and the session teardown discards what was queued.
-// h2lean frames them into the outbound batch as respond() runs and the batch leaves at the
-// end of the read, so they reach the peer. headersSent and rstCode agree on both arms.
-// This is the destroy side of the refusal-batch divergence (AGENTS.md section 10,
-// CONTRIBUTING.md section 5); the shapes are pinned in test/response-start.test.js.
+// h2lean frames them into the outbound batch as respond()/write() runs, so the destroy now
+// carves that stream's frames out before its reset. A non-empty write node had already
+// submitted is kept (see the controls above). headersSent and rstCode agree on both arms.
+// This is the destroy side of the refusal batch; the shapes are pinned in
+// test/response-start.test.js.
 //
 // The empty end() with no respond() at all is a DIFFERENT rule -- node puts nothing on the
 // wire and leaves headersSent false -- and belongs to tools/probe-response-start.js.

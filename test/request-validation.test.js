@@ -457,7 +457,10 @@ test('a trailer block may not contain pseudo-headers', async () => {
     }, 400);
   });
   await closeServer(srv);
-  assert.deepStrictEqual(res, ['headers', 'rst:1'], 'the trailers were refused, not emitted');
+  // node's measured wire for this refusal (tools/probe-trailer-rst.js) is the reset
+  // alone: the response started by the handler was still queued when the trailer was
+  // refused, so nghttp2 discards it. The refuse-time purge now makes h2lean agree.
+  assert.deepStrictEqual(res, ['rst:1'], 'the trailers were refused and the queued answer discarded');
   assert.deepStrictEqual(reached, ['stream'], "no 'trailers' event for a bad block");
 });
 

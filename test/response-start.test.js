@@ -17,11 +17,13 @@
 //   * a response STARTED and then destroyed in the same turn of the loop is the third: node
 //     submits the HEADERS to nghttp2 but nothing flushes them before the destroy, so the
 //     queued response is discarded and the peer sees only RST_STREAM(0). h2lean frames the
-//     HEADERS as respond() runs and the batch leaves at the end of the read, so they reach
-//     the peer. Measured with tools/probe-zero-write.js for write(''), respond(),
-//     respond()+end() and respond()+close(); a NON-empty write flushes in the same turn on
-//     both stacks, and so does a destroy a setImmediate later -- the trigger is the turn,
-//     not the empty write. Same root cause as the refusal-batch item of section 10.
+//     HEADERS as respond() runs, so the destroy now carves them out of the outbound batch
+//     before its reset. Measured with tools/probe-zero-write.js for write(''), respond(),
+//     respond()+end(), respond()+close() and write('')+write(x); a body node had already
+//     submitted flushes in the same turn on both stacks, and so does a destroy a
+//     setImmediate later -- the trigger is the turn, not the empty write. Same root cause
+//     as the refusal batch. One shape still differs: respond()+end('body') loses its
+//     END_STREAM on node (its endCheckNT had not run) and keeps it here.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -240,57 +242,54 @@ test('a destroy a turn later finds the headers already out, on both stacks', asy
   }
 });
 
-test('KNOWN DIVERGENCE: a response started and destroyed in the same turn still goes out here',
-  async () => {
-    // node submits the HEADERS to nghttp2 and nothing sends them before the destroy: the
-    // session teardown discards what was queued and the peer sees only the reset. h2lean
-    // frames the HEADERS into the outbound batch as respond() runs and the batch leaves at
-    // the end of the read, so they reach the peer. headersSent and rstCode agree on every
-    // shape -- only whether a HEADERS (and an END_STREAM) reaches the peer differs.
-    //
-    // Same root cause as the refusal-batch item of AGENTS.md section 10: matching node
-    // means discarding outbound state at destroy time, which the staging buffer has no
-    // per-stream handle on. The last shape is the Duplex write queue rather than the
-    // flush: the second write is still buffered when the destroy runs, so node submitted
-    // nothing for it at all.
-    // WHICH of the two write-batching verdicts node produces per shape is nghttp2's own
-    // flush timing, not a rule (CONTRIBUTING.md section 2, batching class). The discard is
-    // node 26's norm and 20/22/24 send the queued response (measured off each binary, all
-    // three agree), but each side has been seen producing the other verdict under load:
-    // node 22 discarded the write("") shape in CI ('node, write(""): RST(0)', with the
-    // transcript resolved on the terminal RST in ~125 ms, so no window was involved), and
-    // the sibling test in test/inbound-limits.test.js caught node 26 answering a
-    // refusal-batch shape once under full-suite load. The version gate was therefore
-    // removed: the per-shape wires below are the norms each major shows, kept for the
-    // failure message, and the assertion pins the rule instead -- a started response ends
-    // in the unread-request RST(0) with headersSent true, on both stacks. h2lean's wire
-    // stays exact: the queued response always goes out ahead of the reset, and that is the
-    // divergence this test exists to pin.
-    const shapes = [
-      ['write("")', (stream) => {
-        stream.write(''); stream.destroy();
-      }, 'RST(0)', 'HEADERS/EH{:status=200} RST(0)', 'HEADERS/EH{:status=200} RST(0)'],
-      ['respond()', (stream) => {
-        stream.respond({ ':status': 200 }); stream.destroy();
-      }, 'RST(0)', 'HEADERS/EH{:status=200} RST(0)', 'HEADERS/EH{:status=200} RST(0)'],
-      ['respond()+end()', (stream) => {
-        stream.respond({ ':status': 200 }); stream.end(); stream.destroy();
-      }, 'RST(0)', 'HEADERS/EH{:status=200} DATA()/ES RST(0)', 'HEADERS/EH{:status=200} DATA()/ES RST(0)'],
-      ['respond()+end(body)', (stream) => {
-        stream.respond({ ':status': 200 }); stream.end('body'); stream.destroy();
-      }, 'HEADERS/EH{:status=200} DATA(body) RST(0)', 'HEADERS/EH{:status=200} DATA(body) RST(0)',
-      'HEADERS/EH{:status=200} DATA(body)/ES RST(0)'],
-      ['write("")+write(x)', (stream) => {
-        stream.write(''); stream.write('x'); stream.destroy();
-      }, 'RST(0)', 'HEADERS/EH{:status=200} RST(0)', 'HEADERS/EH{:status=200} DATA(x) RST(0)']
-    ];
-    for (const [label, app, norm26, normPre26, oursWire] of shapes) {
-      const got = await both(app);
-      assert.ok(got[0].wire.endsWith('RST(0)'),
-        `node, ${label}: the started response must end in the reset` +
-        ` (26 norm ${norm26}, pre-26 norm ${normPre26}): ${got[0].wire}`);
-      assert.strictEqual(got[0].state, '{"headersSent":true,"rst":0}', `node, ${label}`);
-      assert.strictEqual(got[1].wire, oursWire, `h2lean, ${label}: ${got[1].wire}`);
-      assert.strictEqual(got[1].state, got[0].state, `h2lean state, ${label}`);
-    }
-  });
+test('a response started and destroyed in the same turn is discarded on both stacks', async () => {
+  // node submits the HEADERS to nghttp2 and nothing sends them before the destroy: the
+  // session teardown discards what was queued and the peer sees only the reset. h2lean
+  // stages the frames as respond()/write() runs, so the destroy carves them out of the
+  // outbound batch before its own reset (lib/server/Http2ServerStream.js _destroy).
+  // headersSent and rstCode agree on every shape, as does the wire on four of them:
+  // the fifth, respond()+end(body), still keeps the END_STREAM node's endCheckNT had
+  // not written yet, and stays pinned at h2lean's wire below.
+  //
+  // The last shape is the Duplex write queue rather than the flush: the second write
+  // after an empty one is still buffered when the destroy runs, so node submitted
+  // nothing for it at all.
+  // WHICH of the two write-batching verdicts node produces per shape is nghttp2's own
+  // flush timing, not a rule (CONTRIBUTING.md section 2, batching class). The discard is
+  // node 26's norm and 20/22/24 send the queued response (measured off each binary, all
+  // three agree), but each side has been seen producing the other verdict under load:
+  // node 22 discarded the write("") shape in CI ('node, write(""): RST(0)', with the
+  // transcript resolved on the terminal RST in ~125 ms, so no window was involved), and
+  // the sibling test in test/inbound-limits.test.js caught node 26 answering a
+  // refusal-batch shape once under full-suite load. The version gate was therefore
+  // removed: the per-shape wires below are the norms each major shows, kept for the
+  // failure message, and the assertion pins node's measured wire -- a started response
+  // ends in the unread-request RST(0) with headersSent true on both stacks.
+  const shapes = [
+    ['write("")', (stream) => {
+      stream.write(''); stream.destroy();
+    }, 'RST(0)', 'HEADERS/EH{:status=200} RST(0)', 'RST(0)'],
+    ['respond()', (stream) => {
+      stream.respond({ ':status': 200 }); stream.destroy();
+    }, 'RST(0)', 'HEADERS/EH{:status=200} RST(0)', 'RST(0)'],
+    ['respond()+end()', (stream) => {
+      stream.respond({ ':status': 200 }); stream.end(); stream.destroy();
+    }, 'RST(0)', 'HEADERS/EH{:status=200} DATA()/ES RST(0)', 'RST(0)'],
+    ['respond()+end(body)', (stream) => {
+      stream.respond({ ':status': 200 }); stream.end('body'); stream.destroy();
+    }, 'HEADERS/EH{:status=200} DATA(body) RST(0)', 'HEADERS/EH{:status=200} DATA(body) RST(0)',
+    'HEADERS/EH{:status=200} DATA(body)/ES RST(0)'],
+    ['write("")+write(x)', (stream) => {
+      stream.write(''); stream.write('x'); stream.destroy();
+    }, 'RST(0)', 'HEADERS/EH{:status=200} RST(0)', 'RST(0)']
+  ];
+  for (const [label, app, norm26, normPre26, oursWire] of shapes) {
+    const got = await both(app);
+    assert.ok(got[0].wire.endsWith('RST(0)'),
+      `node, ${label}: the started response must end in the reset` +
+      ` (26 norm ${norm26}, pre-26 norm ${normPre26}): ${got[0].wire}`);
+    assert.strictEqual(got[0].state, '{"headersSent":true,"rst":0}', `node, ${label}`);
+    assert.strictEqual(got[1].wire, oursWire, `h2lean, ${label}: ${got[1].wire}, node ${got[0].wire}`);
+    assert.strictEqual(got[1].state, got[0].state, `h2lean state, ${label}`);
+  }
+});

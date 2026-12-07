@@ -85,50 +85,6 @@ aligned (its `'connect'`/`'close'` order is pinned in
 `test/upstream/client-shutdown-before-connect.test.js`);
 `destroy()` was deliberately left alone.
 
-### 6. An answer queued in the same read batch as a refusal goes out here and is discarded by node
-
-A handler that responds as soon as the stream opens has its HEADERS flushed by
-h2lean even when a later frame in the batch breaks a message-framing rule;
-nghttp2 drops the queued response and the peer sees only the reset. Measured
-with `tools/probe-inbound-limits.js` (cases M1, M1b, N1, N2, P6, P8 — three
-runs each, no variation): the **codes agree**, only whether a HEADERS reaches
-the peer differs. A handler that answers after reading the body has nothing
-queued at refuse time and the two stacks then agree completely, which is why
-the parity tests for those rules are written with `respond: 'read'`. Matching
-node means discarding outbound state at refuse time — the stream-object-lifetime
-and graceful-close conflation, not a patch. Pinned as a KNOWN
-DIVERGENCE in `test/inbound-limits.test.js`. It is also what leaves the two
-h2lean-only arms in `npm run spec` (http2/8.1.2.6, the `content-length` promise
-that does not equal the sum of several DATA frames, once over h2c and once over
-TLS): the spec target answers without reading (so the queued 200 is in the
-batch), and the frames the two stacks send for the shape are the SAME code —
-`RST_STREAM(PROTOCOL_ERROR)` short, `GOAWAY(INTERNAL_ERROR)` long — only
-h2lean's HEADERS reaches the tool first and node's does not. Re-run against a
-reading handler and the arm is green; the content-length accounting itself is
-at parity.
-
-The **destroy** side of the same decision is measured by
-`tools/probe-zero-write.js` and pinned in `test/response-start.test.js`: a
-response started and then destroyed in the same turn of the loop (`write('')`,
-`respond()`, `respond()+end()`, `respond()+close()`) reaches the peer here and
-not on node, where nghttp2 has the HEADERS queued but nothing has sent them
-before the teardown discards them — the peer sees `RST_STREAM(0)` alone. The
-trigger is the turn, not the empty write: `write('x')` then `destroy()` flushes
-on both arms, and so does a destroy a `setImmediate` later.
-`respond()+end('body')` then `destroy()` loses the END_STREAM on node (its
-`endCheckNT` had not run) and keeps it here. `headersSent` and `rstCode` agree
-on every shape. Which of the two node wires a shape produces is nghttp2's
-write batching, not a rule: the discard is node 26's norm and the older majors
-send the queued response, but node 22 discarded the `write('')` shape in CI
-(the transcript resolved on the terminal RST in ~125 ms, so no window was
-involved) and the refusal-batch test caught node 26 answering once under
-full-suite load — so the test pins the rule, a started response ending in the
-unread-request `RST_STREAM(0)` with `headersSent` true on both stacks, plus
-h2lean's exact wire, and keeps the per-major wires as norms for the failure
-message. Matching node means discarding outbound state at destroy time, and
-the staging buffer is flat bytes with no per-stream handle on them — the same
-patch the refusal case needs, not a second one.
-
 ### 7. Which of two broken rules a header frame reports
 
 A CONTINUATION that is both over SETTINGS_MAX_FRAME_SIZE and not decodable as
@@ -493,9 +449,7 @@ as a destroy. Pinned in `rst-stream-reentrancy.test.js`,
 `respond-with-file-connection-abort.test.js` and `respond-file-errors.test.js`.
 
 **Node.** Ignores HEADERS for streams 3/5/7 after `GOAWAY(0, NO_ERROR)`; a graceful
-server close emits no `'goaway'`; a response started with `additionalHeaders()`
-and then reset reaches the client as no informational event
-(`server-rst-before-respond.test.js`); an oversized HEADERS frame produces a session
+server close emits no `'goaway'`; an oversized HEADERS frame produces a session
 `ERR_HTTP2_ERROR / "Protocol error"` and `GOAWAY(last 0, code 6)` with the 20-byte
 debug string `"too large frame size"`, and after a peer GOAWAY it produces no
 session error or close, leaves the stream open and sends `GOAWAY(last 1, code 6)`
@@ -504,19 +458,17 @@ SETTINGS ACK and raises `ERR_HTTP2_SESSION_ERROR` for REFUSED_STREAM; a TCP abor
 mid-file reports `ECONNRESET` on the stream.
 
 **h2lean.** Opens those three streams; a graceful close emits two GOAWAYs (code
-0, last 0); the cancelled `additionalHeaders()` answer reaches the client as a
-`:status 123` `'headers'` event; the oversized frame produces
+0, last 0); the oversized frame produces
 `ERR_HTTP2_SESSION_ERROR / "frame larger than our advertised max frame size"`
 with 47-byte debug bytes (the last-stream id
 and code agree), and after a peer GOAWAY it closes the session and the stream; a
 destroy with pending writes sends only the initial SETTINGS and raises no error;
 the aborted file send reports `:status 200` and closes without an error. Both
 stacks write zero GOAWAYs in the pending-write shape — upstream's assertion of one
-is stale on v26.12.1. The same-turn HEADERS discard is entry 6.
+is stale on v26.12.1.
 
 **Why no fix.** Recorded for a decision. The extra GOAWAY is the shared teardown
-shape of entry 2; the other frames are the outbound-staging decision of entry 6.
-Neither is a separate patch.
+shape of entry 2 and is not a separate patch.
 
 ### 34. Object and state shapes visible through the public API
 
@@ -559,3 +511,23 @@ measured binary.
 only on v26.12.1; no named version gate exists for an older major that might
 emit them, so a test would pin a value it cannot justify across the supported
 range. Adding events node does not emit would invent behaviour, not close a gap.
+
+### 36. The END_STREAM of a `respond()+end('body')` destroyed in the same turn
+
+**Scenario.** A response started with `respond()`, ended with `end('body')` and
+destroyed in the same turn of the loop — the one shape of the old refuse/destroy
+divergence the outbound purge does not close. Measured with
+`tools/probe-zero-write.js`; pinned in `test/response-start.test.js` (the fifth
+shape there).
+
+**Node.** nghttp2 has the HEADERS and DATA queued but its `endCheckNT` has not
+run, so END_STREAM never attaches: the peer sees `HEADERS DATA(body)` and
+`RST(NO_ERROR)` with no END_STREAM.
+
+**h2lean.** `end()` frames the END_STREAM into the staged body at once, so the
+peer sees `HEADERS DATA(body)/ES` and `RST(NO_ERROR)`.
+
+**Why no fix.** Matching node would mean deferring END_STREAM framing out of
+`end()` to a later tick on every response — a hot-path change to the flush
+shape — while every other started-and-destroyed shape already matches node
+through the refuse/destroy purge. Left as a measured, pinned difference.
