@@ -78,11 +78,11 @@ nobody reads therefore applies backpressure to the sender instead of buffering h
 * A field value may not carry a control character (every CTL but HTAB) or DEL. On the way
   out the value is refused at encode time, like the name above. h2lean is stricter here
   than node, which does not look at an outbound value at all and puts a CR on the wire
-  (measured against a live node server, `out/probe-out-value-matrix.js`): a CR in a value
+  (measured against a live node server): a CR in a value
   is what turns one field into two lines for a translator that splits on it. On the way
   in a regular field whose value carries such a character is **dropped** and the stream
   lives, the way nghttp2 drops it (`NGHTTP2_ERR_IGN_HTTP_HEADER`, measured character by
-  character on a live node server, `out/probe-value-matrix.js`).
+  character on a live node server, `tools/probe-value-matrix.js`).
 * The connection-specific fields (`connection`, `keep-alive`, `proxy-connection`,
   `transfer-encoding`, `upgrade`) are refused in both directions; the only exception is
   `te`, which may carry nothing but `trailers` (RFC 9113 8.2.2).
@@ -173,8 +173,8 @@ Stated plainly so that nobody assumes coverage that does not exist:
   `maxHeaderListSize` bounds. A client that disables push (`enablePush: false`) answers
   an unsolicited PUSH_PROMISE with `GOAWAY(PROTOCOL_ERROR)`, as node does.
 * **The client does not look at the value of a request header.** Node's client does not
-  either, and both put a value carrying a CR on the wire (measured against a raw server,
-  `out/probe-client-cr.js`), so such a value can split a field for a server behind the
+  either, and both put a value carrying a CR on the wire (measured against a raw server),
+  so such a value can split a field for a server behind the
   client. The server side of this library refuses to *send* such a value and drops one
   that arrives; the client keeps node's behaviour, which is a stated gap rather than a
   divergence (the encode-time strictness is recorded in `DIVERGENCES.md`, entry 19).
