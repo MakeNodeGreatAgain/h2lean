@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.21.5] - 2026-12-07
+### Fixed
+- A parent stream that ends with a body at or above the 4 KB owned-pair threshold and calls
+  `pushStream()` in the same turn no longer loses its END_STREAM: the deferred frame's
+  `{ pair: [head, body] }` form is requeued by reference, not as `undefined`, so the
+  socket write no longer throws and the full DATA frame reaches the peer behind the
+  PUSH_PROMISE, as on node. Pinned in `test/server-push.test.js`, together with the
+  pre-existing order difference (node sends the pushed HEADERS before the parent's
+  END_STREAM, h2lean after it).
+
 ## [0.21.4] - 2026-12-07
 ### Fixed
 - A refused or destroyed server stream now has its queued outbound frames carved out of

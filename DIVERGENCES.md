@@ -531,3 +531,24 @@ peer sees `HEADERS DATA(body)/ES` and `RST(NO_ERROR)`.
 `end()` to a later tick on every response — a hot-path change to the flush
 shape — while every other started-and-destroyed shape already matches node
 through the refuse/destroy purge. Left as a measured, pinned difference.
+
+### 37. A same-turn push reorders the parent's END_STREAM behind the pushed HEADERS
+
+**Scenario.** A parent stream that ends (`end(body)`, any body size) and opens a
+push with `pushStream()` in the same turn, before any flush: the parent's
+not-yet-written END_STREAM is cut out of the queue and moves behind the
+PUSH_PROMISE. Pinned in `test/server-push.test.js` (the owned END_STREAM test).
+
+**Node.** `HEADERS(1), PUSH_PROMISE(1→2), HEADERS(2), DATA(1, ES),
+DATA(2, ES)` — the pushed response's HEADERS (staged on the turn after the
+cut) precede the parent's END_STREAM DATA.
+
+**h2lean.** `HEADERS(1), PUSH_PROMISE(1→2), DATA(1, ES), HEADERS(2),
+DATA(2, ES)` — the cut-out parent DATA rides at the tail of the turn that cut
+it, and the pushed HEADERS are staged on the next turn.
+
+**Why no fix.** The invariant an nghttp2 client needs — the PUSH_PROMISE on the
+parent before the parent's END_STREAM — holds on both stacks, so the push is
+never refused. Matching the remaining interleave would move the requeued
+END_STREAM across turn boundaries relative to frames staged later, a queue-order
+change the current shape does not need. Left as a measured, pinned difference.
