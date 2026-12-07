@@ -13,14 +13,13 @@
 // :status is recorded, so the generated `date` header never enters a comparison. Every
 // client is destroyed and every server closed in a finally block; no timer outlives it.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probes
-// out/probe-port-respond-no-data.js, out/probe-port-respond-no-data2.js and
-// out/probe-port-respond-no-data-cross.js): with a node server each client stream sees
-// ['response', 'end', 'close'] with an empty body and each server stream sees
-// ['stream', 'close'] with destroyed true, for 204, 205 and 304. h2lean's server sends the
-// same three statuses but leaves both halves open: the client sees ['response'] only and
-// the server stream sees ['stream'] only. The verdict is server-side: node server plus
-// h2lean client agrees with node, h2lean server plus node client agrees with h2lean.
+// Node values pinned (re-measured on a live v26.14.0 server with a raw-socket probe):
+// with a node server each client stream sees ['response', 'end', 'close'] with an empty
+// body and each server stream records ['stream', 'close'] with destroyed true, for
+// 204, 205 and 304 (the raw-socket probe also sees 'finish' and 'end' between them).
+// node's respond() calls end() for these three statuses, so its HEADERS carry
+// END_STREAM. h2lean now does the same; the wire flags (0x5) and the recorded events
+// agree on both stacks and with either client library.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -124,27 +123,24 @@ const NODE_CLIENT = STATUSES.map((status) => ({
   events: [`status:${status}`, 'end', 'close'], body: ''
 }));
 const NODE_SERVER = STATUSES.map(() => ({ events: ['stream', 'close'], destroyed: true }));
-const H2LEAN_CLIENT = STATUSES.map((status) => ({
-  events: [`status:${status}`], body: ''
-}));
-const H2LEAN_SERVER = STATUSES.map(() => ({ events: ['stream'], destroyed: null }));
-
 test('upstream respond-no-data: a node server ends 204, 205 and 304 inside respond()', async () => {
   for (const clientLib of [http2, h2lean]) {
     const measured = await arm(http2, clientLib);
     assert.deepStrictEqual(measured.client, NODE_CLIENT,
-      'read off the running v26.12.1 binary: all three statuses end with an empty body');
+      're-measured on a live v26.14.0 server: all three statuses end with an empty body');
     assert.deepStrictEqual(measured.server, NODE_SERVER,
-      'read off the running v26.12.1 binary: every server stream closes destroyed');
+      're-measured on a live v26.14.0 server: every server stream closes destroyed');
     assert.deepStrictEqual(measured.errors, []);
   }
 });
 
-test('upstream respond-no-data: h2lean leaves those streams open (KNOWN DIVERGENCE)', async () => {
+test('upstream respond-no-data: h2lean ends those statuses inside respond() too', async () => {
   for (const clientLib of [http2, h2lean]) {
     const measured = await arm(h2lean, clientLib);
-    assert.deepStrictEqual(measured.client, H2LEAN_CLIENT);
-    assert.deepStrictEqual(measured.server, H2LEAN_SERVER);
+    assert.deepStrictEqual(measured.client, NODE_CLIENT,
+      'measured against node v26.14.0: all three statuses end with an empty body');
+    assert.deepStrictEqual(measured.server, NODE_SERVER,
+      'measured against node v26.14.0: every server stream closes destroyed');
     assert.deepStrictEqual(measured.errors, []);
   }
 });

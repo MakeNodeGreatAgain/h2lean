@@ -11,11 +11,11 @@
 // content-type and body bytes are compared, so the generated `date` header is
 // out of scope. The probe is out/probe-upstream-ten.js (mode respond-file-304).
 //
-// Node values pinned (read off the running v26.12.1 binary): statCheck sees a
+// Node values pinned (re-measured on a live v26.14.0 server): statCheck sees a
 // regular file with content-type text/plain and :status 200; the client receives
-// :status 304, no content-type, an empty body and 'end'. h2lean agrees on the
-// statCheck and response facts but never emits 'end' (the cancelled file send
-// leaves the stream half open), which is pinned below as a KNOWN DIVERGENCE.
+// :status 304, no content-type, an empty body and 'end'. node's respond() ends a
+// 304 inside the call, so the cancelled file send leaves no half open. h2lean now
+// does the same; the raw-socket probe shows HEADERS/ES/EH on both stacks.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -61,8 +61,7 @@ async function arm(impl) {
         clearTimeout(timer);
         resolve();
       };
-      // A response HEADERS on node ends the stream immediately; h2lean leaves it
-      // open. Bound the wait so the missing end is a recorded fact, not a hang.
+      // Bound the wait so a response that never ends is a recorded fact, not a hang.
       const shortTimer = setTimeout(finish, 600);
       const req = client.request();
       req.on('response', (headers) => {
@@ -74,9 +73,8 @@ async function arm(impl) {
           facts.chunks.push(chunk.length);
         }
       });
-      // Teardown destroys the request after the bounded wait; on h2lean that
-      // destruction itself emits 'end'. Only events before the wait expires are
-      // facts about the response, so ignore anything the cleanup triggers.
+      // Teardown destroys the request if the bounded wait wins. Only events
+      // before then are facts about the response, so ignore cleanup events.
       req.on('end', () => {
         if (settled) {
           return;
@@ -116,17 +114,7 @@ test('upstream respondWithFile(): statCheck cancels with a 304', async () => {
     errors: []
   };
   assert.deepStrictEqual(native, expected,
-    'the statCheck and 304 response were read off the running node binary');
-  assert.deepStrictEqual(ours, {
-    status: 304,
-    contentType: undefined,
-    statCheck,
-    chunks: [],
-    ended: false,
-    errors: []
-  });
-
-  // KNOWN DIVERGENCE: after the cancelled file send, node ends the response;
-  // h2lean's client stream never receives END_STREAM for it.
-  assert.notStrictEqual(ours.ended, native.ended);
+    'the statCheck and 304 response were re-measured on a live v26.14.0 server');
+  assert.deepStrictEqual(ours, expected,
+    'measured against node v26.14.0: the cancelled 304 ends the response');
 });

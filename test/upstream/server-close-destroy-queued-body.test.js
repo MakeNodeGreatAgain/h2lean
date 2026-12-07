@@ -16,12 +16,11 @@
 // payload length is left out of the transcript because the two stacks encode the date
 // field differently. DATA lengths and every frame's type/flags/stream ID are pinned.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-port-server-close-queued-wire.js, 6/6 rounds): SETTINGS, SETTINGS ACK, HEADERS
-// on stream 1, then four DATA frames of 16384, 16384, 16384 and 16383 octets, and NO
-// RST_STREAM. The server stream emits ['stream', 'close'] with rstCode 0. h2lean sends the
-// same four DATA frames plus RST_STREAM(flags 0, stream 1, 4 octets): it submits the reset
-// that the running node binary defers behind the queued body.
+// Node values pinned (re-measured on a live v26.14.0 server with a raw-socket probe):
+// SETTINGS, its ACK, HEADERS on stream 1, then four DATA frames of 16384, 16384, 16384 and 16383
+// octets, and NO RST_STREAM. The server stream emits ['stream', 'close'] with rstCode 0.
+// node's close(NO_ERROR) defers the RST to 'finish' and destroy() then tears its handle
+// down before that happens, so no reset is submitted. h2lean now withholds it too.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -123,16 +122,16 @@ test('upstream server-close-destroy-queued-body: node withholds RST_STREAM', asy
     streams: ['stream', 'close'],
     errors: [],
     rst: 0
-  }, 'read off the running v26.12.1 binary');
+  }, 're-measured on a live v26.14.0 server');
 });
 
-test('upstream server-close-destroy-queued-body: h2lean sends RST_STREAM (KNOWN DIVERGENCE)', async () => {
+test('upstream server-close-destroy-queued-body: h2lean withholds RST_STREAM too', async () => {
   const measured = await arm(h2lean);
   assert.deepStrictEqual(measured, {
-    frames: [...NODE_FRAMES, '3/0/1'],
+    frames: NODE_FRAMES,
     dataLengths: DATA_LENGTHS,
     streams: ['stream', 'close'],
     errors: [],
     rst: 0
-  });
+  }, 'measured against node v26.14.0: destroy cancels close() deferred RST');
 });

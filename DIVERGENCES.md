@@ -579,26 +579,41 @@ before the response, and fires one server timeout while paused (3/3).
 the immediate `respond()`/`end()` read-side close; the timeout is on the same
 paused path. Changing either moves the teardown order covered by entries 4 and 8.
 
-### 27. A reset or bodyless answer leaves a different half open
+### 27. A reset or bodyless answer leaves a different half open (partly resolved)
 
-**Scenario.** A client resets before END_STREAM; a `statCheck` callback cancels a
-file send and starts 304; a handler answers 204/205/304 without calling `end()`;
-a 1 MB response is closed mid-window. Pinned in
-`reset-aborts-readable-not-drained.test.js`, `respond-file-304.test.js`,
-`respond-no-data.test.js` and `server-close-destroy-queued-body.test.js`.
+**A3/A4 — resolved against node v26.14.0.** Two of the four shapes in the original
+scenario are fixed; the client-reset read side below stays open.
 
-**Node.** The reset surfaces as `'aborted'`, `'finish'`, `'end'`, `'close'` on the
-read side; the cancelled 304 and the 204/205/304 answers end their streams;
-closing mid-body sends no RST_STREAM.
+*Bodyless answers.* node's `respond()` calls `end()` for 204, 205 and 304
+(`internal/http2/core.js`, `HTTP_STATUS_NO_CONTENT`/`RESET_CONTENT`/`NOT_MODIFIED`),
+so the HEADERS carry END_STREAM and the stream ends without an application `end()`;
+the same applies to a 304 started from a cancelled `statCheck`. Measured on a live
+server with a raw-socket probe: HEADERS flags `0x5`, and server events
+`['stream','finish','end','close']` with `destroyed === true` and `rstCode === 0`;
+the client sees `['response','end','close']` with an empty body. h2lean now reads the
+coerced `:status` from the prepared block before framing it and ends the local half
+for those three statuses; the same probe reports the same flags and events. The pins
+in `test/upstream/respond-no-data.test.js` and
+`test/upstream/respond-file-304.test.js` now assert parity.
 
-**h2lean.** Emits only `'aborted'`, `'close'` with `destroyed` already true at
-`'aborted'` and no read-side `'finish'`/`'end'`; the cancelled 304 and the
-bodyless answers leave their streams open; closing mid-body sends RST_STREAM
-with `rstCode` 0.
+*Mid-body local close.* With a 1 MB body behind a 65535-octet window, `close(NO_ERROR)`
+defers its RST_STREAM to `'finish'` and a following `destroy()` tears nghttp2's
+handle down before that callback runs, so `submitRstStream()` submits nothing
+(`closeStream`/`finishCloseStream`/`_destroy` in `internal/http2/core.js`).
+Measured wire on both stacks: SETTINGS, ACK, HEADERS, then four DATA frames of
+16384/16384/16384/16383 octets and no RST_STREAM; `close(8)` and a close before
+`end()` still send RST_STREAM on both. h2lean now cancels the deferred reset when
+`destroy()` wins that race. `test/upstream/server-close-destroy-queued-body.test.js`
+asserts the node-measured wire.
 
-**Why no fix.** Recorded for a decision. The read side here is the same
-half-close/release machinery as entry 26, and adding the node events means changing
-when a stream is released, which the teardown traces in entry 8 cover.
+**Remaining (A1/A2).** A client resets before END_STREAM: node surfaces the reset as
+`'aborted'`, `'finish'`, `'end'`, `'close'` on the read side; h2lean emits only
+`'aborted'`, `'close'`, with `destroyed` already true at `'aborted'` and no read-side
+`'finish'`/`'end'`. Pinned in `reset-aborts-readable-not-drained.test.js`. This is
+entry 26's read-half/credit machinery: the response already closes h2lean's read
+half at respond() time, while node keeps reading until the peer's END_STREAM or RST.
+Adding those events changes when a stream is released, which the teardown traces in
+entry 8 cover; it is the next stage, not a blind fix.
 
 ### 28. Load-dependent EPIPE on local teardown
 

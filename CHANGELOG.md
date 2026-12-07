@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.21.1] - 2026-12-07
+### Fixed
+- Bodyless statuses 204, 205 and 304 (including a 304 started from a cancelled
+  `statCheck`) end the stream inside `respond()`: their HEADERS carry END_STREAM and the
+  stream closes without an application `end()`. A mid-body `close(NO_ERROR)` defers its
+  RST_STREAM and a following `destroy()` cancels it, so the peer no longer sees
+  `RST_STREAM(0)` beside the body; `close(8)` and a close before `end()` still reset.
+
 ## [0.21.0] - 2026-12-07
 ### Added
 - The session option `lazySentHeaders` (default false = node parity; also accepted by
