@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.21.0] - 2026-12-07
+### Added
+- The session option `lazySentHeaders` (default false = node parity; also accepted by
+  `createSecureServer` and `performServerHandshake`). With the default, `respond()`
+  snapshots an unfrozen object-form header map synchronously, so a later write to the
+  caller's map is invisible in `sentHeaders`, as node does; an array and a frozen map keep
+  the getter-time fold, and `lazySentHeaders: true` restores the old getter-time view for
+  every form. The eager copy is not free: paired h2load A/B (64 clients, 8 threads, ABBA
+  6 s rounds, `--uniq`) measured 1.60–1.72 µs/req lazy against 1.87–1.97 µs/req eager
+  (+0.30 µs/req, +18%); the frozen path built zero views over 5.05 M responses
+  (instrumented counter), so the cost lands only on the mutable shape it exists for.
+
 ## [0.20.3] - 2026-12-07
 ### Fixed
 - A fatal client GOAWAY is the only goodbye: a refused preface or any other fatal inbound

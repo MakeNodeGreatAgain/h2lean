@@ -41,45 +41,23 @@ sides removes the artefact.
 **Source.** `src/node_http2.cc` `HandleSettingsFrame` / `FetchAllowedRemoteCustomSettings`;
 `internal/http2/util.js` `updateSettingsBuffer`, `addCustomSettingsToObj`, `getSettings`.
 
-### 2. HTTP/1 refusal on the h2 preamble: narrowed to the first GOAWAY
+### 2. HTTP/1 refusal on the h2 preamble: the second GOAWAY stays
 
 **Scenario.** An h2 client speaks to an HTTP/1 server that answers the preface
 with `400`.
 
-**Node** (measured off a live v26.14.0 client against a raw peer). One
-`GOAWAY(last=0, code=1, "SETTINGS expected")`, then `ERR_HTTP2_ERROR / Error /
-"Protocol error"` on the request and the session, the stream closing with
-`rstCode=2`. Any fatal inbound frame gets the same single-goodbye shape: a
-malformed padded DATA frame produces one `GOAWAY(0, 1, "DATA: stream not
-opened")` instead. A graceful close or an application `goaway()` followed by
-`destroy(err, 8)` still produces *two* GOAWAYs (0 then 8), and a plain
-`destroy()` produces one.
+**Node.** One `GOAWAY(1, "SETTINGS expected")`, then `ERR_HTTP2_ERROR / Error /
+"Protocol error"` on the request and the session.
 
-**h2lean.** The public error messages were already aligned. The second GOAWAY
-is now gone too: the HTTP/1 refusal produces one `GOAWAY(0, 6, "frame larger
-than our advertised max frame size")`, and a fatal inbound frame one GOAWAY
-with node's code but h2lean's own debug string. The graceful and plain
-teardowns above are unchanged. `test/client/client-terminal-goaway.test.js`
-pins the count on both arms and node's exact text, including the two-goodbye
-controls that keep the fix scoped.
+**h2lean.** The public error message is ported, but the wire is not: the first
+GOAWAY carries `code=6` and h2lean's own debug text, and `destroy(err)` emits a
+second `GOAWAY(2)`.
 
-**Mechanism.** `_fatal` sets an internal `_goawayTerminal` flag beside
-`_goawayCode`/`_goawayLastStreamID` before sending its terminal GOAWAY;
-`destroy()` skips *only its own GOAWAY* when the flag is set. Nothing is added
-to the public surface, to errors or to streams. `close()`, `goaway()`,
-`destroy()` and an inbound GOAWAY never set the flag, so the goodbyes of
-entries 4 and 6 and the tests they pin stay intact. The existing `_goawayCode`
-could not discriminate: it records an inbound GOAWAY only, and is `null` on
-both the fatal-inbound and the graceful-close paths.
-
-**Why the rest stays.** The first GOAWAY's code and debug string are still
-h2lean's own: matching node's `SETTINGS expected` means adding a client
-first-frame-is-SETTINGS rule, a protocol-strictness change that needs its own
-node comparison. With more than one open stream h2lean also still sends the
-N-1 `RST_STREAM`s from `destroy()` beside its terminal GOAWAY, where node
-measured none (three requests, HTTP/1 refusal and malformed DATA alike);
-removing them changes the shared destroy stream-teardown shape, not just the
-goodbye, so it needs its own decision and measurement.
+**Why no fix.** The first-frame check itself is safe to add on the client, but
+the second GOAWAY comes from the destroy path shared with graceful close
+(entries 4 and 6). Three measured, rejected fixes in that area stand; changing
+it would re-litigate a standing decision without a new paired measurement. Only
+the observable error message was aligned.
 
 ### 3. `destroy()` before connect does not emit `'connect'`
 
@@ -93,10 +71,9 @@ so `_start()` never runs.
 
 **Why no fix.** Emitting `'connect'` here requires letting the socket reach the
 connect path after the application destroyed the session, i.e. changing the
-socket teardown of the graceful-close state machine — the state machine entry
-2's terminal-GOAWAY fix deliberately left alone. `close()` before connect *was*
-aligned (its `'connect'`/`'close'` order is pinned in
-`test/upstream/client-shutdown-before-connect.test.js`);
+socket teardown of the graceful-close state machine — the same frozen decision
+as entry 2. `close()` before connect *was* aligned (its `'connect'`/`'close'`
+order is pinned in `test/upstream/client-shutdown-before-connect.test.js`);
 `destroy()` was deliberately left alone.
 
 ### 4. Graceful close: resolved
@@ -248,26 +225,57 @@ Neither is per-`read()` accounting: both follow the session's read batching and
 nghttp2's credit cadence (entry 21). The test pins only the shared floor -- a
 half-window per grant -- rather than a count.
 
-### 11. A caller that mutates its headers object after `respond()` sees the mutation in h2lean's `sentHeaders`, not in node's
+### 11. A caller that mutates its headers object after `respond()`: resolved
 
-node copies the map in `prepareResponseHeadersObject()` and stores that copy
-in `kSentHeaders` synchronously inside `respond()` (`internal/http2/core.js:2677-2708`,
-`:2665`); an array is kept raw and the getter builds the object from it later
-(`:2225-2253`). h2lean keeps the caller's map in
-`Http2ServerStream._sentSrc` and builds `hdr.responseView()` lazily at the
-first getter read, so the getter reflects later writes. Measured in one session
-against both live servers: `respond({ abc: 'one' })`, then
-`h.abc = 'TWO'; h.late = 'LATE'` before the first read gives
-`sentHeaders.abc === 'one'`, `sentHeaders.late === undefined` on node and
-`'TWO'` / `'LATE'` on h2lean (both null-prototype objects, both with the
-resolved `:status`). The same laziness keeps the caller's object reachable
-until the getter runs or the stream is collected; `_sentDate` is not a
-duplicate calculation — `respond()` already reads `hdr.sent.date` right after
-the encoder, which also covers a cache hit. Closing this means an eager
-null-prototype copy on **every** `respond()`, including the responses whose
-`sentHeaders` is never read, and preserving the frozen-object identity the
-block cache needs — a hot-path change that has not been measured, so it stays
-here as a decision rather than an unfinished fix.
+**Fixed against node v26.14.0.** node copies an object-form map into
+`kSentHeaders` synchronously inside `respond()`: `prepareResponseHeaders()`
+calls `prepareResponseHeadersObject()` and stores its null-prototype copy on the
+stream (`internal/http2/core.js:2666-2671`, `2683-2712`), with `:status` resolved
+to a number and the generated `date` already in it. A later write to the
+caller's map is therefore invisible. An array takes the other branch: its raw
+pairs are kept in `kRawHeaders` (`:2664-2665`) and folded into an object by the
+getter on first read (`:2228-2256`), so a later write to the array *is*
+visible.
+
+h2lean now takes that snapshot inside `respond()` for the only form that can
+change: an unfrozen object map. `Http2ServerStream.respond()` stores
+`hdr.responseView()` in `_sentView` there instead of waiting for the getter. A
+frozen map and an array keep the getter-time path: a frozen map cannot change,
+and node folds arrays when the getter runs, so neither needs a copy, and the
+response-block cache keeps keying on the frozen object's identity. Measured in
+one session against live node and h2lean servers: `respond({ abc: 'one' })`
+followed by `h.abc = 'TWO'; h.late = 'LATE'` gives `sentHeaders.abc === 'one'`
+and `sentHeaders.late === undefined` on both stacks; an array mutated the same
+way reports `'TWO'` / `'LATE'` on both; a frozen map resolves `:status` 404 and
+reports `abc === 'one'` on both. All three views are null-prototype maps.
+Pinned by `test/sent-headers-snapshot.test.js`.
+
+**The option.** `createServer({ lazySentHeaders: true })` (also
+`createSecureServer` and `performServerHandshake`) restores the old h2lean
+behaviour: every form is folded into a view at the first getter read. The
+default `false` is node parity. The eager copy is not free: paired h2load A/B
+with 64 clients, 8 threads, ABBA rounds of 6 s and `--uniq` (so the response
+map is unfrozen) measured 1.60-1.72 us/req CPU for the lazy arm against
+1.87-1.97 us/req for the default arm, about +0.30 us/req (+18%), with GC
+1.5-1.6% against 1.6-1.8%. The frozen path builds zero views per request:
+an instrumented `hdr.responseView` counter over 5.05 M responses reported 0
+calls, while the unfrozen arm built exactly one view per response.
+`bench/matrix.sh` pairs show `plain-stream` (frozen) at 0.97-1.00 us/req for
+the lazy arms and 1.03-1.04 us/req for the eager arms, against native
+7.17-7.77 us/req — inside the native's own drift. `plain-compat`, whose map is
+unfrozen, moves 4.39-4.60 us/req (lazy) to 4.98-5.00 us/req (eager), against
+native 12.31-12.79 us/req across the same runs — the same cost as the
+microbench.
+
+**What stays different.** `sentHeaders` is a view object and never the
+caller's object on either stack: `sent === headers` is false for every form.
+node's object form is the copy made by `prepareResponseHeadersObject()`;
+h2lean's frozen and array forms are built by `hdr.responseView()` at the
+getter, and its eager form is the same builder run earlier. node's array
+preparation also mutates the caller's array (`unshift(':status')` and
+`push('date')`, `core.js:2732-2739`) while h2lean leaves it alone; that is a
+difference in the caller's map, not in `sentHeaders`, and is not part of this
+fix.
 
 ### 12. A refused server push: node throws on `respond()`, h2lean accepts it
 
@@ -457,11 +465,9 @@ granted, with no source in the JS core to read it from.
 After the parity fix the observable transcript of a peer disabling
 `SETTINGS_ENABLE_CONNECT_PROTOCOL` matches node, including the deferred session
 error and `rstCode` 2. The wire does not: h2lean sends HEADERS and DATA before
-its GOAWAY and its debug string remains h2lean's own, while node sends no
-HEADERS and one GOAWAY. The second GOAWAY this entry recorded (code 2 from
-`destroy()`) is gone:
-the refusal goes through `_fatal`, which entry 2's terminal-GOAWAY flag now
-covers. Nothing else in the CONNECT path changed.
+its GOAWAY and emits two GOAWAYs (code 1 with the debug string, then code 2 from
+`destroy()`), while node sends no HEADERS and one GOAWAY. The second GOAWAY is
+the shared teardown shape of entry 2, not something the CONNECT path adds.
 
 ### 23. `maxSessionMemory` charges actual JS bytes, not node's C++ `sizeof()`
 
