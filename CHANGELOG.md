@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.20.3] - 2026-12-07
+### Fixed
+- A fatal client GOAWAY is the only goodbye: a refused preface or any other fatal inbound
+  frame produces one GOAWAY and the socket teardown, where h2lean used to add its own
+  terminal GOAWAY and a second `GOAWAY(2)` from `destroy()`. Graceful closes and explicit
+  `goaway()` keep node's two GOAWAYs. node sends no RST_STREAM for the streams a fatal
+  GOAWAY orphans; h2lean still sends N−1 — recorded, not fixed.
+
 ## [0.20.2] - 2026-12-06
 ### Fixed
 - A paused compat request stops the peer's stream credit: `req.pause()`/`req.resume()`

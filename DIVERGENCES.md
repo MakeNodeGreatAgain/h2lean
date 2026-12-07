@@ -41,23 +41,45 @@ sides removes the artefact.
 **Source.** `src/node_http2.cc` `HandleSettingsFrame` / `FetchAllowedRemoteCustomSettings`;
 `internal/http2/util.js` `updateSettingsBuffer`, `addCustomSettingsToObj`, `getSettings`.
 
-### 2. HTTP/1 refusal on the h2 preamble: the second GOAWAY stays
+### 2. HTTP/1 refusal on the h2 preamble: narrowed to the first GOAWAY
 
 **Scenario.** An h2 client speaks to an HTTP/1 server that answers the preface
 with `400`.
 
-**Node.** One `GOAWAY(1, "SETTINGS expected")`, then `ERR_HTTP2_ERROR / Error /
-"Protocol error"` on the request and the session.
+**Node** (measured off a live v26.14.0 client against a raw peer). One
+`GOAWAY(last=0, code=1, "SETTINGS expected")`, then `ERR_HTTP2_ERROR / Error /
+"Protocol error"` on the request and the session, the stream closing with
+`rstCode=2`. Any fatal inbound frame gets the same single-goodbye shape: a
+malformed padded DATA frame produces one `GOAWAY(0, 1, "DATA: stream not
+opened")` instead. A graceful close or an application `goaway()` followed by
+`destroy(err, 8)` still produces *two* GOAWAYs (0 then 8), and a plain
+`destroy()` produces one.
 
-**h2lean.** The public error message is ported, but the wire is not: the first
-GOAWAY carries `code=6` and h2lean's own debug text, and `destroy(err)` emits a
-second `GOAWAY(2)`.
+**h2lean.** The public error messages were already aligned. The second GOAWAY
+is now gone too: the HTTP/1 refusal produces one `GOAWAY(0, 6, "frame larger
+than our advertised max frame size")`, and a fatal inbound frame one GOAWAY
+with node's code but h2lean's own debug string. The graceful and plain
+teardowns above are unchanged. `test/client/client-terminal-goaway.test.js`
+pins the count on both arms and node's exact text, including the two-goodbye
+controls that keep the fix scoped.
 
-**Why no fix.** The first-frame check itself is safe to add on the client, but
-the second GOAWAY comes from the destroy path shared with graceful close
-(entries 4 and 6). Three measured, rejected fixes in that area stand; changing
-it would re-litigate a standing decision without a new paired measurement. Only
-the observable error message was aligned.
+**Mechanism.** `_fatal` sets an internal `_goawayTerminal` flag beside
+`_goawayCode`/`_goawayLastStreamID` before sending its terminal GOAWAY;
+`destroy()` skips *only its own GOAWAY* when the flag is set. Nothing is added
+to the public surface, to errors or to streams. `close()`, `goaway()`,
+`destroy()` and an inbound GOAWAY never set the flag, so the goodbyes of
+entries 4 and 6 and the tests they pin stay intact. The existing `_goawayCode`
+could not discriminate: it records an inbound GOAWAY only, and is `null` on
+both the fatal-inbound and the graceful-close paths.
+
+**Why the rest stays.** The first GOAWAY's code and debug string are still
+h2lean's own: matching node's `SETTINGS expected` means adding a client
+first-frame-is-SETTINGS rule, a protocol-strictness change that needs its own
+node comparison. With more than one open stream h2lean also still sends the
+N-1 `RST_STREAM`s from `destroy()` beside its terminal GOAWAY, where node
+measured none (three requests, HTTP/1 refusal and malformed DATA alike);
+removing them changes the shared destroy stream-teardown shape, not just the
+goodbye, so it needs its own decision and measurement.
 
 ### 3. `destroy()` before connect does not emit `'connect'`
 
@@ -71,9 +93,10 @@ so `_start()` never runs.
 
 **Why no fix.** Emitting `'connect'` here requires letting the socket reach the
 connect path after the application destroyed the session, i.e. changing the
-socket teardown of the graceful-close state machine — the same frozen decision
-as entry 2. `close()` before connect *was* aligned (its `'connect'`/`'close'`
-order is pinned in `test/upstream/client-shutdown-before-connect.test.js`);
+socket teardown of the graceful-close state machine — the state machine entry
+2's terminal-GOAWAY fix deliberately left alone. `close()` before connect *was*
+aligned (its `'connect'`/`'close'` order is pinned in
+`test/upstream/client-shutdown-before-connect.test.js`);
 `destroy()` was deliberately left alone.
 
 ### 4. Graceful close: resolved
@@ -434,9 +457,11 @@ granted, with no source in the JS core to read it from.
 After the parity fix the observable transcript of a peer disabling
 `SETTINGS_ENABLE_CONNECT_PROTOCOL` matches node, including the deferred session
 error and `rstCode` 2. The wire does not: h2lean sends HEADERS and DATA before
-its GOAWAY and emits two GOAWAYs (code 1 with the debug string, then code 2 from
-`destroy()`), while node sends no HEADERS and one GOAWAY. The second GOAWAY is
-the shared teardown shape of entry 2, not something the CONNECT path adds.
+its GOAWAY and its debug string remains h2lean's own, while node sends no
+HEADERS and one GOAWAY. The second GOAWAY this entry recorded (code 2 from
+`destroy()`) is gone:
+the refusal goes through `_fatal`, which entry 2's terminal-GOAWAY flag now
+covers. Nothing else in the CONNECT path changed.
 
 ### 23. `maxSessionMemory` charges actual JS bytes, not node's C++ `sizeof()`
 
