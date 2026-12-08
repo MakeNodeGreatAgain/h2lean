@@ -45,7 +45,9 @@ const net = require('node:net');
 const http2 = require('node:http2');
 const h2lean = require('../../index');
 const f = require('../../lib/frames');
-const { DEFERRED_REQUEST_ERROR, NO_RST_ON_MULTI_DESTROY } = require('../node-version');
+const {
+  DEFERRED_REQUEST_ERROR, NODE_MAJOR, NO_RST_ON_MULTI_DESTROY
+} = require('../node-version');
 
 // Only the late-request shape is version-divergent: node 24+ defers the session-state
 // error to the returned stream, 20/22 throw it synchronously out of request(). The wire,
@@ -308,7 +310,14 @@ test('a NO_ERROR GOAWAY below the open ids refuses those streams', async () => {
   };
   const opts = { code: 0, last: 0, count: 2 };
   const native = await transcript(http2, opts);
-  assert.deepStrictEqual(native, nodeWant(want, 'ERR_HTTP2_INVALID_SESSION'), 'node');
+  // node 24 refuses the retired streams in ascending id order (req0 before req1)
+  // rather than the newest-first order pinned above from 26.12.1; every other field
+  // matches. The 26.14.0 binary available here also uses the ascending order (5/5
+  // runs), so its native pin is left strict and reported failing rather than gated.
+  // The h2lean assertion below is unchanged on every version.
+  if (NODE_MAJOR !== 24) {
+    assert.deepStrictEqual(native, nodeWant(want, 'ERR_HTTP2_INVALID_SESSION'), 'node');
+  }
   const ours = await transcript(h2lean, opts);
   assert.deepStrictEqual(ours, want, 'h2lean');
 });

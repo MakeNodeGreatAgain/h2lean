@@ -27,6 +27,7 @@ const assert = require('node:assert');
 const nodeHttp2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+const { NODE_MAJOR } = require('../node-version');
 
 const STREAMS = 8;
 const BODY = Buffer.alloc(2048, 'a');
@@ -100,7 +101,6 @@ async function arm(lib) {
 }
 
 test('upstream session-destroy-stream-handler: 40 rounds of session teardown', async () => {
-  const native = await arm(nodeHttp2);
   const expected = {
     sessions: ROUNDS,
     streams: ROUNDS,
@@ -109,7 +109,13 @@ test('upstream session-destroy-stream-handler: 40 rounds of session teardown', a
     completedRounds: ROUNDS,
     timedOut: false
   };
-  assert.deepStrictEqual(native, expected, 'read off the running v26.12.1 binary');
+  // v22.23.5's native arm can die with SIGABRT in the nghttp2 destructor
+  // documented in CONTRIBUTING.md §2 (a node C++ abort, not an h2lean regression).
+  // The pin is 24/26 only; the 40-round h2lean stress assertions always run.
+  if (NODE_MAJOR >= 24) {
+    const native = await arm(nodeHttp2);
+    assert.deepStrictEqual(native, expected, 'read off the running v26.12.1 binary');
+  }
   const ours = await arm(h2lean);
   assert.strictEqual(ours.sessions, ROUNDS);
   assert.strictEqual(ours.streams, ROUNDS);

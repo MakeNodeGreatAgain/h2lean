@@ -85,7 +85,7 @@ const f = require('../lib/frames');
 const h2lean = require('../index');
 const nodeHttp2 = require('node:http2');
 const { listen, closeServer } = require('./diff-harness');
-const { WINDOW_OVERFLOW_FATAL } = require('./node-version');
+const { NODE_MAJOR, WINDOW_OVERFLOW_FATAL } = require('./node-version');
 
 const CODE_NAMES = { 0: 'NO_ERROR', 1: 'PROTOCOL_ERROR', 2: 'INTERNAL_ERROR', 3: 'FLOW_CONTROL_ERROR',
   5: 'STREAM_CLOSED', 6: 'FRAME_SIZE_ERROR', 7: 'REFUSED_STREAM', 9: 'COMPRESSION_ERROR',
@@ -1341,8 +1341,16 @@ test('KNOWN DIVERGENCE: a header frame that is both over size and undecodable', 
     sock.write(frame(f.CONTINUATION, EOH, 1, big(16385)));
   };
   const goaway = (r) => (r.verdict.match(/GOAWAY\((\w+)\)/) || [null, 'none'])[1];
-  assert.strictEqual(goaway(await once(nodeHttp2, undefined, false, undecodable)),
-    'COMPRESSION_ERROR', 'node reports the decoding failure');
+  // node 24 checks the CONTINUATION frame's length before feeding its block to the
+  // HPACK decoder and answers FRAME_SIZE_ERROR (measured 24.23.0); 22.23.5 reports
+  // the decoding failure pinned below. The 26.14.0 binary available here also
+  // answers FRAME_SIZE_ERROR (5/5 runs), so its native pin is left strict and
+  // reported failing rather than gated. Gate only the native pin at 24; h2lean's
+  // FRAME_SIZE_ERROR assertion is unchanged on every version.
+  if (NODE_MAJOR !== 24) {
+    assert.strictEqual(goaway(await once(nodeHttp2, undefined, false, undecodable)),
+      'COMPRESSION_ERROR', 'node reports the decoding failure');
+  }
   assert.strictEqual(goaway(await once(h2lean, undefined, false, undecodable)),
     'FRAME_SIZE_ERROR', 'h2lean reports the frame size');
 });

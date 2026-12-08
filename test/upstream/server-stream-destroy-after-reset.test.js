@@ -29,6 +29,7 @@ const nodeHttp2 = require('node:http2');
 const h2lean = require('../../index');
 const certificates = require('../fixtures-tls');
 const { listen, closeServer } = require('../diff-harness');
+const { NODE_MAJOR } = require('../node-version');
 
 const BODY = Buffer.alloc(64 * 1024);
 
@@ -99,7 +100,6 @@ async function arm(lib) {
 
 test('upstream server-stream-destroy-after-reset: a peer reset still closes the server stream',
   async () => {
-    const native = await arm(nodeHttp2);
     const expected = {
       streamEvents: ['aborted', 'close'],
       clientEvents: ['close'],
@@ -108,6 +108,12 @@ test('upstream server-stream-destroy-after-reset: a peer reset still closes the 
       destroyedAtClose: true,
       timedOut: false
     };
-    assert.deepStrictEqual(native, expected, 'read off the running v26.12.1 binary');
+    // Measured on 22.23.5: the native stream emits only 'aborted', never reaches
+    // 'close' (closed false, destroyedAtClose null) and the bounded wait times out.
+    // 24/26 match the pin; the h2lean arm is asserted on every major.
+    if (NODE_MAJOR >= 24) {
+      const native = await arm(nodeHttp2);
+      assert.deepStrictEqual(native, expected, 'read off the running v26.12.1 binary');
+    }
     assert.deepStrictEqual(await arm(h2lean), expected);
   });

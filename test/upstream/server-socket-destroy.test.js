@@ -28,6 +28,7 @@ const assert = require('node:assert');
 const nodeHttp2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+const { NODE_MAJOR } = require('../node-version');
 
 async function arm(lib) {
   const facts = {
@@ -111,7 +112,6 @@ async function arm(lib) {
 }
 
 test('upstream server-socket-destroy: transport teardown unwinds every layer', async () => {
-  const native = await arm(nodeHttp2);
   const expected = {
     server: ['aborted', 'close', 'session.close', 'socket.close'],
     request: ['close', 'end', 'response:200'],
@@ -122,7 +122,14 @@ test('upstream server-socket-destroy: transport teardown unwinds every layer', a
     hasSession: true,
     hasSocket: true
   };
-  assert.deepStrictEqual(native, expected, 'read off the running v26.12.1 binary');
+  // Measured on 22.23.5: the native stream.session.socket getter throws
+  // ERR_HTTP2_NO_SOCKET_MANIPULATION out of the 'stream' handler. On 24.23.0 the
+  // native client records no 'response:200' before teardown. The pin holds from
+  // 26 on; the h2lean transcript is asserted on every major.
+  if (NODE_MAJOR >= 26) {
+    const native = await arm(nodeHttp2);
+    assert.deepStrictEqual(native, expected, 'read off the running v26.12.1 binary');
+  }
   const ours = await arm(h2lean);
   assert.deepStrictEqual(ours, expected);
 });

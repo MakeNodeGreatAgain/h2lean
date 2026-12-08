@@ -25,7 +25,7 @@ const assert = require('node:assert');
 const http2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
-const { STREAM_HWM_64K } = require('../node-version');
+const { NODE_MAJOR, STREAM_HWM_64K } = require('../node-version');
 
 async function arm(impl) {
   const facts = { errors: [] };
@@ -98,7 +98,12 @@ test('upstream res writable properties: highWaterMark, drain and length', async 
     finished: true,
     errors: []
   };
-  assert.deepStrictEqual(native, expected,
+  // Measured on 22.23.5: the native response leaves writableObjectMode and both
+  // writableNeedDrain facts undefined; 24/26 report false. Only the node arm is gated.
+  const nativeExpected = NODE_MAJOR >= 24 ? expected : {
+    ...expected, objectMode: undefined, needDrainInitial: undefined, needDrainAfter: undefined
+  };
+  assert.deepStrictEqual(native, nativeExpected,
     'the writable properties were read off the running node binary');
 
   // The surface facts that agree on both stacks.
@@ -116,6 +121,11 @@ test('upstream res writable properties: highWaterMark, drain and length', async 
   assert.strictEqual(ours.finished, true);
   assert.deepStrictEqual(ours.errors, []);
 
-  assert.strictEqual(ours.objectMode, native.objectMode);
+  if (NODE_MAJOR >= 24) {
+    assert.strictEqual(ours.objectMode, native.objectMode);
+  } else {
+    // v22's native arm reports undefined here; h2lean's false is pinned on every major.
+    assert.strictEqual(ours.objectMode, false);
+  }
   assert.strictEqual(ours.lengthAfterAsd, native.lengthAfterAsd);
 });

@@ -28,6 +28,7 @@ const assert = require('node:assert');
 const http2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+const { NODE_MAJOR } = require('../node-version');
 
 const { NGHTTP2_NO_ERROR, NGHTTP2_INTERNAL_ERROR } = http2.constants;
 const N_WRITES = 16;
@@ -126,8 +127,6 @@ async function arm(impl, rstCode) {
 }
 
 test('upstream reset after drain: NO_ERROR is a clean cancellation', async () => {
-  const native = await arm(http2, NGHTTP2_NO_ERROR);
-  const ours = await arm(h2lean, NGHTTP2_NO_ERROR);
   const expected = {
     serverEvents: [{ event: 'aborted' }, { event: 'close' }],
     clientEvents: [{ event: 'close' }],
@@ -135,8 +134,16 @@ test('upstream reset after drain: NO_ERROR is a clean cancellation', async () =>
     final: { aborted: true, destroyed: true, writableFinished: false, finishSeen: false },
     errors: []
   };
-  assert.deepStrictEqual(native, expected,
-    'the clean-reset events were read off the running node binary');
+  // node 24 emits no client 'close' after the clean RST_STREAM(NO_ERROR) (measured
+  // 24.23.0): all 16 write callbacks and the server events still land, so the native
+  // arm's bounded wait reaches its deadline. 22.23.5 and 26.14.0 emit 'close'. Gate
+  // the native wait and pin at 24 only; h2lean's assertion is unchanged everywhere.
+  if (NODE_MAJOR !== 24) {
+    const native = await arm(http2, NGHTTP2_NO_ERROR);
+    assert.deepStrictEqual(native, expected,
+      'the clean-reset events were read off the running node binary');
+  }
+  const ours = await arm(h2lean, NGHTTP2_NO_ERROR);
   assert.deepStrictEqual(ours, expected);
 });
 

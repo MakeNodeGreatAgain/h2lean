@@ -27,6 +27,7 @@ const assert = require('node:assert');
 const http2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+const { NODE_MAJOR } = require('../node-version');
 
 const EPOCH = 'Thu, 01 Jan 1970 00:00:00 GMT';
 
@@ -93,8 +94,6 @@ async function arm(impl) {
 }
 
 test('upstream single-value validation disabled: duplicate values survive both ways', async () => {
-  const native = await arm(http2);
-  const ours = await arm(h2lean);
   const expected = {
     serverRegular: [
       'user-agent', 'abc', 'user-agent', 'xyz', 'referer', 'qwe', 'referer', 'asd'
@@ -105,7 +104,16 @@ test('upstream single-value validation disabled: duplicate values survive both w
     status: 200,
     errors: []
   };
-  assert.deepStrictEqual(native, expected,
-    'the duplicate header pairs were read off the running node binary');
+  // node below 24 (measured 22.23.5) ignores strictSingleValueFields:false in
+  // client.request() and throws ERR_HTTP2_HEADER_SINGLE_VALUE for the array-valued
+  // referer, so no 'response'/'end' arrives and the native arm hits its deadline.
+  // 24.23.0 and 26.14.0 return the pinned pairs. Skip only the native pin there;
+  // the h2lean assertion below is unchanged on every version.
+  if (NODE_MAJOR >= 24) {
+    const native = await arm(http2);
+    assert.deepStrictEqual(native, expected,
+      'the duplicate header pairs were read off the running node binary');
+  }
+  const ours = await arm(h2lean);
   assert.deepStrictEqual(ours, expected);
 });

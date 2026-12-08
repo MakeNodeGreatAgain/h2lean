@@ -34,6 +34,7 @@ const assert = require('node:assert');
 const { Duplex } = require('node:stream');
 const nodeHttp2 = require('node:http2');
 const h2lean = require('../../index');
+const { NODE_MAJOR } = require('../node-version');
 
 const MAGIC = Buffer.from('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n');
 const SETTINGS = Buffer.from('000000040000000000', 'hex');
@@ -132,7 +133,12 @@ async function arm(lib, code, deferDestroy) {
 
 const COMBINATIONS = [[0, false], [REFUSED, false], [0, true], [REFUSED, true]];
 
-test('upstream session-destroy-pending-write: node flushes settings, no GOAWAY', async () => {
+// Measured on 22.23.5: the native arm writes only the initial SETTINGS (no ACK),
+// leaves pendingWrite unset, reports sessionDestroyed false and emits no stream
+// or session close events. The pin holds on 24/26; the h2lean case always runs.
+test('upstream session-destroy-pending-write: node flushes settings, no GOAWAY', {
+  skip: NODE_MAJOR >= 24 ? false : 'node 22 omits the SETTINGS ACK and the close events'
+}, async () => {
   for (const [code, deferDestroy] of COMBINATIONS) {
     const native = await arm(nodeHttp2, code, deferDestroy);
     const expected = {

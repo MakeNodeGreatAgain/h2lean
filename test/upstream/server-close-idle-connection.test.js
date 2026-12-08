@@ -24,6 +24,7 @@ const assert = require('node:assert');
 const http2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+const { NODE_MAJOR } = require('../node-version');
 
 async function arm(serverLib) {
   const facts = { body: null, events: [], errors: [], clientClosed: false };
@@ -115,7 +116,9 @@ const NODE_EVENTS = [
 ];
 
 test('upstream server-close-idle-connection: server.close() closes the idle client', async () => {
-  for (const serverLib of [http2, h2lean]) {
+  // Measured on 22.23.5: the native client stays open after srv.close(), so the
+  // native arm hits the 'idle client close' deadline; 24/26 close it. h2lean runs on all.
+  for (const serverLib of NODE_MAJOR >= 24 ? [http2, h2lean] : [h2lean]) {
     const measured = await arm(serverLib);
     assert.deepStrictEqual(measured, {
       body: 'hello', events: NODE_EVENTS, errors: [], clientClosed: true

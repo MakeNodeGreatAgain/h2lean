@@ -157,8 +157,23 @@ const EXTRA_EXPECTED = [
       + 'Received an instance of Date' }
 ];
 
+// Measured on 22.23.5: the native message names the bare argument and says
+// "argument", the range message has no "options." prefix, and a Date passed as
+// strictSingleValueFields is ignored (null in the transcript). 24/26 match
+// EXTRA_EXPECTED; only the node arm follows this gate.
+const EXTRA_V22 = [
+  { name: 'TypeError', code: 'ERR_INVALID_ARG_TYPE',
+    message: 'The "unknownProtocolTimeout" argument must be of type number. '
+      + 'Received an instance of Date' },
+  { name: 'RangeError', code: 'ERR_OUT_OF_RANGE',
+    message: 'The value of "unknownProtocolTimeout" is out of range. '
+      + 'It must be >= 0 && <= 4294967295. Received -1' },
+  null
+];
+
 test('upstream createserver-options: type before range, including a Date', () => {
-  assert.deepStrictEqual(extraArm(http2), EXTRA_EXPECTED,
-    'read off the running v26.12.1 binary');
+  const nativeExpected = NODE_MAJOR >= 24 ? EXTRA_EXPECTED : EXTRA_V22;
+  assert.deepStrictEqual(extraArm(http2), nativeExpected,
+    'read off the running binary; v22 names the bare argument and ignores a Date strictSingleValueFields');
   assert.deepStrictEqual(extraArm(h2lean), EXTRA_EXPECTED);
 });
