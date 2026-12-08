@@ -139,7 +139,11 @@ test('upstream timeout-large-write: a long write outlives the server timeout', a
   assert.deepStrictEqual(shared(ours), shared(native));
 
   // The timeout must not fire while data is paused: the write-in-progress
-  // guard in callTimeout (core.js:2622) is now on both stacks.
+  // guard in callTimeout (core.js:2622) is now on both stacks. On h2lean the
+  // guard reads _dataSentBytes, so DATA released on credit by _release()
+  // (Http2ServerSession.js) must advance it too, not just sendData()'s first
+  // window. Before that accounting was added the session fired one spurious
+  // timeout in 6/12 runs on v22 and none afterwards.
   assert.strictEqual(native.flowingAtTimeout, false);
   assert.strictEqual(native.serverTimeouts, 0);
   assert.strictEqual(native.streamTimeouts, 0);

@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.21.6] - 2026-12-08
+### Fixed
+- A large response body no longer trips a spurious server `timeout` while the peer is
+  paused. `onIdleTimeout()`'s write-in-progress guard reads `_dataSentBytes`, but bytes sent
+  from the queued body by `_release()` on WINDOW_UPDATE credit never advanced that counter:
+  it froze at the first 65535-byte window while megabytes were still flowing. `_release()`
+  now charges its DATA to the same counter as `sendData()`. Pinned in
+  `test/upstream/timeout-large-write.test.js`; differential runs against `node:http2`
+  measured one spurious timeout in 6/12 runs on v22 before the fix and none after.
+
 ## [0.21.5] - 2026-12-07
 ### Fixed
 - A parent stream that ends with a body at or above the 4 KB owned-pair threshold and calls
