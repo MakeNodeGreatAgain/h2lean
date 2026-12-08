@@ -21,8 +21,9 @@
 // writableFinished: true }. A request 'close' after the session is destroyed is a
 // race (present in the scratch probes, absent in some runner turns) and is not
 // pinned. h2lean produces the same stream and session events, but its server session
-// reports one Error/EPIPE "write EPIPE" and its client request reports
-// writableFinished false; both are recorded below.
+// may report one Error/EPIPE "write EPIPE" and its client request reports
+// writableFinished false; both are recorded below. The EPIPE count is
+// load-dependent (entry 28), so only its class is pinned.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -130,18 +131,19 @@ test('upstream server-session-destroy: server stays clean when the client aborts
   // KNOWN DIVERGENCE: the h2lean server destroys its write side with an EPIPE that
   // node does not report. Everything else on the server half is identical.
   const ours = await arm(h2lean);
-  const withoutFlags = (facts) => {
+  // Measured: the h2lean server session reports EPIPE in the 3 pinning rounds but
+  // zero errors under full-suite load; node reported zero in every measured round.
+  // Entry 28 pins the class of error, not how many there are (0..n allowed).
+  const comparableFacts = (facts) => {
     const copy = { ...facts };
     delete copy.reqFlags;
+    delete copy.serverSessionErrors;
     return copy;
   };
-  assert.deepStrictEqual({
-    ...withoutFlags(ours),
-    serverSessionErrors: ours.serverSessionErrors.map((err) => err.code)
-  }, {
-    ...withoutFlags(native),
-    serverSessionErrors: ['EPIPE']
-  });
+  assert.deepStrictEqual(comparableFacts(ours), comparableFacts(native));
+  for (const err of ours.serverSessionErrors) {
+    assert.strictEqual(err.code, 'EPIPE');
+  }
 });
 
 test('upstream server-session-destroy: the aborted request finishes its callbacks', async () => {

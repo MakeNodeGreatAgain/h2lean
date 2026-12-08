@@ -395,7 +395,8 @@ measurement for a maintainer decision rather than claiming a fix.
 
 **Scenario.** A session is destroyed from a stream handler under load; a client
 socket is destroyed after close. Pinned in
-`session-destroy-stream-handler.test.js` and `socket-proxy-destroy.test.js`.
+`session-destroy-stream-handler.test.js`, `socket-proxy-destroy.test.js` and
+`server-session-destroy.test.js`.
 
 **Node.** Under 40 rounds of 8-stream sessions it emits zero errors; after a
 plain `session.destroy()` it reports no error and leaves `client.socket === undefined`.
@@ -451,11 +452,15 @@ as a destroy. Pinned in `rst-stream-reentrancy.test.js`,
 **Node.** Ignores HEADERS for streams 3/5/7 after `GOAWAY(0, NO_ERROR)`; a graceful
 server close emits no `'goaway'`; an oversized HEADERS frame produces a session
 `ERR_HTTP2_ERROR / "Protocol error"` and `GOAWAY(last 0, code 6)` with the 20-byte
-debug string `"too large frame size"`, and after a peer GOAWAY it produces no
-session error or close, leaves the stream open and sends `GOAWAY(last 1, code 6)`
-with the same debug bytes; a destroy with pending writes sends SETTINGS plus a
-SETTINGS ACK and raises `ERR_HTTP2_SESSION_ERROR` for REFUSED_STREAM; a TCP abort
-mid-file reports `ECONNRESET` on the stream.
+debug string `"too large frame size"`; after a peer GOAWAY it sends
+`GOAWAY(last 1, code 6)` with the same debug bytes. That GOAWAY verdict is stable
+on both stacks. The tail is not: in the four idle pinning rounds node emitted no
+session error or close and left the stream open inside the 350 ms window, while
+under full-suite load the same `ERR_HTTP2_ERROR / Protocol error` plus a stream
+error and close arrived within that window on node as well. A destroy with
+pending writes sends SETTINGS plus a SETTINGS ACK and raises
+`ERR_HTTP2_SESSION_ERROR` for REFUSED_STREAM; a TCP abort mid-file reports
+`ECONNRESET` on the stream.
 
 **h2lean.** Opens those three streams; a graceful close emits two GOAWAYs (code
 0, last 0); the oversized frame produces

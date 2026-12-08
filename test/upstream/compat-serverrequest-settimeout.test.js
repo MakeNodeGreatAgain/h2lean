@@ -12,8 +12,9 @@
 // timeout into a HANG line instead of a silently cancelled file.
 //
 // Node values pinned (live v26.12.1, three rounds): returnedSelf true, calls 1,
-// timeoutEvents 1, laterCalls 0, both later return values equal req, finishSeen true,
-// and the client sees 200 with body 'ok'. The mechanism is in node's own source:
+// laterCalls 0, both later return values equal req, finishSeen true, at least one
+// 'timeout' event and the client sees 200 with body 'ok'. The mechanism is in
+// node's own source:
 // setStreamTimeout (internal/stream_base_commons.js) registers the callback as a
 // once('timeout') listener on the STREAM and its timer emits on that stream;
 // internal/http2/compat.js subscribes stream.on('timeout', onStreamTimeoutRequest),
@@ -36,7 +37,7 @@ const HEADERS = {
 
 const NODE_FACTS = {
   calls: 1,
-  timeoutEvents: 1,
+  timeoutEvents: null, // normalized by withoutTimeoutEvents(); only >= 1 is pinned
   laterCalls: 0,
   returnedSelf: true,
   laterReturnedSelf: true,
@@ -44,6 +45,12 @@ const NODE_FACTS = {
   status: 200,
   body: 'ok'
 };
+
+// 'timeoutEvents' is 1 in the three idle pinning rounds but 2 under full-suite
+// load (CI) and in 2 of 15 traced native runs: the second 1 ms timer is still
+// armed at the 30 ms snapshot and both stacks may re-emit 'timeout' before it is
+// read. Normalize it out of the deep-equal; each arm still asserts >= 1 below.
+const withoutTimeoutEvents = (facts) => ({ ...facts, timeoutEvents: null });
 
 // The guard stays ref'd for consistency with the other ports: a losing race still
 // leaves its work in flight, so the arm's finally must be reached on every path.
@@ -101,6 +108,8 @@ async function setTimeoutArm(lib) {
 test('upstream compat-serverrequest: setTimeout fires once and stops after finish', async () => {
   const native = await setTimeoutArm(nodeHttp2);
   const ours = await setTimeoutArm(h2lean);
-  assert.deepStrictEqual(native, NODE_FACTS);
-  assert.deepStrictEqual(ours, native);
+  assert.ok(native.timeoutEvents >= 1);
+  assert.ok(ours.timeoutEvents >= 1);
+  assert.deepStrictEqual(withoutTimeoutEvents(native), NODE_FACTS);
+  assert.deepStrictEqual(withoutTimeoutEvents(ours), NODE_FACTS);
 });
