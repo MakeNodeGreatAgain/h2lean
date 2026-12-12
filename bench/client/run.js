@@ -193,6 +193,12 @@ async function onceFetch(agent, url, slot) {
       })
       : batch ? impl.connect(origin, { batchNextTick: true })
         : noreuse ? impl.connect(origin, { reuseBuffers: false }) : impl.connect(origin);
+    // node throws a TypeError if setLocalWindowSize() runs before 'connect'
+    // (kHandle not ready), so grant the window on that event for BOTH arms; the
+    // warmup absorbs it, keeping it out of the measurement window.
+    if (arm.window && !isFetch) {
+      sess.once('connect', () => sess.setLocalWindowSize(arm.window));
+    }
     if (!isFetch) {
       sess.on('error', () => {});
     }

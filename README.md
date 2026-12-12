@@ -288,6 +288,13 @@ nodeHttp2.connect = h2lean.connect;
   ```
 
 - 📏 **Raise `initialWindowSize`** for high-throughput downloads (see the [settings object reference](https://nodejs.org/api/http2.html#settings-object)) — default flow-control windows are conservative and will throttle bulk transfer.
+- 📈 **Raise the client connection window with `setLocalWindowSize()`** for bulk downloads. The default 65535-byte connection window makes the client grant connection credit roughly every 32 KiB received; a 1 MiB window cuts those WINDOW_UPDATE frames ~16×. Measured on v26.15.0 with a 256 KiB body at 8×64 concurrency against nghttpd (4 MiB windows), median CPU per request fell from 123.060 to 71.959 µs on h2lean (1.71×, 4.3%/16.2% spread) — outside the run-to-run spread. On `node:http2` the same change was 110.851 → 105.363 µs (1.05×), inside the 38.1% spread, so no node gain is claimed. Call it on `'connect'`: node throws a `TypeError` before that event because its native handle does not exist yet, while h2lean accepts the earlier call ([DIVERGENCES.md](./DIVERGENCES.md), entry 40):
+
+  ```javascript
+  const session = http2.connect('http://localhost:8080');
+  session.on('connect', () => session.setLocalWindowSize(2 ** 20));
+  ```
+
 - 🌊 **Prefer more streams per connection over more connections.** HPACK state, one staging buffer and one dynamic table are per-connection: amortize them by multiplexing, not by fanning out sockets.
 - 🔍 **Read the playbook.** [OPTIMIZATION.md](./OPTIMIZATION.md) documents 35 measured techniques — and the ones that were tried and rejected, so you don't re-invent them.
 

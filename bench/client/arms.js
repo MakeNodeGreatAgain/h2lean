@@ -57,6 +57,12 @@ module.exports = {
   'h2lean client freeze': { impl: 'h2lean', label: 'h2lean client (frozen headers)', conn: 8, streams: 64, freeze: true },
   'h2lean client batch': { impl: 'h2lean', label: 'h2lean client (batch ticks)', conn: 8, streams: 64, batch: true },
   'h2lean client noreuse': { impl: 'h2lean', label: 'h2lean client (no reuse)', conn: 8, streams: 64, noreuse: true },
+  // These two arms differ from their default counterparts in ONE knob only: they
+  // call setLocalWindowSize(2**20) on 'connect', raising the local connection
+  // window so a 256 KiB download is not flow-control-throttled. The paired delta
+  // is therefore attributable to the window alone.
+  'node client bigwin': { impl: 'node:http2', label: 'node:http2 client (big window)', conn: 8, streams: 64, window: 2 ** 20 },
+  'h2lean client bigwin': { impl: 'h2lean', label: 'h2lean client (big window)', conn: 8, streams: 64, window: 2 ** 20 },
   'faith client': {
     impl: '@passcod/faith', label: 'faith (Rust fetch) client',
     conn: 8, streams: 64, kind: 'fetch', tls: true
