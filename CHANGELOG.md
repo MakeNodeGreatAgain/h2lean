@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.23.11] - 2026-12-12
+### Changed
+- A stream whose RST_STREAM was deferred to `'finish'` (a `close(NO_ERROR)` on a stream whose writable never finishes) now submits the owed reset when `destroy()` wins the race, instead of dropping it: node's `_destroy` has that explicit `STREAM_FLAGS_RST_DEFERRED` branch (`internal/http2/core.js:2594-2603`), and h2lean's `_destroy` now clears the flag and sends the reset with the destroy code. Measured 5/5 rounds on each of v22.24.0, v24.24.0 and v26.15.0 (1 MB body behind a 16384-octet window, `close(); destroy()`: four DATA frames then RST_STREAM(NO_ERROR) — h2lean previously sent no RST on any binary). Pinned in `test/upstream/server-close-destroy-queued-body.test.js`; no version gate needed, all three majors agree.
+
 ## [0.23.10] - 2026-12-12
 ### Changed
 - A server session's `timeout` property reads 0 at `'close'` on every node version. node v26.15.0 reordered `closeSession` to clear the timeout before the destroyed flag is set (`internal/http2/core.js:1256-1267`), so the property reads 0 there, while v22.24.0/v24.24.0 still report 30000 (measured 5/5 rounds per binary, graceful and raw-socket arms); h2lean's `destroy()` now calls `setTimeout(0)` ahead of `destroyed = true` and follows the reference on every major. The native pins are gated at the measured 26.15 boundary (`test/upstream/session-timeout-cleared-on-close.test.js` and its raw-socket sibling). No wire change.

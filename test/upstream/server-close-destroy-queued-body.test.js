@@ -16,11 +16,13 @@
 // payload length is left out of the transcript because the two stacks encode the date
 // field differently. DATA lengths and every frame's type/flags/stream ID are pinned.
 //
-// Node values pinned (re-measured on a live v26.14.0 server with a raw-socket probe):
-// SETTINGS, its ACK, HEADERS on stream 1, then four DATA frames of 16384, 16384, 16384 and 16383
-// octets, and NO RST_STREAM. The server stream emits ['stream', 'close'] with rstCode 0.
-// node's close(NO_ERROR) defers the RST to 'finish' and destroy() then tears its handle
-// down before that happens, so no reset is submitted. h2lean now withholds it too.
+// Node values pinned (live raw-socket probe, 5/5 rounds on each of v22.24.0, v24.24.0
+// and v26.15.0): SETTINGS, its ACK, HEADERS on stream 1, four DATA frames of
+// 16384, 16384, 16384 and 16383 octets, then RST_STREAM(NO_ERROR) on stream 1.
+// The server stream emits ['stream', 'close'] with rstCode 0. node's close(NO_ERROR)
+// defers the RST to 'finish', but _destroy submits the owed reset when destroy
+// arrives first (internal/http2/core.js:2594-2603, closeStream's
+// STREAM_FLAGS_RST_DEFERRED branch). h2lean now does the same.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -110,11 +112,14 @@ async function arm(serverLib) {
 
 const NODE_FRAMES = [
   '4/0/0', '4/1/0', '1/4/1',
-  '0/0/1', '0/0/1', '0/0/1', '0/0/1'
+  '0/0/1', '0/0/1', '0/0/1', '0/0/1',
+  '3/0/1'
 ];
 const DATA_LENGTHS = [16384, 16384, 16384, 16383];
+// Live raw-socket probes, 5/5 rounds on each of v22.24.0, v24.24.0 and v26.15.0.
+const ROUNDS = '5/5 rounds on each of v22.24.0, v24.24.0 and v26.15.0';
 
-test('upstream server-close-destroy-queued-body: node withholds RST_STREAM', async () => {
+test('upstream server-close-destroy-queued-body: node sends RST_STREAM after the queued body', async () => {
   const measured = await arm(http2);
   assert.deepStrictEqual(measured, {
     frames: NODE_FRAMES,
@@ -122,10 +127,10 @@ test('upstream server-close-destroy-queued-body: node withholds RST_STREAM', asy
     streams: ['stream', 'close'],
     errors: [],
     rst: 0
-  }, 're-measured on a live v26.14.0 server');
+  }, ROUNDS);
 });
 
-test('upstream server-close-destroy-queued-body: h2lean withholds RST_STREAM too', async () => {
+test('upstream server-close-destroy-queued-body: h2lean sends it too', async () => {
   const measured = await arm(h2lean);
   assert.deepStrictEqual(measured, {
     frames: NODE_FRAMES,
@@ -133,5 +138,5 @@ test('upstream server-close-destroy-queued-body: h2lean withholds RST_STREAM too
     streams: ['stream', 'close'],
     errors: [],
     rst: 0
-  }, 'measured against node v26.14.0: destroy cancels close() deferred RST');
+  }, `${ROUNDS}: destroy submits close() deferred RST`);
 });
