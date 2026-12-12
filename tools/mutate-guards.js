@@ -528,8 +528,8 @@ const anchors = [
   {
     file: 'lib/client/Http2ClientSession.js',
     what: 'the padding is taken off the views of a straddling padded payload',
-    from: '        data = trimPadding(pieces);',
-    to: '        data = len;'
+    from: '        this._fragTo = len - pad;',
+    to: '        this._fragTo = len;'
   },
   {
     file: 'lib/client/Http2ClientSession.js',
@@ -598,9 +598,9 @@ const anchors = [
   },
   {
     file: 'lib/client/Http2ClientSession.js',
-    what: 'a header block that straddles the reads is decoded out of the views, not out of a copy',
-    from: '    if (type === HEADERS) {\n      this._beginHeadersPieces(sid, flags, pieces, len);',
-    to: '    if (false) {\n      this._beginHeadersPieces(sid, flags, pieces, len);'
+    what: 'a header block that straddles the reads is accumulated piece by piece (copied when a slab is installed)',
+    from: '          this._appendHdrPieces([piece], from - payloadOff, to - payloadOff);',
+    to: ''
   },
   {
     file: 'lib/hpack.js',

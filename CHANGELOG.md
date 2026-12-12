@@ -3,6 +3,19 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.23.0] - 2026-12-12
+### Added
+- Opt-in `ephemeralBuffers` on the client (`connect()`). `true` allocates one 64 KiB slab per session; a positive integer allocates a slab of that size with `allocUnsafeSlow`; a caller-owned `Buffer` is used as-is and may be shared across sessions because parsing is synchronous. Streams receive views into the slab, valid only until the `data` callback returns — the next read on that session overwrites them. `req.borrowBuffers = false`, set synchronously before the first DATA, restores an `allocUnsafeSlow` copy before delivery for that stream. Split HEADERS blocks are copied before decoding, so header objects keep their lifetime. The default stays false and keeps node's buffer-lifetime contract. Invalid values throw `ERR_INVALID_ARG_VALUE` at `connect()`. Pinned in `test/client/client-ephemeral-buffers.test.js`.
+
+### Changed
+- A DATA frame whose payload straddles socket reads now delivers each read's slice to the application inside that read's callback on the client too, instead of holding the pieces until the frame completed. The first `data` event can arrive one batch earlier; END_STREAM still follows the last slice. The per-frame piece array (`_fragPieces`) is gone, so a peer sending a large body in tiny chunks no longer grows session-held memory. Chunks remain views of the socket read — no copy was added to the DATA path. Pinned in `test/client/client-split-data-immediate.test.js`.
+
+### Fixed
+- A split DATA frame arriving on a stream that was reset or destroyed between reads no longer dereferences a null stream. The frame's remaining payload is discarded, matching the whole-frame path. Pinned in `test/client/client-split-data-immediate.test.js`.
+
+### Measured
+- No paired CPU claim: the client change removes retained bytes and an allocation on the split-frame path, which the standard upload matrix (whole frames) does not exercise. Event order, body bytes and flow-control accounting are pinned differentially against node.
+
 ## [0.22.0] - 2026-12-11
 ### Added
 - Opt-in `ephemeralBuffers` on the server (`createServer`, `createSecureServer`, `performServerHandshake`). `true` allocates one 64 KiB slab for the whole server; a positive integer allocates a slab of that size with `allocUnsafeSlow`; a caller-owned `Buffer` is used as-is, with no allocation. Every accepted connection reads into that one slab, so the option costs one buffer per server rather than one per connection. Streams receive views into it, valid only until the `data` callback returns — the next read on any connection overwrites them. `stream.borrowBuffers = false`, set synchronously in the `'stream'` handler before the first DATA, restores an `allocUnsafeSlow` copy before delivery for that stream. Split HEADERS blocks are copied before decoding, so header objects keep their lifetime. The default stays false and keeps node's buffer-lifetime contract; the client is unchanged. Invalid values throw `ERR_INVALID_ARG_VALUE` at server creation. Pinned in `test/ephemeral-buffers.test.js`.
