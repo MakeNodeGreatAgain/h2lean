@@ -6,7 +6,7 @@
 
 **Drop-in replacement for `node:http2` — without the nghttp2 C layer.**
 
-[![npm](https://img.shields.io/badge/npm-v0.23.2-cb3837)](https://www.npmjs.com/package/h2lean)
+[![npm](https://img.shields.io/badge/npm-v0.23.3-cb3837)](https://www.npmjs.com/package/h2lean)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-339933)](https://nodejs.org)
 [![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](package.json)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)

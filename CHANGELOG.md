@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.23.3] - 2026-12-12
+### Changed
+- The client write queue's completion callback travels in a `_writeCbArg` slot served by one shared `_writeCbNT()` method instead of a fresh closure per chunk. Pairing pinned in `test/client/client-backpressure-callbacks.test.js`: an 8-octet stream window granted one DATA frame at a time, six queued writes, every callback fires exactly once in write order and the peer receives the exact body. Paired ABBA measured no CPU or GC win (1 KB `end()`-shaped: 3.736 vs 3.681 µs/req, GC 687.2 vs 685.8 ms per 6 s window; eight `write()` calls: 4.739 vs 4.734, GC 529.6 vs 529.0 ms) — kept on the item-37 precedent, no speed claim.
+
 ## [0.23.2] - 2026-12-12
 ### Changed
 - `Decoder.str()` hands its result through module-level `SV`/`SP` slots instead of a `{ value, p }` object per literal, the shape `readInt()` already uses for `RI`/`RP`. The repo's own probe (`bench/micro/probe-decoder-str-slots.js`, base = pre-slots tree, both arms carrying the scratch rule, ABBA ×5) measures 2848.5 → 2556.5 ns/decode (−10.3%), 5 of 5 rounds in the slots' favour, on node v26.15.0 — the null result that reverted the slots (`OPTIMIZATION.md` item 89) does not reproduce on this node, and item 89 now carries both measurements.
