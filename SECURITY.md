@@ -199,5 +199,5 @@ Stated plainly so that nobody assumes coverage that does not exist:
 ## Supported versions
 
 Security fixes are made against the current release line (0.1.0 at the time of writing),
-verified against the same reference node version the parity claims use (node v26.12.1),
+verified against the same reference node version the parity claims use (node v26.15.0),
 and recorded in `CHANGELOG.md` with the affected behaviour named.

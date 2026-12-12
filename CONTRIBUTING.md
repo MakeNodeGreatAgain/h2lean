@@ -24,7 +24,7 @@ carries the numbered performance knowledge; `SECURITY.md` is the outward-facing 
   minute later.
 * Expect the test count to grow; a change that reduces it needs a reason in the commit
   message.
-* **The suite is pinned to v26.12.1 but runs green on the engines floor (20) and up.** A
+* **The suite is pinned to v26.15.0 but runs green on the engines floor (20) and up.** A
   handful of verdicts changed between node 20 and 26; `test/node-version.js` exports
   `NODE_MAJOR` and a named gate per measured boundary (seven at >=24, the server stream
   `writableHighWaterMark` at >=22, the same-turn respond+destroy HEADERS discard at >=26).
@@ -47,7 +47,7 @@ carries the numbered performance knowledge; `SECURITY.md` is the outward-facing 
   double-bind refusal — is the worked example behind `test/server-handshake.test.js`. Mine
   them for *scenarios*, not for assertions to copy: they `require('../common')` and node
   internals, and some pin behaviour that has since changed. Re-express each scenario as a
-  differential case and verify the expected value against the running v26.12.1 binary first
+  differential case and verify the expected value against the running v26.15.0 binary first
   (AGENTS.md §3) — a node test is a hint about what to measure, never the measurement itself.
 * Ports of node's own tests live in `test/upstream/`, one file per upstream
   `test-http2-*.js` (`test/upstream/<slug>.test.js`). The header comment of each file names

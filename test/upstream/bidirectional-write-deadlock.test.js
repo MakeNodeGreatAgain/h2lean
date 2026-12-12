@@ -18,10 +18,11 @@
 //
 // Pinned from the running node v26.12.1 binary: the events are 'srv-stream',
 // 'response', 'end'; the received body is exactly 'the response body'; and exactly
-// one socket write callback is held at the moment the body arrives. node 20/22 still
-// have the deadlock this upstream test guards against (measured 3/3 HANG on each),
-// so only the h2lean side is pinned to that value below 24 (test/node-version.js
-// STALLED_WRITE_READS); the old node verdict is recorded separately there.
+// one socket write callback is held at the moment the body arrives. node 20.20.2 and
+// 22.23.5 still have the deadlock this upstream test guards against (measured 3/3 HANG
+// on each), but 22.24.0 reads the body (5/5), so only node below 22.24 is pinned to the
+// hang (test/node-version.js STALLED_WRITE_READS); the old node verdict is recorded
+// separately there.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

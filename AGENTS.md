@@ -37,7 +37,7 @@ and the same handler code keeps working on a stack with no nghttp2 C inside it.
   add a dependency to the runtime path to solve something that is 30 lines of code.
   `lib/fast-timer.js` is a vendored byte-for-byte copy of undici's and must stay exactly
   as it is upstream.
-* Measured against **node v26.12.1** (`engines: >=20`). Every "node does X" statement in
+* Measured against **node v26.15.0** (`engines: >=20`). Every "node does X" statement in
   this repository means that version unless the comment says otherwise.
 
 ## 2. Working rules

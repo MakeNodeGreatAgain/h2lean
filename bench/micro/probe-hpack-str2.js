@@ -1,38 +1,38 @@
-// Scratch probe: the upper bound of the msgpackr-style latin1 conversion in
-// the HPACK decoder. The block below is 8 literal field lines whose names and
+// Scratch probe: the upper bound of the inline latin1 conversion in the HPACK
+// decoder. Both arms start from the shipped lib/hpack.js; the "naive" arm restores
+// the two plain Buffer.toString('latin1') calls the inline helper replaced
+// (OPTIMIZATION.md item 13). The block below is 8 literal field lines whose names and
 // values are 1-4 octets long -- the shape where String.fromCharCode is
 // fastest and Buffer.toString('latin1') is at its most wasteful.
 'use strict';
 
 const fs = require('node:fs');
 
-const HELPER = `
-const FCC = String.fromCharCode;
-function latin1(buf, start, end) {
-  const len = end - start;
-  switch (len) {
-    case 0: return '';
-    case 1: return FCC(buf[start]);
-    case 2: return FCC(buf[start], buf[start + 1]);
-    case 3: return FCC(buf[start], buf[start + 1], buf[start + 2]);
-    case 4: return FCC(buf[start], buf[start + 1], buf[start + 2], buf[start + 3]);
-    default: return buf.toString('latin1', start, end);
-  }
-}
-`;
-
 const src = fs.readFileSync('lib/hpack.js', 'utf8');
+
+function replaceOnce(code, from, to) {
+  if (code.split(from).length !== 2) {
+    throw new Error(`probe-hpack-str2: rewrite target not found exactly once: ${from}`);
+  }
+  return code.replace(from, to);
+}
 
 function build(name, code) {
   fs.writeFileSync(`out/hpack-${name}.js`,
-    code.replace("require('./hpack-data')", "require('../../lib/hpack-data')"));
-  return require(`./hpack-${name}.js`);
+    code.replace("require('./hpack-data')", "require('../lib/hpack-data')"));
+  return require(`../../out/hpack-${name}.js`);
 }
 
 const base = build('base', src);
-const fast = build('fast', src.replace('class Decoder {', `${HELPER}\nclass Decoder {`)
-  .replace("buf.toString('latin1', p, p + len)", 'latin1(buf, p, p + len)')
-  .replace("this.scratch.toString('latin1', 0, n)", 'latin1(this.scratch, 0, n)'));
+// The inline helper is already shipped at both sites; the obsolete variant this
+// probe used to inject (a plain switch helper) is now the slower arm, so compare
+// the shipped source against the native toString calls it replaced instead.
+const naiveSrc = replaceOnce(src,
+  'SV = latin1(buf, p, p + len); SP = p + len; return;',
+  "SV = buf.toString('latin1', p, p + len); SP = p + len; return;");
+const naive = build('naive', replaceOnce(naiveSrc,
+  'SV = latin1(scratch, 0, n); SP = p + len;',
+  "SV = scratch.toString('latin1', 0, n); SP = p + len;"));
 
 // a block of literal-without-indexing field lines (0x10 prefix), 2-3 octet
 // names and 1-4 octet values
@@ -75,7 +75,7 @@ function time(label, fn, n) {
 
 function run(name, blk, n) {
   const res = {};
-  const arms = [['base', base], ['fast', fast]];
+  const arms = [['base', base], ['naive', naive]];
   for (let round = 0; round < 4; round++) {
     const order = round % 2 === 0 ? arms : arms.slice().reverse();
     for (const [label, mod] of order) {
@@ -86,11 +86,11 @@ function run(name, blk, n) {
     }
   }
   const b = Math.min(...res.base);
-  const f = Math.min(...res.fast);
-  console.log(`${name} (${blk.length}B): base ${b.toFixed(1)} ns/op, fast ${f.toFixed(1)} ns/op` +
-              ` -> ${((f / b - 1) * 100).toFixed(1)}% (${(b - f).toFixed(0)} ns/block)`);
+  const v = Math.min(...res.naive);
+  console.log(`${name} (${blk.length}B): base ${b.toFixed(1)} ns/op, naive ${v.toFixed(1)} ns/op` +
+              ` -> base ${((v / b - 1) * 100).toFixed(1)}% vs naive (${(v - b).toFixed(0)} ns/block)`);
   console.log(`   base rounds: ${res.base.map((x) => x.toFixed(0)).join(' ')}`);
-  console.log(`   fast rounds: ${res.fast.map((x) => x.toFixed(0)).join(' ')}`);
+  console.log(`   naive rounds: ${res.naive.map((x) => x.toFixed(0)).join(' ')}`);
 }
 
 run('short literals', SHORT, 300_000);

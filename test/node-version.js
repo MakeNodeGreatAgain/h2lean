@@ -1,5 +1,5 @@
 'use strict';
-// The node major the suite runs under. The differential suite pins node v26.12.1
+// The node major the suite runs under. The differential suite pins node v26.15.0
 // (AGENTS.md 1); a handful of verdicts changed between the engines floor (20) and 26,
 // each measured off that binary's bundled internal/http2 source or a live probe in the
 // same session. These gates let the suite run green across 20..26 without bending h2lean
@@ -7,6 +7,7 @@
 // case is skipped or the node-side expectation is gated; h2lean's own expectation never
 // moves. The boundary for each was read off node 20.19.5, 22.21.1, 24.22.3 and 26.12.1.
 const NODE_MAJOR = Number(process.versions.node.split('.')[0]);
+const NODE_MINOR = Number(process.versions.node.split('.')[1]);
 
 // request() defers the session-state failure to the returned stream from 24 on
 // (requestError -> process.nextTick(requestOnError)); 20/22 throw ERR_HTTP2_INVALID_SESSION
@@ -69,11 +70,14 @@ const CLOSE0_TEARS_DOWN = NODE_MAJOR !== 24;
 
 // A stalled client socket write: with the write callback held, node 20.20.2 and 22.23.5
 // never read the server's response body -- the client emits the deadline's HANG and no
-// body, 3/3 rounds on each binary. node 24.22.3 and 26.12.1 read it in 3/3 rounds each
-// (upstream's test-http2-bidirectional-write-deadlock.js at nodejs/node
+// body, 3/3 rounds on each binary. node 22.24.0 reads it in 5/5 rounds with the same
+// stalled Duplex, so the verdict changed inside major 22; node 24.22.3 and 26.12.1 read
+// it in 3/3 rounds each, and 24.24.0 and 26.15.0 read it in 5/5 rounds each (upstream's
+// test-http2-bidirectional-write-deadlock.js at nodejs/node
 // 3e797cbda2d80e88255d9a0b69d4c415dfe7617a). h2lean reads on every major (follows 24/26,
 // AGENTS.md 1). Measured off live clients with the same stalled Duplex on all four majors.
-const STALLED_WRITE_READS = NODE_MAJOR >= 24;
+const STALLED_WRITE_READS =
+  NODE_MAJOR >= 24 || (NODE_MAJOR === 22 && NODE_MINOR >= 24);
 
 module.exports = {
   NODE_MAJOR,

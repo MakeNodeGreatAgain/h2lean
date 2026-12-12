@@ -1341,13 +1341,16 @@ test('KNOWN DIVERGENCE: a header frame that is both over size and undecodable', 
     sock.write(frame(f.CONTINUATION, EOH, 1, big(16385)));
   };
   const goaway = (r) => (r.verdict.match(/GOAWAY\((\w+)\)/) || [null, 'none'])[1];
-  // node 24 checks the CONTINUATION frame's length before feeding its block to the
-  // HPACK decoder and answers FRAME_SIZE_ERROR (measured 24.23.0); 22.23.5 reports
-  // the decoding failure pinned below. The 26.14.0 binary available here also
-  // answers FRAME_SIZE_ERROR (5/5 runs), so its native pin is left strict and
-  // reported failing rather than gated. Gate only the native pin at 24; h2lean's
-  // FRAME_SIZE_ERROR assertion is unchanged on every version.
-  if (NODE_MAJOR !== 24) {
+  const NODE_MINOR = Number(process.versions.node.split('.')[1]);
+  // Which rule node reports changed twice: 22.24.0 and 26.13.1 still answer COMPRESSION_ERROR
+  // (5/5 rounds each), while 24.24.0 and 26.14.0/26.15.0 answer FRAME_SIZE_ERROR (5/5 rounds
+  // each, tools/probe-goaway-version.js). The 26 line crosses between 13 and 14; gate only the
+  // native pin, and pin node's value on both sides of the boundary. h2lean's FRAME_SIZE_ERROR
+  // assertion is unchanged on every version, so the divergence is version-scoped, not gone.
+  if (NODE_MAJOR === 24 || NODE_MAJOR > 26 || (NODE_MAJOR === 26 && NODE_MINOR >= 14)) {
+    assert.strictEqual(goaway(await once(nodeHttp2, undefined, false, undecodable)),
+      'FRAME_SIZE_ERROR', 'node reports the frame size');
+  } else {
     assert.strictEqual(goaway(await once(nodeHttp2, undefined, false, undecodable)),
       'COMPRESSION_ERROR', 'node reports the decoding failure');
   }
