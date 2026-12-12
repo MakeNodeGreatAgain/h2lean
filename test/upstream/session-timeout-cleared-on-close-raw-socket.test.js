@@ -9,18 +9,20 @@
 // Adaptations: `common.mustCall`/`mustNotCall` become recorded facts behind a
 // bounded promise; `localhost` becomes a loopback port; the client's connection is
 // a raw `net.Socket` created through the measured `createConnection` option. The
-// `session.timeout` assertion is re-pinned from a live measurement: v26.12.1 keeps
-// the 30000 ms value at 'close' on this path too, so upstream's 0 is stale for
-// this binary. h2lean now writes the same plain `timeout` property.
-// Every client and raw socket is destroyed and the server closed in a finally
-// block, error sinks are installed and the one long await is bounded. The
-// generated `date` header is not part of the comparison.
+// `session.timeout` assertion is re-pinned from live measurements instead of copied
+// from upstream: v22.24.0 and v24.24.0 report 30000 at 'close' on this path too,
+// while v26.15.0 reports 0. h2lean follows the reference binary and clears the
+// property ahead of the destroyed flag, so it reports 0 on every major. Every
+// client and raw socket is destroyed and the server closed in a finally block,
+// error sinks are installed and the one long await is bounded. The generated
+// `date` header is not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-session-timeout-cleared.js): status 200, body 'ok', no server-side
-// GOAWAY, server session 'session' then 'close', `session.timeout` 30000 both at
-// open and at close, no 'timeout' events and no errors. h2lean agrees on
-// everything except the timeout property, which is undefined.
+// Node values pinned (live probes on each installed binary, this same arm, 5/5
+// rounds each): status 200, body 'ok', no server-side GOAWAY, server session
+// 'session' then 'close', `session.timeout` reads 30000 when opened on all three
+// binaries, reads 30000 at 'close' on v22.24.0/v24.24.0 and 0 on v26.15.0, no
+// 'timeout' events and no errors. h2lean reads 0 at close on all three; every
+// other field agrees with node.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -28,6 +30,16 @@ const net = require('node:net');
 const nodeHttp2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+
+const NODE_MAJOR = Number(process.versions.node.split('.')[0]);
+const NODE_MINOR = Number(process.versions.node.split('.')[1]);
+// closeSession's order changed inside v26: measured 30000 at close on v22.24.0,
+// v24.24.0 and the earlier v26.12.1 pin in this file, 0 on v26.15.0. The gate sits
+// at the measured point (26.15) rather than guessing at 26.13/26.14. h2lean follows
+// the reference and always reports 0.
+const NODE_TIMEOUT_AT_CLOSE =
+  NODE_MAJOR > 26 || (NODE_MAJOR === 26 && NODE_MINOR >= 15) ? 0 : 30000;
+const H2LEAN_TIMEOUT_AT_CLOSE = 0;
 
 async function arm(serverLib, clientLib) {
   const facts = {
@@ -135,17 +147,17 @@ test('upstream: a socket destroy without GOAWAY leaves the server session idle t
     errors: [],
     timedOut: false
   };
-  for (const [name, serverLib, clientLib] of [
-    ['node', nodeHttp2, nodeHttp2],
-    ['h2lean', h2lean, h2lean],
-    ['node-server', nodeHttp2, h2lean],
-    ['h2lean-server', h2lean, nodeHttp2]
+  for (const [name, serverLib, clientLib, timeoutAtClose] of [
+    ['node', nodeHttp2, nodeHttp2, NODE_TIMEOUT_AT_CLOSE],
+    ['h2lean', h2lean, h2lean, H2LEAN_TIMEOUT_AT_CLOSE],
+    ['node-server', nodeHttp2, h2lean, NODE_TIMEOUT_AT_CLOSE],
+    ['h2lean-server', h2lean, nodeHttp2, H2LEAN_TIMEOUT_AT_CLOSE]
   ]) {
     const facts = await arm(serverLib, clientLib);
     const expected = {
       timeoutAtOpen: 30000,
       timeoutAtOpenType: 'number',
-      timeoutAtClose: 30000,
+      timeoutAtClose,
       timeoutAtCloseType: 'number'
     };
     assert.deepStrictEqual(facts, { ...common, ...expected },

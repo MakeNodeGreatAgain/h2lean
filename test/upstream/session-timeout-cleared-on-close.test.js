@@ -8,27 +8,38 @@
 //
 // Adaptations: `common.mustCall`/`mustNotCall` become recorded facts behind a
 // bounded promise; `localhost` becomes a loopback port. The `session.timeout`
-// assertion is re-pinned from a live measurement instead of copied: on v26.12.1
-// the graceful close path (`finishSessionClose` -> `emitClose` in
-// internal/http2/core.js) does not call `closeSession`'s `setTimeout(0)`, so the
-// property still reads 30000 at 'close' — upstream's 0 is stale for this binary.
-// h2lean now writes the same plain `timeout` property. Every
-// client is destroyed and the server closed in a finally block, all error sinks
-// are installed and the one long await is bounded. The generated `date` header
-// is not part of the comparison.
+// assertion is re-pinned from live measurements instead of copied from upstream:
+// v22.24.0 and v24.24.0 report 30000 at 'close' (closeSession sets
+// SESSION_FLAGS_DESTROYED before calling setTimeout(0), and setStreamTimeout's
+// destroyed guard then suppresses the clear), while v26.15.0 reports 0 (the two
+// lines were swapped in internal/http2/core.js:1256-1267). h2lean follows the
+// reference binary and clears the property ahead of the destroyed flag, so it
+// reports 0 on every major. Every client is destroyed and the server closed in a
+// finally block, all error sinks are installed and the one long await is bounded.
+// The generated `date` header is not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-session-timeout-cleared.js): status 200, body 'ok', the server session
-// emits 'session' then 'close', `session.timeout` reads 30000 both when the
-// session is opened and at 'close', the GOAWAY arrives at the server, no 'timeout'
-// event fires on either side, and no errors are recorded. h2lean's corresponding
-// values are undefined for the timeout property; every other field agrees.
+// Node values pinned (live probes on each installed binary, this same arm):
+// status 200, body 'ok', the server session emits 'session' then 'close',
+// `session.timeout` reads 30000 when opened on all three binaries, reads 30000
+// at 'close' on v22.24.0/v24.24.0 and 0 on v26.15.0, the GOAWAY reaches the
+// server, no 'timeout' event fires on either side, and no errors are recorded.
+// h2lean reads 0 at close on all three; every other field agrees with node.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
 const nodeHttp2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+
+const NODE_MAJOR = Number(process.versions.node.split('.')[0]);
+const NODE_MINOR = Number(process.versions.node.split('.')[1]);
+// closeSession's order changed inside v26: measured 30000 at close on v22.24.0,
+// v24.24.0 and the earlier v26.12.1 pin in this file, 0 on v26.15.0. Only 26.15
+// is installed here, so the gate sits at the measured point (26.15) rather than
+// guessing at 26.13/26.14. h2lean follows the reference and always reports 0.
+const NODE_TIMEOUT_AT_CLOSE =
+  NODE_MAJOR > 26 || (NODE_MAJOR === 26 && NODE_MINOR >= 15) ? 0 : 30000;
+const H2LEAN_TIMEOUT_AT_CLOSE = 0;
 
 async function arm(serverLib, clientLib) {
   const facts = {
@@ -129,17 +140,17 @@ test('upstream: a graceful client close leaves the server session idle timeout r
     errors: [],
     timedOut: false
   };
-  for (const [name, serverLib, clientLib] of [
-    ['node', nodeHttp2, nodeHttp2],
-    ['h2lean', h2lean, h2lean],
-    ['node-server', nodeHttp2, h2lean],
-    ['h2lean-server', h2lean, nodeHttp2]
+  for (const [name, serverLib, clientLib, timeoutAtClose] of [
+    ['node', nodeHttp2, nodeHttp2, NODE_TIMEOUT_AT_CLOSE],
+    ['h2lean', h2lean, h2lean, H2LEAN_TIMEOUT_AT_CLOSE],
+    ['node-server', nodeHttp2, h2lean, NODE_TIMEOUT_AT_CLOSE],
+    ['h2lean-server', h2lean, nodeHttp2, H2LEAN_TIMEOUT_AT_CLOSE]
   ]) {
     const facts = await arm(serverLib, clientLib);
     const expected = {
       timeoutAtOpen: 30000,
       timeoutAtOpenType: 'number',
-      timeoutAtClose: 30000,
+      timeoutAtClose,
       timeoutAtCloseType: 'number'
     };
     const comparable = { ...facts, goaways: facts.goaways >= 1 };

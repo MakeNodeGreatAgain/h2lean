@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.23.10] - 2026-12-12
+### Changed
+- A server session's `timeout` property reads 0 at `'close'` on every node version. node v26.15.0 reordered `closeSession` to clear the timeout before the destroyed flag is set (`internal/http2/core.js:1256-1267`), so the property reads 0 there, while v22.24.0/v24.24.0 still report 30000 (measured 5/5 rounds per binary, graceful and raw-socket arms); h2lean's `destroy()` now calls `setTimeout(0)` ahead of `destroyed = true` and follows the reference on every major. The native pins are gated at the measured 26.15 boundary (`test/upstream/session-timeout-cleared-on-close.test.js` and its raw-socket sibling). No wire change.
+
 ## [0.23.9] - 2026-12-12
 ### Changed
 - The decoder's Huffman scratch buffer is one process-level buffer shared by every session instead of one 4096-octet `Buffer.allocUnsafe` per Decoder (per connection): a decode is synchronous, so no two decodes interleave and the sharing is race-free, and the deferred shrink is queued once for the process rather than once per session. Constructing a Decoder now allocates nothing (paired probe `bench/micro/scratch-shared-probe.js`, N fresh Decoders per tree: 0 array-buffer bytes on this tree against a per-Decoder allocation before, 3/3 rounds at N=2 000 and 20 000); the release-when-idle rule still returns an oversized scratch to 4096 one `setImmediate` later (`bench/micro/scratch-probe.js`). Decode cost unchanged (`bench/micro/probe-decode-flat.js` tree-vs-tree, 8 interleaved rounds, medians within each arm's spread). No wire or API change (`OPTIMIZATION.md` item 92).
