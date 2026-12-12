@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.23.9] - 2026-12-12
+### Changed
+- The decoder's Huffman scratch buffer is one process-level buffer shared by every session instead of one 4096-octet `Buffer.allocUnsafe` per Decoder (per connection): a decode is synchronous, so no two decodes interleave and the sharing is race-free, and the deferred shrink is queued once for the process rather than once per session. Constructing a Decoder now allocates nothing (paired probe `bench/micro/scratch-shared-probe.js`, N fresh Decoders per tree: 0 array-buffer bytes on this tree against a per-Decoder allocation before, 3/3 rounds at N=2 000 and 20 000); the release-when-idle rule still returns an oversized scratch to 4096 one `setImmediate` later (`bench/micro/scratch-probe.js`). Decode cost unchanged (`bench/micro/probe-decode-flat.js` tree-vs-tree, 8 interleaved rounds, medians within each arm's spread). No wire or API change (`OPTIMIZATION.md` item 92).
+
 ## [0.23.8] - 2026-12-12
 ### Changed
 - The buffer released from the inbound header block's assembly (`_hdr`, item 96) is now recycled through the session's buffer pool instead of dropped: the release-when-idle callback returns it (`MAX_STAGE_POOL`-bounded), the next block takes the largest buffer that fits (`_takeHdr` — the block's final size is unknown at take time, so the biggest buffer saves the growth copies; probe: zero allocations on the second block), and the staging path (`_need`) takes the smallest buffer that fits by the same scan, which keeps a returned 64 KiB assembly buffer from being consumed as an 8 KiB stage and no longer drops a too-small pop. The pool now serves both sides; its buffers are clean of socket claims by construction. Paired harness: CPU parity in both modes (identical ~64.5 against ~64.4 µs/req, unique ~281.6 against ~305.9, ranges overlap), per-session `hdrSum` stays 0 over 500 sessions. No wire or API change.

@@ -247,11 +247,11 @@ test('the session retains no payload bytes once a split DATA frame completes', a
   assert.strictEqual(s._fragCtrl, null);
   assert.strictEqual(s._hdrSid, -1);
   assert.strictEqual(s._hdrPieces, null);
-  // The decoder scratch is a fixed connection-wide buffer, not a frame holder;
-  // everything else the session owns must be far smaller than the payload.
-  const owned = s._memUsed - s._decoder.scratch.byteLength;
+  // The decoder scratch is process-level, not connection-owned, so everything
+  // `_memUsed` reports must be far smaller than the payload.
+  const owned = s._memUsed;
   assert.ok(owned < PAYLOAD.length,
-    `the session still holds ${owned} octets beyond its decoder scratch`);
+    `the session still holds ${owned} octets`);
   // Every chunk is a view of a socket read, not a buffer the session owns.
   for (const chunk of seen.chunks) {
     for (const key of Object.keys(s)) {
