@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.23.1] - 2026-12-12
+### Changed
+- The decoder's Huffman scratch buffer is rebuilt at its initial 4096 octets one `setImmediate` after a literal grew it, instead of keeping the largest literal's size for the session's lifetime. A single ~1 MiB Huffman field value pinned ~1.05 MB per connection until the session closed; now it pins it only for the turn (`OPTIMIZATION.md` item 92, the release-when-idle rule of `lib/flat-list.js`). No wire or API change.
+
 ## [0.23.0] - 2026-12-12
 ### Added
 - Opt-in `ephemeralBuffers` on the client (`connect()`). `true` allocates one 64 KiB slab per session; a positive integer allocates a slab of that size with `allocUnsafeSlow`; a caller-owned `Buffer` is used as-is and may be shared across sessions because parsing is synchronous. Streams receive views into the slab, valid only until the `data` callback returns — the next read on that session overwrites them. `req.borrowBuffers = false`, set synchronously before the first DATA, restores an `allocUnsafeSlow` copy before delivery for that stream. Split HEADERS blocks are copied before decoding, so header objects keep their lifetime. The default stays false and keeps node's buffer-lifetime contract. Invalid values throw `ERR_INVALID_ARG_VALUE` at `connect()`. Pinned in `test/client/client-ephemeral-buffers.test.js`.
