@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.23.7] - 2026-12-12
+### Changed
+- The inbound header block's assembly buffer (`_hdr`) is released one `setImmediate` after a block finishes when it sits above the `STAGE_MIN` floor, instead of staying grown for the session's lifetime — the release-when-idle rule of `OPTIMIZATION.md` item 92, now applied to the accumulation buffer (item 96). A session that received one ~37.5 KB block held 65 536 octets until it died (measured 32 768 000 over 500 sessions); the release drops that to zero on the first idle turn, and the paired CPU harness shows parity (identical blocks 60.8–65.9 against 60.9–66.5 µs/req, unique 278.6–302.9 against 277.8–320.4). Mirrored on the client session, where PUSH_PROMISE blocks run through the same machinery. No wire or API change.
+
 ## [0.23.6] - 2026-12-12
 ### Changed
 - The request/response shape cache's lookup hash is one walk for both block forms: a whole-arriving block is hashed through the same pieces walk as a split one (`hashBlock` over a one-view list) instead of a flat loop over the buffer, and the hashers' unsigned conversion moved into the loop-free `_shapeSlot` callers. A whole block's cache lookup used to cost ~3x a split block's (measured ~79–88 against ~27–31 µs for the same 37.5 KB block in the live server), which priced identical-block requests — the steady state of a keep-alive connection with constant cookies — at 85.8–94.8 against 63.8–68.9 µs/req; after the change, 59.2–67.7 against 64.8–70.9, and the engine's repeating deopt on the hashers' post-loop shift (17 eager deopts per 1500 requests) is gone. Cache keys are byte-identical: the callers convert, so no behavioural change (`OPTIMIZATION.md` item 95).
