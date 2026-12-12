@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.23.4] - 2026-12-12
+### Changed
+- The client write queue holds chunk and callback as two entries of one array instead of a `[buf, cb]` pair object per `write()`. Queue depth is unchanged — it is a real multi-entry queue under backpressure (the pump stalls on window credit with `_pending` set). At 32 writes per request the pair-array removal cut the client's GC time in 20 of 20 paired runs with no overlap (216–305 → 67–104 ms per 6 s window); `cpuPerReq` stayed inside each arm's spread (`OPTIMIZATION.md` item 93).
+
 ## [0.23.3] - 2026-12-12
 ### Changed
 - The client write queue's completion callback travels in a `_writeCbArg` slot served by one shared `_writeCbNT()` method instead of a fresh closure per chunk. Pairing pinned in `test/client/client-backpressure-callbacks.test.js`: an 8-octet stream window granted one DATA frame at a time, six queued writes, every callback fires exactly once in write order and the peer receives the exact body. Paired ABBA measured no CPU or GC win (1 KB `end()`-shaped: 3.736 vs 3.681 µs/req, GC 687.2 vs 685.8 ms per 6 s window; eight `write()` calls: 4.739 vs 4.734, GC 529.6 vs 529.0 ms) — kept on the item-37 precedent, no speed claim.
