@@ -511,6 +511,86 @@ test('decoder: the piece decoder refuses what the contiguous one refuses', () =>
   }
 });
 
+test('decoder: the piece decoder agrees on huffman past the fast table', () => {
+  // The fast table covers the 74 codes of at most eight bits; longer codes
+  // walk the trie, and the padding tail after the last symbol is checked
+  // against the run's final octet. 'A' carries a ten-bit code, 'a' a five-bit
+  // one, so the two together steer the tail through every width 0..7 while
+  // the trie does the walking. Every block is split at every octet boundary.
+  const values = [];
+  for (let m = 1; m <= 12; m++) {
+    values.push('A'.repeat(m));
+    values.push('A'.repeat(m) + 'a'.repeat(m % 5));
+  }
+  values.push('aA0( ~zZ9'); // short and long codes interleaved
+  values.push(''); // an empty value: no octets, no tail
+  for (const value of values) {
+    const src = Buffer.from(value, 'latin1');
+    const enc = Buffer.allocUnsafe(src.length * 2 + 8);
+    const n = huffEncode(src, 0, src.length, enc, 0);
+    assert.ok(n < 127, 'the test keeps the length prefix single-byte');
+    // a literal line with a new name and a Huffman-coded value
+    const block = Buffer.concat([Buffer.from([0x00, 0x06]),
+      Buffer.from('x-huff', 'latin1'), Buffer.from([0x80 | n]),
+      enc.subarray(0, n)]);
+    const whole = [];
+    new Decoder(4096).decode(block, 0, block.length, whole);
+    assert.deepStrictEqual(whole, ['x-huff', value]);
+    for (let k = 0; k <= block.length; k++) {
+      const split = [];
+      new Decoder(4096).decodePieces(
+        [block.subarray(0, k), block.subarray(k)], 0, block.length, split);
+      assert.deepStrictEqual(split, whole, `${JSON.stringify(value)} split at ${k}`);
+    }
+  }
+});
+
+test('decoder: the piece decoder agrees with the contiguous one on a broken tail', () => {
+  // Whatever the verdict, the two decoders reach it together: a padding tail
+  // with a zero in it either completes an unexpected symbol on both sides or
+  // is refused on both sides.
+  const src = Buffer.from('AAA', 'latin1'); // three ten-bit codes: a 6-bit tail
+  const enc = Buffer.allocUnsafe(8);
+  const n = huffEncode(src, 0, 3, enc, 0);
+  const tail = (8 - (huffBitLen(src, 0, 3) % 8)) % 8;
+  assert.ok(tail > 0, 'the test needs a tail to corrupt');
+  const good = Buffer.concat([Buffer.from([0x00, 0x06]),
+    Buffer.from('x-huff', 'latin1'), Buffer.from([0x80 | n]), enc.subarray(0, n)]);
+  for (let bit = 0; bit < tail; bit++) {
+    const bad = Buffer.from(good);
+    bad[bad.length - 1] &= ~(1 << bit);
+    const whole = [];
+    let wholeErr = null;
+    try {
+      new Decoder(4096).decode(bad, 0, bad.length, whole);
+    } catch (err) {
+      wholeErr = err;
+    }
+    for (let k = 0; k <= bad.length; k++) {
+      const split = [];
+      let splitErr = null;
+      try {
+        new Decoder(4096).decodePieces(
+          [bad.subarray(0, k), bad.subarray(k)], 0, bad.length, split);
+      } catch (err) {
+        splitErr = err;
+      }
+      assert.strictEqual(splitErr === null, wholeErr === null,
+        `corrupted tail bit ${bit}, split at ${k}: the verdicts differ`);
+      assert.deepStrictEqual(split, whole);
+    }
+  }
+  // eight padding bits of ones are a prefix of EOS longer than seven: refused
+  // by both, whichever octet boundary the read split the block at.
+  const flooded = Buffer.concat([good.subarray(0, good.length - 1),
+    Buffer.from([0x80 | (n + 1)]), enc.subarray(0, n), Buffer.from([0xff])]);
+  assert.throws(() => new Decoder(4096).decode(flooded, 0, flooded.length, []),
+    HPackError);
+  assert.throws(() => new Decoder(4096).decodePieces(
+    [flooded.subarray(0, 5), flooded.subarray(5)], 0, flooded.length, []),
+  HPackError);
+});
+
 // The blocks the two decoders are compared over. Between them they hold every
 // form a header block can take: a static index, a literal with a name in full,
 // a literal with a name from the dynamic table, a Huffman-coded value, a length

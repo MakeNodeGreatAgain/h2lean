@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.23.6] - 2026-12-12
+### Changed
+- The request/response shape cache's lookup hash is one walk for both block forms: a whole-arriving block is hashed through the same pieces walk as a split one (`hashBlock` over a one-view list) instead of a flat loop over the buffer, and the hashers' unsigned conversion moved into the loop-free `_shapeSlot` callers. A whole block's cache lookup used to cost ~3x a split block's (measured ~79–88 against ~27–31 µs for the same 37.5 KB block in the live server), which priced identical-block requests — the steady state of a keep-alive connection with constant cookies — at 85.8–94.8 against 63.8–68.9 µs/req; after the change, 59.2–67.7 against 64.8–70.9, and the engine's repeating deopt on the hashers' post-loop shift (17 eager deopts per 1500 requests) is gone. Cache keys are byte-identical: the callers convert, so no behavioural change (`OPTIMIZATION.md` item 95).
+
+## [0.23.5] - 2026-12-12
+### Changed
+- The piece decoder's Huffman walk (`huffDecodePieces`) resolves up to eight bits per step through the same 8-bit-prefix `FAST` table as the contiguous decoder, keeping the trie only for codes longer than eight bits and the padding tail; it previously walked every bit through the trie with one cursor call per octet. A Huffman value inside a header block that a socket read split decodes ~1.7× faster on the wire-heavy shape; paired ABBA over one ~37.8 KB split block per request (N=4000, unique blocks, native drift meter) measures 294.9–316.6 against 364.3–390.3 µs/req, ranges disjoint (−20%), with no change on shape-cache hits (medians ~86 µs/req both arms). Equivalence pinned by the twin tests plus two new ones covering ten-bit codes at every padding width and agreement on a corrupted tail at every split (`OPTIMIZATION.md` item 94). No wire or API change.
+
 ## [0.23.4] - 2026-12-12
 ### Changed
 - The client write queue holds chunk and callback as two entries of one array instead of a `[buf, cb]` pair object per `write()`. Queue depth is unchanged — it is a real multi-entry queue under backpressure (the pump stalls on window credit with `_pending` set). At 32 writes per request the pair-array removal cut the client's GC time in 20 of 20 paired runs with no overlap (216–305 → 67–104 ms per 6 s window); `cpuPerReq` stayed inside each arm's spread (`OPTIMIZATION.md` item 93).
