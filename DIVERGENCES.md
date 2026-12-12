@@ -557,3 +557,35 @@ parent before the parent's END_STREAM — holds on both stacks, so the push is
 never refused. Matching the remaining interleave would move the requeued
 END_STREAM across turn boundaries relative to frames staged later, a queue-order
 change the current shape does not need. Left as a measured, pinned difference.
+
+### 38. A client `settings.initialWindowSize` above 65535 deadlocks the connection window
+**Scenario.** A client connects with `settings: { initialWindowSize: 1048576 }`
+and no `connectionWindowSize`, then reads 256 KiB responses back to back on one
+session.
+**Node.** Measured on a live v26.14.0 client: the per-stream SETTINGS increase
+does not touch the connection window — `state.effectiveLocalWindowSize` stays
+65535 and connection credit is released every 32768 octets. Back-to-back
+requests complete without a stall.
+**h2lean.** `_effectiveLocalWindowSize` is seeded from the stream window
+(`lib/client/Http2ClientSession.js`), so the connection-credit release step
+becomes half of 1048576 and the "remaining window < step" guard compares against
+a bound the peer can never fill (the connection window starts at 65535). After
+the catch-up phase the client accumulates 65535 unannounced octets, the peer's
+connection window reaches 0, and the third back-to-back 256 KiB request stalls
+at 114683 of 262144 octets. `state.effectiveLocalWindowSize` reports 1048576
+where node reports 65535 — the getter diverges with the bug.
+**Workaround.** Set `connectionWindowSize`: the release step then matches the
+window actually maintained and no stall occurs.
+**Status.** Fixed. `_effectiveLocalWindowSize` is seeded from the connection
+window (65535, or `connectionWindowSize` when set) and the stream release step
+scales with the advertised window, so the getter reports what node reports and
+the connection step stays at half of the window the peer actually runs with.
+The connection window's size is kept apart from the unannounced share and a
+release restores the availability without growing the size, so
+`state.localWindowSize` follows node's availability semantics on every config
+(measured on v26.14.0 sample for sample across a 256 KiB download). Pinned in
+`test/client/client-credit.test.js` (getter 65535, connection releases at the
+32767 threshold, no stream update at a 1 MiB window, a window below the
+default does not shrink the connection step) and
+`test/client/client-roundtrip.test.js` (three back-to-back 256 KiB downloads
+complete).

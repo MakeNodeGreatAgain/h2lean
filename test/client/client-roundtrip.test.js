@@ -187,6 +187,57 @@ test('large download in sub-window pieces: receive credit returns in half-window
     }
   });
 
+// Raising the per-stream window must not raise the connection window: node keeps the two
+// apart, and a client that sizes its connection credit step from the stream window lets
+// the peer's connection window reach 0 mid-download. Three back-to-back 256 KiB responses
+// on one session are enough for that deadlock to show up (the third stalled well short of
+// a full body). No connectionWindowSize is set, so the step has to come from the 65535
+// default even with a 1 MiB stream window.
+test('a raised stream window does not deadlock back-to-back large downloads', async () => {
+  const SIZE = 262144;
+  const body = Buffer.alloc(SIZE, 0x61);
+  const srv = http2.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/octet-stream' });
+    res.end(body);
+  });
+  srv.on('error', () => {});
+  const port = await listen(srv);
+  try {
+    const sess = h2lean.connect(`http://127.0.0.1:${port}`,
+      { settings: { initialWindowSize: 1048576 } });
+    sess.on('error', () => {});
+    const sizes = [];
+    try {
+      for (let i = 0; i < 3; i++) {
+        sizes.push(await new Promise((resolve, reject) => {
+          const s = sess.request({ ':method': 'GET', ':path': '/' });
+          let n = 0;
+          const timer = setTimeout(() => {
+            reject(new Error(`download ${i + 1} stalled at ${n} of ${SIZE} octets`));
+          }, 10000);
+          s.on('data', (c) => {
+            n += c.length;
+          });
+          s.on('error', (err) => {
+            clearTimeout(timer);
+            reject(err);
+          });
+          s.on('end', () => {
+            clearTimeout(timer);
+            resolve(n);
+          });
+        }));
+      }
+    } finally {
+      sess.destroy();
+    }
+    assert.deepStrictEqual(sizes, [SIZE, SIZE, SIZE],
+      `download sizes: ${sizes.join(', ')} of ${SIZE} octets`);
+  } finally {
+    await closeServer(srv);
+  }
+});
+
 test('many sequential streams on one connection are matched to the right responses',
   async () => {
     const { srv, port } = await startEchoServer();

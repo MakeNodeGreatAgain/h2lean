@@ -9,6 +9,11 @@
 //   3. a WINDOW_UPDATE never overtakes a frame that is still QUEUED, and a frame that is
 //      merely in flight is already ahead of it on the wire.
 //
+// The two steps are independent: the stream step scales with our advertised
+// initialWindowSize (our SETTINGS precede any request on the wire), while the connection
+// step stays half of the connection window the state getter reports. Raising settings
+// alone must not raise the connection step or the getter.
+//
 // Plus the ownership rule of AGENTS.md 5: a chunk handed to the socket belongs to the
 // socket, and here every handed-out chunk is snapshotted and re-checked at the end, so
 // the buffer the credit pass coalesces into cannot be rewritten under an outstanding
@@ -127,13 +132,14 @@ const NAMES = { [f.DATA]: 'DATA', [f.HEADERS]: 'HEADERS', [f.PRIORITY]: 'PRIORIT
 const wire = (list) => list.map((e) => `${NAMES[e.type] || e.type}/${e.sid}`).join(' ');
 
 // One client session on the stub, past the handshake and with one request open: the peer
-// has advertised nothing (so both sides run the 65 535 default, which is what every real
-// arm here does too) and its SETTINGS have been applied, which is what lets the request
-// out of the concurrency gate in _enqueue(). Everything the handshake produced is already
-// on the wire and acknowledged, so the session starts from a quiet socket.
-async function connected() {
+// has advertised nothing and its SETTINGS have been applied, which is what lets the request
+// out of the concurrency gate in _enqueue(). With no options both sides run the 65 535
+// default, which is what every real arm here does too; opts can raise our advertised
+// stream window. Everything the handshake produced is already on the wire and
+// acknowledged, so the session starts from a quiet socket.
+async function connected(opts = {}) {
   const { sock, written } = stubSocket();
-  const sess = new Http2ClientSession(sock, {}, 'http', 'localhost');
+  const sess = new Http2ClientSession(sock, opts, 'http', 'localhost');
   sock.emit('data', frame(f.SETTINGS, 0, 0, null));
   const stream = sess.request({ ':method': 'GET', ':path': '/' });
   await new Promise((r) => setImmediate(r));
@@ -257,5 +263,61 @@ test('credit that comes due while frames are queued goes behind them', async () 
   for (const w of written) {
     assert.deepStrictEqual(Buffer.from(w.buf), w.snap, 'an issued chunk changed under the socket');
   }
+  sess.destroy();
+});
+
+test('a large stream window scales only the stream step, not the connection step',
+  async () => {
+    const { sock, sess, stream, written } = await connected({
+      settings: { initialWindowSize: 1048576 }
+    });
+    assert.strictEqual(sess.state.effectiveLocalWindowSize, 65535,
+      'node reports the connection window, not the stream window');
+
+    // 262144 octets in 16 KiB frames, eight reads of 32768. The stream step is half
+    // of 1048576, so none of that credit is due; the connection step is half of 65535,
+    // so one such read already crosses the 32767 threshold and releases 32768.
+    sock.emit('data', data(1, [16384, 16384], 0x61));
+    assert.deepStrictEqual(updates(transcript(written)), ['0/32768'],
+      'the stream update must not appear, and the connection step must stay at 32767');
+    for (let i = 1; i < 8; i++) {
+      sock.emit('data', data(1, [16384, 16384], 0x62));
+    }
+    const due = updates(transcript(written));
+    assert.strictEqual(due.length, 8,
+      `expected one connection release per read, got ${due.length}: ${due}`);
+    assert.ok(due.every((u) => u === '0/32768'),
+      `a stream update or a wrong connection increment appeared: ${due}`);
+    assert.strictEqual(stream._recvUsed, 262144,
+      'with a 1 MiB stream window none of the consumed stream credit is released');
+    assert.strictEqual(sess._debt.length, 1, 'the stream must stay owed its credit');
+    assert.strictEqual(sess._connRecvWin, 65535,
+      'a release restores the availability, it does not grow the window size');
+    assert.strictEqual(sess.state.localWindowSize, 65535,
+      'node reports the availability, which returns to the window size after a release');
+    sess.destroy();
+  });
+
+// The connection window's size does not follow the advertised stream window in either
+// direction: SETTINGS_INITIAL_WINDOW_SIZE raises stream windows only (RFC 9113 6.9.2),
+// so a window BELOW the default must not shrink the connection the peer actually runs
+// with. The release threshold stays at half of 65535, and credit below it is carried to
+// a later pass instead of leaving as a small update every batch.
+test('a stream window below the default does not shrink the connection step', async () => {
+  const { sock, sess, written } = await connected({
+    settings: { initialWindowSize: 1024 }
+  });
+  sock.emit('data', data(1, [16000], 0x61));
+  assert.deepStrictEqual(updates(transcript(written)), ['1/16000'],
+    'the stream step follows the 1024 window; 16000 octets are below the 32767 '
+    + 'connection threshold and stay owed');
+  sock.emit('data', data(1, [16384, 384], 0x61));
+  assert.deepStrictEqual(updates(transcript(written)),
+    ['1/16000', '1/16768', '0/32768'],
+    'the carried connection credit leaves when the pass crosses the threshold');
+  assert.strictEqual(sess._connRecvWin, 65535,
+    'the connection window keeps the default size the peer actually runs with');
+  assert.strictEqual(sess.state.localWindowSize, 65535,
+    'the availability returned to the window size, it did not grow past it');
   sess.destroy();
 });

@@ -3,6 +3,37 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.21.7] - 2026-12-10
+### Fixed
+- A client connected with `settings.initialWindowSize` above 65535 no longer
+  deadlocks the connection window. `_effectiveLocalWindowSize` was seeded from
+  the stream window, so the connection-credit release step grew with the
+  SETTINGS value while the peer's connection budget stayed at 65535: the third
+  back-to-back 256 KiB download stalled at 114683 of 262144 octets, and
+  `state.effectiveLocalWindowSize` reported the stream window where node reports
+  the connection window (measured on v26.14.0: 65535 with a 1 MiB stream window,
+  the `connectionWindowSize` value with that option). The seed is now the
+  connection window and the stream release step scales with the advertised
+  window — node's cadence, 0 stream WINDOW_UPDATEs per 256 KiB download at a
+  1 MiB window where the pinned 32767 step sent ~3.6. The connection window's
+  size is tracked apart from the unannounced share, and a release restores the
+  availability instead of growing the size: `state.localWindowSize` is the
+  availability, as on node (measured on v26.14.0 sample for sample across a
+  256 KiB download), where the release used to inflate it monotonically past
+  the window's size on every config including the default. The seed also drops
+  the `min()` with the advertised stream window: SETTINGS_INITIAL_WINDOW_SIZE
+  never touches the connection window (RFC 9113 6.9.2). Pinned in
+  `test/client/client-credit.test.js` and `test/client/client-roundtrip.test.js`.
+
+### Measured
+- With the fix, one paired session (ABBA, 3 rounds, 8 connections × 64 streams,
+  256 KiB downloads, 1 MiB stream window + 16 MiB connection window): h2lean
+  56.7 µs/req (~20 400 req/s) against node:http2's 120.6 (~9 000); writes
+  0.99 per request against node's 0.94, stream WINDOW_UPDATEs 0 against 0.
+  Both arms re-measured in the same session; node's absolute figure drifted
+  between sessions (91.0 in the earlier prototype session), so only the
+  same-session ratio is quoted.
+
 ## [0.21.6] - 2026-12-08
 ### Fixed
 - A large response body no longer trips a spurious server `timeout` while the peer is
