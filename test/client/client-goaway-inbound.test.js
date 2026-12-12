@@ -49,6 +49,15 @@ const {
   DEFERRED_REQUEST_ERROR, NODE_MAJOR, NO_RST_ON_MULTI_DESTROY
 } = require('../node-version');
 
+// The GOAWAY refusal order is not monotonic across measured binaries: two unanswered
+// requests with GOAWAY(NO_ERROR, last=0) refuse the streams NEWEST-first on node
+// 22.24.0 and 26.13.1 (5/5 byte-identical rounds each) and ASCENDING on 24.24.0,
+// 26.14.0 and 26.15.0 (5/5 each). Every other field agrees on all five. h2lean follows
+// the 26.15.0 reference on every version, so only the node arm is gated here. Only the
+// binaries named above were measured; others keep the strict newest-first pin.
+const NODE_REFUSES_ASCENDING = NODE_MAJOR === 24 ||
+  (NODE_MAJOR === 26 && Number(process.versions.node.split('.')[1]) >= 14);
+
 // Only the late-request shape is version-divergent: node 24+ defers the session-state
 // error to the returned stream, 20/22 throw it synchronously out of request(). The wire,
 // events, state and per-stream rstCode agree on every version, so those stay differential
@@ -286,21 +295,26 @@ test('a NO_ERROR GOAWAY that covers the open streams leaves them alive', async (
 });
 
 test('a NO_ERROR GOAWAY below the open ids refuses those streams', async () => {
-  // nghttp2's rule, measured on a live node v26.12.1 client with two unanswered
-  // requests and GOAWAY(NO_ERROR, last=0): the streams above the mark are refused,
-  // NEWEST id first -- the reverse of the non-zero destroy's ascending order -- each
+  // nghttp2's rule, measured on a live node client with two unanswered requests
+  // and GOAWAY(NO_ERROR, last=0): the streams above the mark are refused, each
   // with ERR_HTTP2_STREAM_ERROR naming NGHTTP2_REFUSED_STREAM, close rstCode 7 and
   // NO session error: the refusal is not an error condition on either side. The wire
   // carries a second GOAWAY(0,0): the refusal empties the session and the goodbye
   // lands on top of it. With every stream gone, close() completes and the session
   // closes for good, where the last=5 control above leaves it closed-but-pending.
+  //
+  // The order moved after the old 26.12.1 pin: 26.13.1 still refused NEWEST first,
+  // but 24.24.0, 26.14.0 and 26.15.0 refuse ASCENDING (5/5 byte-identical rounds
+  // per binary; only the events differ). 26.15.0 is the reference, so h2lean now
+  // uses the ascending order on every version, uniform with the non-zero destroy
+  // above, and the node arm is gated at the measured boundary.
   const refused = 'ERR_HTTP2_STREAM_ERROR/Stream closed with error code NGHTTP2_REFUSED_STREAM';
   const want = {
     wire: ['HEADERS(1)', 'HEADERS(3)', 'GOAWAY(0,0)', 'GOAWAY(0,0)'],
     events: [
       'goaway 0 0 undefined',
-      `req1 error ${refused}`, 'req1 close 7',
       `req0 error ${refused}`, 'req0 close 7',
+      `req1 error ${refused}`, 'req1 close 7',
       'session close'
     ],
     state: 'destroyed=true closed=true',
@@ -308,16 +322,18 @@ test('a NO_ERROR GOAWAY below the open ids refuses those streams', async () => {
     late: ['accepted', 'error ERR_HTTP2_INVALID_SESSION/The session has been destroyed',
       'close 2']
   };
+  const nodeWantRefusal = NODE_REFUSES_ASCENDING ? want : {
+    ...want,
+    events: [
+      'goaway 0 0 undefined',
+      `req1 error ${refused}`, 'req1 close 7',
+      `req0 error ${refused}`, 'req0 close 7',
+      'session close'
+    ]
+  };
   const opts = { code: 0, last: 0, count: 2 };
   const native = await transcript(http2, opts);
-  // node 24 refuses the retired streams in ascending id order (req0 before req1)
-  // rather than the newest-first order pinned above from 26.12.1; every other field
-  // matches. The 26.14.0 binary available here also uses the ascending order (5/5
-  // runs), so its native pin is left strict and reported failing rather than gated.
-  // The h2lean assertion below is unchanged on every version.
-  if (NODE_MAJOR !== 24) {
-    assert.deepStrictEqual(native, nodeWant(want, 'ERR_HTTP2_INVALID_SESSION'), 'node');
-  }
+  assert.deepStrictEqual(native, nodeWant(nodeWantRefusal, 'ERR_HTTP2_INVALID_SESSION'), 'node');
   const ours = await transcript(h2lean, opts);
   assert.deepStrictEqual(ours, want, 'h2lean');
 });

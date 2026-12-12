@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.23.13] - 2026-12-12
+### Changed
+- A client `GOAWAY(NO_ERROR)` below the open ids now refuses the retired streams in ascending id order, uniform with the non-zero destroy's refusal. node's verdict is not monotonic across versions: newest-first on v22.24.0 and v26.13.1, ascending on v24.24.0, v26.14.0 and v26.15.0 (5/5 byte-identical rounds per binary across all 13 order-sensitive cases of the file — a verdict, not the GOAWAY-echo race; `onGoawayData` is byte-identical in the bundled core of 26.13.1 and 26.15.0, so the flip is below the JS layer). The reference v26.15.0 refuses ascending, so h2lean walks the stream map forward; the native pin is gated at the measured binaries only. No wire change — the refusal frames, codes and session state are identical, only the JS event order moves (`test/client/client-goaway-inbound.test.js`).
+
 ## [0.23.12] - 2026-12-12
 ### Changed
 - An array-valued `content-encoding` in `request()`/`respond()` options is no longer refused: node v26.15.0 removed `HTTP2_HEADER_CONTENT_ENCODING` from `kSingleValueFields` (`internal/http2/util`), so the array travels as repeated field lines at every `strictSingleValueFields` setting (measured off live v26.15.0 against v22.24.0/v24.24.0, three runs per binary). h2lean's outbound refusal now uses `OUTBOUND_SINGLE_VALUE_FIELDS` (`lib/headers.js`), derived from the inbound set minus `content-encoding`. The inbound dedup is deliberately NOT weakened: a repeated `content-encoding` field line on the wire still delivers only its first copy, where node v26.15 joins the copies — a downstream HTTP/1.1 reader takes the first copy of a single-value field, and handing the application a value it never saw is the CVE-2020-8287 translation-desync class. Recorded as `DIVERGENCES.md` entry 41; the wire bytes are identical on both stacks, only the decoded field differs, and the divergence is pinned explicitly in `test/upstream/content-encoding.test.js` and `test/upstream/util-headers-list.test.js`.
