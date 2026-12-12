@@ -318,7 +318,7 @@ The convention in one paragraph: the paired matrix is the unit of proof; every c
   style:
   * entries are drafted under `## [Unreleased]`, and **the commit that adds one also cuts
     it into a release**: rename the heading to `## [X.Y.Z] - <date>` and bump
-    `package.json` plus both version fields in `package-lock.json` (the top-level one and
+    `package.json`, version badge in README.md plus both version fields in `package-lock.json` (the top-level one and
     `packages[""]`). The bump is not a separate later step and not conditional on some
     other release event — an entry committed without it is an unfinished change
     (`AGENTS.md` §9). Version by what the change adds, not by its commit prefix: a new

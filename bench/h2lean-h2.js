@@ -79,7 +79,8 @@ if (process.env.GC === '1') {
 const OPTIONS = {
   shapeCache: SHAPE,
   shareHeaders: SHARE,
-  ...(TICK ? { batchNextTick: true } : null)
+  ...(TICK ? { batchNextTick: true } : null),
+  ...(process.env.EPHEMERAL === '1' ? { ephemeralBuffers: true } : null)
 };
 if (TLS) {
   Object.assign(OPTIONS, certificates());

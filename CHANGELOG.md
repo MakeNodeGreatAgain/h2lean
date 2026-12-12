@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.22.0] - 2026-12-11
+### Added
+- Opt-in `ephemeralBuffers` on the server (`createServer`, `createSecureServer`, `performServerHandshake`). `true` allocates one 64 KiB slab for the whole server; a positive integer allocates a slab of that size with `allocUnsafeSlow`; a caller-owned `Buffer` is used as-is, with no allocation. Every accepted connection reads into that one slab, so the option costs one buffer per server rather than one per connection. Streams receive views into it, valid only until the `data` callback returns — the next read on any connection overwrites them. `stream.borrowBuffers = false`, set synchronously in the `'stream'` handler before the first DATA, restores an `allocUnsafeSlow` copy before delivery for that stream. Split HEADERS blocks are copied before decoding, so header objects keep their lifetime. The default stays false and keeps node's buffer-lifetime contract; the client is unchanged. Invalid values throw `ERR_INVALID_ARG_VALUE` at server creation. Pinned in `test/ephemeral-buffers.test.js`.
+
+### Measured
+- Paired h2load A/B on node v26.15.0 (64 clients, 8 threads, 8 s, ABBA 3 rounds, `GC=1`, bodies read by both arms): `plain-up32k` 18.92 → 10.54 µs/req (−44%), `plain-up128k` 62.34 → 30.59 µs/req (−51%), `tls-up32k` 33.78 → 23.67 µs/req (−30%). GC time fell from 3.9% to 2.1%, 3.6% to 0.8% and 2.5% to 0.9%. Native drift stayed within ±8%, per-arm spread 6–30%, so the gains are outside noise. Sharing the slab costs no CPU against the earlier per-session version (default arm 19.29/60.76/34.62 → 18.92/62.34/33.78 µs; slab arm 10.55/30.57/23.93 → 10.54/30.59/23.67 µs) while cutting slab memory from one buffer per connection to one per server. Off by default because the borrowed view breaks node's buffer-lifetime contract.
+
 ## [0.21.10] - 2026-12-11
 ### Changed
 - A DATA frame whose payload straddles socket reads now delivers each read's slice to the application inside that read's callback, instead of holding the pieces until the frame completed. The first `data` event can arrive one batch earlier; END_STREAM still follows the last slice. The per-frame piece array is gone, so a peer sending a large body in tiny chunks no longer grows session-held memory. Chunks remain views of the socket read — no copy was added to the DATA path.
