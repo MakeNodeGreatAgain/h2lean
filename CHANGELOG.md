@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.23.12] - 2026-12-12
+### Changed
+- An array-valued `content-encoding` in `request()`/`respond()` options is no longer refused: node v26.15.0 removed `HTTP2_HEADER_CONTENT_ENCODING` from `kSingleValueFields` (`internal/http2/util`), so the array travels as repeated field lines at every `strictSingleValueFields` setting (measured off live v26.15.0 against v22.24.0/v24.24.0, three runs per binary). h2lean's outbound refusal now uses `OUTBOUND_SINGLE_VALUE_FIELDS` (`lib/headers.js`), derived from the inbound set minus `content-encoding`. The inbound dedup is deliberately NOT weakened: a repeated `content-encoding` field line on the wire still delivers only its first copy, where node v26.15 joins the copies — a downstream HTTP/1.1 reader takes the first copy of a single-value field, and handing the application a value it never saw is the CVE-2020-8287 translation-desync class. Recorded as `DIVERGENCES.md` entry 41; the wire bytes are identical on both stacks, only the decoded field differs, and the divergence is pinned explicitly in `test/upstream/content-encoding.test.js` and `test/upstream/util-headers-list.test.js`.
+
 ## [0.23.11] - 2026-12-12
 ### Changed
 - A stream whose RST_STREAM was deferred to `'finish'` (a `close(NO_ERROR)` on a stream whose writable never finishes) now submits the owed reset when `destroy()` wins the race, instead of dropping it: node's `_destroy` has that explicit `STREAM_FLAGS_RST_DEFERRED` branch (`internal/http2/core.js:2594-2603`), and h2lean's `_destroy` now clears the flag and sends the reset with the destroy code. Measured 5/5 rounds on each of v22.24.0, v24.24.0 and v26.15.0 (1 MB body behind a 16384-octet window, `close(); destroy()`: four DATA frames then RST_STREAM(NO_ERROR) — h2lean previously sent no RST on any binary). Pinned in `test/upstream/server-close-destroy-queued-body.test.js`; no version gate needed, all three majors agree.

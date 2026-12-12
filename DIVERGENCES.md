@@ -644,3 +644,13 @@ h2lean's result is the one node produces once the handle exists. Pre-existing:
 this divergence was present before the grant fix of entry 39 and was not
 introduced by it. Applications that need node's exact timing can defer the call
 to `'connect'`, which both stacks accept identically.
+
+### 41. Duplicate `content-encoding` on the wire: node v26.15 joins it, h2lean keeps the first copy
+
+**Scenario.** A HEADERS block carries two `content-encoding` field lines, on a request to a server or in a response to a client. Pinned by the decoded-field lines of the array cases in `test/upstream/content-encoding.test.js`, where v26.15 writes two lines on the wire on both stacks.
+
+**Node.** v26.15.0 dropped `HTTP2_HEADER_CONTENT_ENCODING` from `kSingleValueFields` in `internal/http2/util`, so `toHeaderObject` joins the copies with ", " in both directions. Measured with two field lines put on the wire by a hand-built frame sender, three rounds per direction: request `content-encoding` was `"gzip, deflate"`, with both pairs present in `rawHeaders`; the response field was `"gzip, deflate"` (a client stream has no `rawHeaders` getter). The control field `age`, still in the set, delivered the first copy `"1"` in every round. v24.24.0 keeps the first copy for both fields.
+
+**h2lean.** `SINGLE_VALUE_FIELDS` still contains `content-encoding`, so both `_toObject` implementations keep the first copy and ignore the rest; both raw pairs are still delivered in `rawHeaders`. Outbound now follows v26.15 (`OUTBOUND_SINGLE_VALUE_FIELDS`, lib/headers.js), so the wire agrees and only the decoded field differs.
+
+**Why no fix.** A downstream HTTP/1.1 reader of a translated request takes the first copy of a single-value field; handing the application a value it never saw is the CVE-2020-8287 translation-desync class (AGENTS.md §1 and §8). Copying the join would weaken the inbound dedup that protects every single-value field, not only this one. The outbound half of the version change is already matched; the inbound half is recorded here for a decision.

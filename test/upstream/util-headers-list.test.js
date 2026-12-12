@@ -30,19 +30,37 @@
 // 'host': 'def' shows :authority 'abc' and host 'def' at the server. Repeated
 // age, content-encoding, date, user-agent and authorization values, and repeated
 // case-insensitive date keys, throw TypeError/ERR_HTTP2_HEADER_SINGLE_VALUE with
-// the lower-cased quoted field name — note that live v26 treats content-encoding
-// as single-value, unlike upstream's older constant list. connection, upgrade,
+// the lower-cased quoted field name — note that live v26.12.1 treats content-encoding
+// as single-value, unlike upstream's older constant list, while v26.15.0 accepts an array
+// there (measured below). connection, upgrade,
 // te (other than 'trailers'), transfer-encoding, proxy-connection and keep-alive
 // throw TypeError/ERR_HTTP2_INVALID_CONNECTION_HEADERS with the double-quoted
 // lower-cased name; cookie, set-cookie and x-multi arrays are accepted. h2lean
-// agrees on the delivered header object and on every refusal, including the
-// `te: trailers` exception.
+// agrees on the delivered header object and on every refusal except content-encoding,
+// which follows v26.15.0 on every runtime; the `te: trailers` exception matches too.
+//
+// Re-measured on the installed 22.24.0, 24.24.0 and 26.15.0 with three runs per binary: the
+// 22 and 24 verdicts are unchanged, but 26.15.0 accepts an array-valued content-encoding
+// ('ok') instead of throwing ERR_HTTP2_HEADER_SINGLE_VALUE. node's own internal/http2/util
+// lists HTTP2_HEADER_CONTENT_ENCODING in kSingleValueFields at 24.24.0 but not at 26.15.0.
+// h2lean follows that measurement without a runtime gate: an array-valued content-encoding
+// is accepted by request() on 22, 24 and 26 alike, while the inbound duplicate rule keeps
+// the first copy (a duplicate-lines probe on live v26.15.0 measured the join there, and
+// h2lean does not copy it -- CVE-2020-8287 class). Only the node-side pin is gated.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
 const http2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+const { NODE_MAJOR } = require('../node-version');
+
+// v26.15.0 is the first measured binary that accepts an array-valued content-encoding;
+// v22.24.0, v24.24.0 and v26.12.1 refuse it. Three runs per binary. Only node-side pins are
+// gated; h2lean accepts it on every runtime version.
+const NODE_MINOR = Number(process.versions.node.split('.')[1]);
+const NODE_JOINS_ARRAY_CONTENT_ENCODING = NODE_MAJOR > 26 ||
+  (NODE_MAJOR === 26 && NODE_MINOR >= 15);
 
 function capture(fn) {
   try {
@@ -170,7 +188,14 @@ test('upstream util headers list: single-value and connection-header refusals', 
     authorization: singleValue('authorization'),
     dateDuplicated: singleValue('date')
   };
-  assert.deepStrictEqual(native.single, expectedSingle,
+  const expectedNativeSingle = NODE_JOINS_ARRAY_CONTENT_ENCODING ? {
+    ...expectedSingle,
+    'content-encoding': 'ok'
+  } : expectedSingle;
+  // h2lean accepts an array-valued content-encoding on every runtime, matching
+  // node v26.15.0 and differing from the older binaries.
+  const expectedOursSingle = { ...expectedSingle, 'content-encoding': 'ok' };
+  assert.deepStrictEqual(native.single, expectedNativeSingle,
     'the single-value refusals were read off the running node binary');
   assert.deepStrictEqual(native.connection, {
     connection: connection('connection'),
@@ -185,7 +210,7 @@ test('upstream util headers list: single-value and connection-header refusals', 
   const codeAndMessage = (verdict) => ({ code: verdict.code, message: verdict.message });
   assert.deepStrictEqual(Object.fromEntries(Object.entries(ours.single).map(
     ([name, verdict]) => [name, codeAndMessage(verdict)]
-  )), Object.fromEntries(Object.entries(expectedSingle).map(
+  )), Object.fromEntries(Object.entries(expectedOursSingle).map(
     ([name, verdict]) => [name, codeAndMessage(verdict)]
   )));
   assert.deepStrictEqual(ours.multiple, native.multiple);
@@ -193,6 +218,10 @@ test('upstream util headers list: single-value and connection-header refusals', 
   // KNOWN DIVERGENCES section retired: the single-value rejections and every
   // connection-field refusal (including a bare `te`) now match node.
   for (const [name, verdict] of Object.entries(ours.single)) {
+    if (name === 'content-encoding' && !NODE_JOINS_ARRAY_CONTENT_ENCODING) {
+      // h2lean follows v26.15.0 on every runtime; v22 and v24 still refuse it.
+      continue;
+    }
     assert.deepStrictEqual(verdict, native.single[name], `single-value rejection for ${name}`);
   }
   assert.deepStrictEqual(ours.connection, native.connection);

@@ -26,9 +26,24 @@
 // Measured on 22.23.5, 24.22.3 and 26.12.1 in the same session: node 22 has no
 // strictSingleValueFields option (absent from its internal/http2/core.js) and refuses array
 // values with ERR_HTTP2_HEADER_SINGLE_VALUE even at strictSingleValueFields:false; from 24 the
-// option exists and false sends the array as repeated fields. The node arm follows that measured
-// 22->24 boundary; h2lean keeps the v26 transcript on every major. Three runs per binary produced
+// option exists and false sends the array as repeated fields. Three runs per binary produced
 // identical transcripts, so the older node verdict is pinned rather than skipped.
+//
+// Re-measured on the installed 22.24.0, 24.24.0 and 26.15.0: three runs per binary again produced
+// identical transcripts. The 22 and 24 verdicts are unchanged, but 26.15.0 joins array values in
+// every option case, including strictSingleValueFields:true, and the decoded field is the
+// comma-space join ('gzip, br'), not the first element. The change is in node's own source:
+// internal/http2/util's kSingleValueFields lists HTTP2_HEADER_CONTENT_ENCODING in 24.24.0 but not
+// in 26.15.0. The node arm follows the measured 26.12->26.15 boundary.
+//
+// h2lean follows the v26.15 outbound verdict on every major: an array value is written as
+// two field lines and no synchronous refusal happens in any option case. The inbound decode
+// keeps the first copy, not the join: content-encoding stays in h2lean's inbound
+// single-value set because a downstream HTTP/1.1 reader must not see a value the
+// application did not (CVE-2020-8287 class). A duplicate-lines probe on live v26.15.0
+// (server request and client response, three rounds each) measured the join there.
+// The h2lean transcript is therefore version-independent and agrees with v26.15.0 on
+// the wire but not on the decoded field.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -36,6 +51,14 @@ const http2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
 const { NODE_MAJOR } = require('../node-version');
+
+// v26.15.0 is the first measured binary that joins array-valued content-encoding in every
+// option case; v22.24.0, v24.24.0 and v26.12.1 refuse it in the default and strict:true cases.
+// Three runs per binary. Only node-side pins are gated; h2lean's verdict does not depend on the
+// runtime version: it always writes the two field lines and decodes the first copy.
+const NODE_MINOR = Number(process.versions.node.split('.')[1]);
+const NODE_JOINS_ARRAY_CONTENT_ENCODING = NODE_MAJOR > 26 ||
+  (NODE_MAJOR === 26 && NODE_MINOR >= 15);
 
 function withTimeout(promise, label) {
   let timer;
@@ -175,18 +198,90 @@ const NODE_BEFORE_24 = [
   '{"strictSingleValueFields":false}/["br","gzip"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE',
   '{"strictSingleValueFields":false}/["gzip","gzip"]:req-throw:ERR_HTTP2_HEADER_SINGLE_VALUE'
 ];
-const NODE_EXPECTED = NODE_MAJOR >= 24 ? NODE : NODE_BEFORE_24;
+// node 26.15.0: array values travel as repeated fields in all three option cases and decode
+// to the joined field value; read off the running binary, three identical runs.
+const NODE_JOINS_ALL = [
+  '{}/"gzip":cli:"gzip":["content-encoding","gzip"]',
+  '{}/"gzip":srv:"gzip":["content-encoding","gzip"]',
+  '{}/"gzip, br":cli:"gzip, br":["content-encoding","gzip, br"]',
+  '{}/"gzip, br":srv:"gzip, br":["content-encoding","gzip, br"]',
+  '{}/["gzip","br"]:cli:"gzip, br":["content-encoding","gzip","content-encoding","br"]',
+  '{}/["gzip","br"]:srv:"gzip, br":["content-encoding","gzip","content-encoding","br"]',
+  '{}/["br","gzip"]:cli:"br, gzip":["content-encoding","br","content-encoding","gzip"]',
+  '{}/["br","gzip"]:srv:"br, gzip":["content-encoding","br","content-encoding","gzip"]',
+  '{}/["gzip","gzip"]:cli:"gzip, gzip":["content-encoding","gzip","content-encoding","gzip"]',
+  '{}/["gzip","gzip"]:srv:"gzip, gzip":["content-encoding","gzip","content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/"gzip":cli:"gzip":["content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/"gzip":srv:"gzip":["content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/"gzip, br":cli:"gzip, br":["content-encoding","gzip, br"]',
+  '{"strictSingleValueFields":true}/"gzip, br":srv:"gzip, br":["content-encoding","gzip, br"]',
+  '{"strictSingleValueFields":true}/["gzip","br"]:cli:"gzip, br":["content-encoding","gzip","content-encoding","br"]',
+  '{"strictSingleValueFields":true}/["gzip","br"]:srv:"gzip, br":["content-encoding","gzip","content-encoding","br"]',
+  '{"strictSingleValueFields":true}/["br","gzip"]:cli:"br, gzip":["content-encoding","br","content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/["br","gzip"]:srv:"br, gzip":["content-encoding","br","content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/["gzip","gzip"]:cli:"gzip, gzip":["content-encoding","gzip","content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/["gzip","gzip"]:srv:"gzip, gzip":["content-encoding","gzip","content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/"gzip":cli:"gzip":["content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/"gzip":srv:"gzip":["content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/"gzip, br":cli:"gzip, br":["content-encoding","gzip, br"]',
+  '{"strictSingleValueFields":false}/"gzip, br":srv:"gzip, br":["content-encoding","gzip, br"]',
+  '{"strictSingleValueFields":false}/["gzip","br"]:cli:"gzip, br":["content-encoding","gzip","content-encoding","br"]',
+  '{"strictSingleValueFields":false}/["gzip","br"]:srv:"gzip, br":["content-encoding","gzip","content-encoding","br"]',
+  '{"strictSingleValueFields":false}/["br","gzip"]:cli:"br, gzip":["content-encoding","br","content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/["br","gzip"]:srv:"br, gzip":["content-encoding","br","content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/["gzip","gzip"]:cli:"gzip, gzip":["content-encoding","gzip","content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/["gzip","gzip"]:srv:"gzip, gzip":["content-encoding","gzip","content-encoding","gzip"]'
+];
+// h2lean on every runtime: the array becomes two field lines in all three option
+// cases, but the inbound reader keeps the first copy of a single-value field,
+// so the decoded value is the first element rather than node v26.15's join.
+const H2LEAN = [
+  '{}/"gzip":cli:"gzip":["content-encoding","gzip"]',
+  '{}/"gzip":srv:"gzip":["content-encoding","gzip"]',
+  '{}/"gzip, br":cli:"gzip, br":["content-encoding","gzip, br"]',
+  '{}/"gzip, br":srv:"gzip, br":["content-encoding","gzip, br"]',
+  '{}/["gzip","br"]:cli:"gzip":["content-encoding","gzip","content-encoding","br"]',
+  '{}/["gzip","br"]:srv:"gzip":["content-encoding","gzip","content-encoding","br"]',
+  '{}/["br","gzip"]:cli:"br":["content-encoding","br","content-encoding","gzip"]',
+  '{}/["br","gzip"]:srv:"br":["content-encoding","br","content-encoding","gzip"]',
+  '{}/["gzip","gzip"]:cli:"gzip":["content-encoding","gzip","content-encoding","gzip"]',
+  '{}/["gzip","gzip"]:srv:"gzip":["content-encoding","gzip","content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/"gzip":cli:"gzip":["content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/"gzip":srv:"gzip":["content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/"gzip, br":cli:"gzip, br":["content-encoding","gzip, br"]',
+  '{"strictSingleValueFields":true}/"gzip, br":srv:"gzip, br":["content-encoding","gzip, br"]',
+  '{"strictSingleValueFields":true}/["gzip","br"]:cli:"gzip":["content-encoding","gzip","content-encoding","br"]',
+  '{"strictSingleValueFields":true}/["gzip","br"]:srv:"gzip":["content-encoding","gzip","content-encoding","br"]',
+  '{"strictSingleValueFields":true}/["br","gzip"]:cli:"br":["content-encoding","br","content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/["br","gzip"]:srv:"br":["content-encoding","br","content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/["gzip","gzip"]:cli:"gzip":["content-encoding","gzip","content-encoding","gzip"]',
+  '{"strictSingleValueFields":true}/["gzip","gzip"]:srv:"gzip":["content-encoding","gzip","content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/"gzip":cli:"gzip":["content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/"gzip":srv:"gzip":["content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/"gzip, br":cli:"gzip, br":["content-encoding","gzip, br"]',
+  '{"strictSingleValueFields":false}/"gzip, br":srv:"gzip, br":["content-encoding","gzip, br"]',
+  '{"strictSingleValueFields":false}/["gzip","br"]:cli:"gzip":["content-encoding","gzip","content-encoding","br"]',
+  '{"strictSingleValueFields":false}/["gzip","br"]:srv:"gzip":["content-encoding","gzip","content-encoding","br"]',
+  '{"strictSingleValueFields":false}/["br","gzip"]:cli:"br":["content-encoding","br","content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/["br","gzip"]:srv:"br":["content-encoding","br","content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/["gzip","gzip"]:cli:"gzip":["content-encoding","gzip","content-encoding","gzip"]',
+  '{"strictSingleValueFields":false}/["gzip","gzip"]:srv:"gzip":["content-encoding","gzip","content-encoding","gzip"]'
+];
+const NODE_EXPECTED = NODE_MAJOR < 24 ? NODE_BEFORE_24 :
+  NODE_JOINS_ARRAY_CONTENT_ENCODING ? NODE_JOINS_ALL : NODE;
 
 test('upstream content-encoding: list-valued Content-Encoding and raw field pairs', async () => {
   const native = await arm(http2);
   const ours = await arm(h2lean);
   assert.deepStrictEqual(native, NODE_EXPECTED,
-    'read off the running binary; node 22 refuses array values in every option case');
-  assert.deepStrictEqual(ours, NODE, 'h2lean follows v26.12.1 on every major');
-  if (NODE_MAJOR >= 24) {
-    assert.deepStrictEqual(ours, native);
+    'read off the running binary; node 22 refuses arrays everywhere and node 26.15 joins them everywhere');
+  assert.deepStrictEqual(ours, H2LEAN,
+    'h2lean writes two field lines on every major and delivers the first copy inbound');
+  if (NODE_EXPECTED === NODE_JOINS_ALL) {
+    assert.notDeepStrictEqual(ours, native,
+      'v26.15 joins duplicate content-encoding inbound; h2lean keeps the first copy');
   } else {
     assert.notDeepStrictEqual(ours, native,
-      'node 22 refuses array values even at strictSingleValueFields:false; h2lean keeps the v26 verdict');
+      'node 22 and 24 refuse the array where h2lean writes two field lines');
   }
 });
