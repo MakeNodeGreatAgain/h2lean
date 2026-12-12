@@ -3,6 +3,28 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.21.8] - 2026-12-10
+### Fixed
+- `setLocalWindowSize` now grants the connection window instead of overwriting the
+  live counter. On a raise both halves send one `WINDOW_UPDATE(0, size - available)`
+  (measured on v26.14.0: 983041 for 2^20 from the 65535 default) and move the live
+  window to the new size; h2lean sent nothing, so the release step became `size >> 1`
+  (524288) against the peer's 65535 budget and a 256 KiB transfer stalled at 65535
+  octets. On a decrease node leaves the live window at 65535 and moves only
+  `effectiveLocalWindowSize`; h2lean overwrote it with 20, so the next 16 KiB DATA
+  frame killed the session with `FLOW_CONTROL_ERROR`. The client keeps
+  `availability = _connRecvWin - _connRecvUsed` by raising the size to `size + used`,
+  so the getter and the release guard read the new size exactly. Pinned in
+  `test/setlocal-window-grant.test.js` and `test/client/client-credit.test.js`.
+
+### Measured
+- Frame-logged live pairs on v26.14.0 (TCP proxy, 256 KiB transfers): after the fix
+  both stacks complete all three scenarios (server raise, server decrease, client
+  raise) and both send `WINDOW_UPDATE(0, 983041)` on a raise. Before the fix h2lean
+  timed out on both raises and reported `ERR_HTTP2_SESSION_ERROR` on the decrease.
+  No throughput claim is made: this fixes a stall, it does not move the default
+  hot path.
+
 ## [0.21.7] - 2026-12-10
 ### Fixed
 - A client connected with `settings.initialWindowSize` above 65535 no longer

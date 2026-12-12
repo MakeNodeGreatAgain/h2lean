@@ -589,3 +589,28 @@ release restores the availability without growing the size, so
 default does not shrink the connection step) and
 `test/client/client-roundtrip.test.js` (three back-to-back 256 KiB downloads
 complete).
+
+### 39. `setLocalWindowSize` overwrites the live connection window instead of granting it
+**Scenario.** A session calls `setLocalWindowSize(2 ** 20)` on `'session'` (server)
+or `'connect'` (client) and then carries a 256 KiB upload or download. A decrease
+to 20 on the same call is the other half of the defect.
+**Node.** Measured on live v26.14.0 pairs through a frame-logging TCP proxy: a
+raise sends exactly one `WINDOW_UPDATE(0, 983041)` (1048576 − 65535) and reports
+`effectiveLocalWindowSize`/`localWindowSize` as 1048576/1048576; the transfer
+completes. A decrease sends no grant, leaves `localWindowSize` at 65535, moves
+only `effectiveLocalWindowSize` to 20, and the transfer still completes. nghttp2
+never reclaims connection credit, so a sequence of raises and decreases keeps
+the live window at the largest size ever advertised.
+**h2lean.** `setLocalWindowSize` overwrote both counters. On a raise the peer was
+never granted the delta, so the release step became `size >> 1` (524288) against
+the peer's 65535 connection budget: neither release condition could fire and the
+transfer stalled at 65535 octets on both sides. On a decrease the live window was
+set to 20, so the next 16 KiB DATA frame exceeded it and the session died with
+`FLOW_CONTROL_ERROR` (`ERR_HTTP2_SESSION_ERROR`, code 3) on the client.
+**Status.** Fixed. A raise grants `size − available` with one `WINDOW_UPDATE(0)`
+and moves the live window to `size`; a decrease moves only the advertised stream
+window. The client keeps the invariant `availability = _connRecvWin − _connRecvUsed`
+by setting the size to `size + used`, so the getter and the release guard read the
+new size exactly. Pinned in `test/setlocal-window-grant.test.js` (three live
+scenarios against node) and `test/client/client-credit.test.js` (exact increment
+999041 after 16000 consumed octets, no grant on a decrease).

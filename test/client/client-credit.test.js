@@ -321,3 +321,39 @@ test('a stream window below the default does not shrink the connection step', as
     'the availability returned to the window size, it did not grow past it');
   sess.destroy();
 });
+
+// setLocalWindowSize is the same connection window: a raise grants the difference
+// between the requested size and the AVAILABLE window (size - used), not size - window.
+// The grant raises the availability to exactly the requested size, so the tracked size
+// becomes size + used and both the getter and the release guard read the new size.
+test('setLocalWindowSize grants the delta against availability, not the window size',
+  async () => {
+    const { sock, sess, written } = await connected();
+    sock.emit('data', data(1, [16000], 0x61));
+    assert.strictEqual(sess._connRecvUsed, 16000, '16000 octets are consumed but not due');
+    assert.strictEqual(sess.state.localWindowSize, 49535, 'the availability fell by 16000');
+
+    sess.setLocalWindowSize(2 ** 20);
+    await new Promise((r) => setImmediate(r));
+    assert.deepStrictEqual(updates(transcript(written)), ['0/999041'],
+      'node grants 1048576 - (65535 - 16000), the whole availability increase');
+    assert.strictEqual(sess._connRecvWin, 2 ** 20 + 16000,
+      'the size grows by the grant so availability stays size - used');
+    assert.strictEqual(sess.state.localWindowSize, 2 ** 20,
+      'the getter reports the new availability, exactly the requested size');
+    assert.strictEqual(sess.state.effectiveLocalWindowSize, 2 ** 20);
+    sess.destroy();
+  });
+
+test('setLocalWindowSize decrease grants nothing and leaves the live window alone',
+  async () => {
+    const { sess, written } = await connected();
+    const before = written.length;
+    sess.setLocalWindowSize(20);
+    await new Promise((r) => setImmediate(r));
+    assert.strictEqual(written.length, before, 'nghttp2 never reclaims connection credit');
+    assert.strictEqual(sess.state.effectiveLocalWindowSize, 20);
+    assert.strictEqual(sess.state.localWindowSize, 65535, 'the live window cannot shrink');
+    assert.strictEqual(sess._connRecvWin, 65535);
+    sess.destroy();
+  });
