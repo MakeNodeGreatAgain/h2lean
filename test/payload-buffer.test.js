@@ -137,9 +137,9 @@ test('a max-size frame split across reads is delivered intact and retained safel
     const sock = net.connect(port, '127.0.0.1', () => {
       sock.write(Buffer.concat([f.PREFACE, frame(f.SETTINGS, 0, 0, Buffer.alloc(0)),
         frame(f.HEADERS, f.F_END_HEADERS, 1, block)]));
-      // Split both frames so that each one is assembled from the views it arrived
-      // in, and the second assembly happens after the first frame's view was
-      // handed to the app: that is what makes a wrongly elided copy observable.
+      // Split both frames so each payload is delivered from the views it arrived
+      // in, with the second frame's first slice handed to the app while the first
+      // frame's view is still held: that is what makes a wrongly elided copy visible.
       setTimeout(() => sock.write(first.subarray(0, 5)), 20);
       setTimeout(() => sock.write(first.subarray(5)), 40);
       setTimeout(() => sock.write(second.subarray(0, f.HEADER_LEN + 100)), 60);
@@ -240,10 +240,10 @@ test('a padded payload that straddles two reads arrives without its padding', as
   // That is done on the views themselves -- the frame is not assembled -- so the
   // payload still reaches the application in pieces, like an unpadded one.
   //
-  // Two shapes, because there are two assembly sites: one where the read boundary
-  // falls inside the payload, and one where it falls inside the frame HEADER. The
-  // second one reaches the site that decides what a straddling frame is while its
-  // header is still incomplete.
+  // Two shapes, because there are two places a straddling frame is recognised:
+  // one where the read boundary falls inside the payload, and one where it falls
+  // inside the frame HEADER. The second reaches the site that starts a frame while
+  // its header is still incomplete.
   const PAD = 5;
   const DATA_LEN = 100;
   const data = body(DATA_LEN, 0);
@@ -298,8 +298,8 @@ test('a padded payload that straddles two reads arrives without its padding', as
     const kept = await delivered;
     assert.deepStrictEqual(Buffer.concat(kept), data,
       `the padding is not part of the body (${shape.name})`);
-    // The frame was not assembled: the payload arrives in the pieces it was read
-    // in, so the padding was trimmed off the views rather than out of a copy.
+    // The frame was not assembled: each read delivered only its own slice of the
+    // data region, so the padding was trimmed off the views, not out of a copy.
     assert.ok(kept.length > 1,
       `h2lean delivered the padded payload in ${kept.length} piece(s) (${shape.name})`);
   }

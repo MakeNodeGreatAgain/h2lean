@@ -13,6 +13,7 @@
 //   OUTSTAT=1 node bench/h2lean-h2.js
 'use strict';
 const { Http2ServerSession, MAX_OUT_BATCH, BODY_MIN } = require('../lib/server/Http2ServerSession');
+const { HEADER_LEN } = require('../lib/frames');
 
 const BUCKETS = [128, 1024, 8192, 32768, 65536];
 const s = {
@@ -88,15 +89,15 @@ function install() {
     return onWritten.call(this);
   };
 
-  // The inbound path: a frame that straddles two reads is kept as the views it
-  // arrived in, and only a frame that is decoded into objects is put in a buffer
-  // of its own. These counters say how often that happens and how many octets it
-  // covers.
-  const dispatchPieces = Http2ServerSession.prototype._dispatchPieces;
-  Http2ServerSession.prototype._dispatchPieces = function (type, flags, sid, pieces, len) {
+  // The inbound path: a frame that straddles two reads delivers each read's
+  // bytes as a view, and only a header block that is decoded into objects or a
+  // control frame that is parsed is put in a buffer of its own. Count the frame
+  // once, when its header becomes whole, by the payload length the peer declared.
+  const startFrag = Http2ServerSession.prototype._startFragFrame;
+  Http2ServerSession.prototype._startFragFrame = function () {
     s.splitFrames++;
-    s.splitBytes += len;
-    return dispatchPieces.call(this, type, flags, sid, pieces, len);
+    s.splitBytes += this._fragTarget - HEADER_LEN;
+    return startFrag.call(this);
   };
 
   const appendHdr = Http2ServerSession.prototype._appendHdr;
@@ -129,7 +130,7 @@ function report(reqs) {
   console.log(`[outstat] queue  peak ${s.queuePeak}B outstanding against the `
     + `${MAX_OUT_BATCH}B ceiling, largest batch ${s.batchPeak} chunks, `
     + `most bytes in flight ${s.bytesHeld}B`);
-  console.log(`[outstat] split frames ${s.splitFrames}, ${s.splitBytes}B kept as views`);
+  console.log(`[outstat] split frames ${s.splitFrames}, ${s.splitBytes}B delivered as views`);
   console.log(`[outstat] _hdr grew ${s.hdrGrows}x, peak buf ${s.hdrPeak}B`);
   // The buffer is per session and never shrinks, so the process total is what a peer
   // can drive it to: this is the number that separates "a big batch" from "a defect".

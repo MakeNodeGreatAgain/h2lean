@@ -1,6 +1,7 @@
 # Editor and OS noise
 .vscode/
 .DS_Store
+.opencode
 
 # AI agents local rules
 .rules

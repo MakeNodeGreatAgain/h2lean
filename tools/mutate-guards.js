@@ -497,14 +497,14 @@ const anchors = [
     file: 'lib/server/Http2ServerSession.js',
     what: 'a padded DATA frame whose payload straddles the reads is handed over as views, '
         + 'not assembled into a buffer of its own',
-    from: '      if (type === DATA) {\n        // RFC 9113 6.1: a padded payload\'s views are not the payload -- the pad',
-    to: '      if (false) {\n        // RFC 9113 6.1: a padded payload\'s views are not the payload -- the pad'
+    from: '      if (type === DATA) {\n        if (this._fragNeedPad) {',
+    to: '      if (false) {\n        if (this._fragNeedPad) {'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'the padding is taken off the views of a straddling padded payload',
-    from: '          data = trimPadding(pieces);',
-    to: '          data = len;'
+    from: '          this._fragTo = len - pad;',
+    to: '          this._fragTo = len;'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
@@ -593,8 +593,8 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'a header block that straddles the reads is decoded out of the views, not out of a copy',
-    from: '      if (type === HEADERS) {\n        this._beginHeadersPieces(sid, flags, pieces, len);',
-    to: '      if (false) {\n        this._beginHeadersPieces(sid, flags, pieces, len);'
+    from: '            this._appendHdrPieces([piece], from - payloadOff, to - payloadOff);',
+    to: ''
   },
   {
     file: 'lib/client/Http2ClientSession.js',

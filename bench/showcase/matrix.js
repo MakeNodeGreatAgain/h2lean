@@ -181,6 +181,59 @@ function renderClientSection() {
   return L;
 }
 
+// Static explanation of the apparent paradox in the 256 kB client row: more
+// req/s alongside more us/req. Kept independent of the rendered tables so a
+// re-run cannot leave stale numbers in the prose. The paired figures below are
+// a separate measurement (out/probe3/aggregate.txt), not a showcase sample.
+function renderCpuAccountingSection() {
+  const L = [];
+  L.push('### Why higher req/s can come with higher μs/req');
+  L.push('');
+  L.push('A 256 kB client run can show h2lean delivering more requests per second than ' +
+         'node:http2 while also reporting more μs/req. Both figures are correct: req/s is ' +
+         'wall-clock throughput, while μs/req comes from `process.cpuUsage()`, which on Linux ' +
+         'is **process-wide** — it sums the main thread and every background thread. h2lean is ' +
+         'pure JS and allocates on the V8 heap, so V8\'s concurrent marking runs on background ' +
+         'threads during the run; node:http2 does its HTTP/2 work in nghttp2 C++. That CPU is ' +
+         'spent off the request path, on cores the main thread is not using, so it raises ' +
+         'μs/req without lowering req/s. In one paired 256 kB run h2lean burned 1.734 ' +
+         'CPU-seconds per wall-second against node:http2\'s 1.261 (1.38×) to deliver 1.15× ' +
+         'more requests.');
+  L.push('');
+  L.push('Paired measurements on Node v26.15.0 (ABBA, 256 KiB, 8×64, 6 s) separate the two components:');
+  L.push('');
+  L.push('| | v22.24.0 | v26.15.0 |');
+  L.push('|---|--:|--:|');
+  L.push('| req/s | 13,510 | 13,504 |');
+  L.push('| main-thread CPU per request | 70.6 μs | 70.8 μs |');
+  L.push('| background-thread CPU per request | 26.5 μs | 51.9 μs |');
+  L.push('| process-wide CPU per request | 99.9 μs | 127.8 μs |');
+  L.push('');
+  L.push('`--no-concurrent-marking` on v26 cuts background CPU from 4.62 s to 0.79 s per run ' +
+         'and process-wide CPU from 11.40 s to 7.59 s, while req/s and main-thread CPU stay put. ' +
+         'The cross-version jump in μs/req is therefore a change in what V8 charges to the ' +
+         'process, not a slowdown of the request path: V8 12.4 ran 500–555 Scavenge and ' +
+         '306–330 Mark-Compact collections, while V8 14.6 ran 13–14 Scavenge and 714–835 ' +
+         'Incremental marking steps. Across the same version change node:http2\'s process-wide ' +
+         'CPU stayed within its run-to-run spread (110.851 → 105.363 μs/req), which is why ' +
+         'this is specific to the pure-JS arm.');
+  L.push('');
+  L.push('Consequences for reading the tables:');
+  L.push('');
+  L.push('- **Keep process-wide μs/req as the comparison metric between implementations on the ' +
+         'same Node version.** It is the total CPU cost of running the library; excluding GC ' +
+         'would credit the pure-JS arms with work they actually do and make the comparison ' +
+         'unfair in h2lean\'s favour.');
+  L.push('- **Main-thread CPU is a diagnostic, not a replacement metric.** It answers "how much ' +
+         'CPU does request handling itself take?" and is used to detect accounting changes ' +
+         'across Node versions. It must not be substituted for the headline number.');
+  L.push('- **Do not attribute a cross-version μs/req change to the library** without checking ' +
+         'req/s and main-thread CPU first: the GC policy change between V8 12.4 and 14.6 moves ' +
+         'the process-wide figure on its own.');
+  L.push('');
+  return L;
+}
+
 function renderMd() {
   const m = hostMeta();
   const L = [];
@@ -215,6 +268,9 @@ function renderMd() {
   L.push('');
   L.push('- **μs/req is the metric that travels.** It is the server\'s own CPU time per request ' +
          '(measured inside the process), largely independent of the client and the machine. ' +
+         'It is process-wide CPU, including V8 background GC — see ' +
+         '[Why higher req/s can come with higher μs/req](#why-higher-reqs-can-come-with-higher-μsreq) ' +
+         'before comparing across Node versions. ' +
          '**req/s depends on load shape and host** and moves 8–13% run-to-run on *identical* ' +
          'code; it is shown for scale, not as the verdict.');
   L.push('- **The two HTTP/1.1 arms are not the same protocol.** HTTP/1.1 serialises one request ' +
@@ -262,5 +318,6 @@ function renderMd() {
          'project\'s own rule an unpaired before/after run cannot separate a change from noise.');
   L.push('');
   L.push(...renderClientSection());
+  L.push(...renderCpuAccountingSection());
   return L.join('\n');
 }

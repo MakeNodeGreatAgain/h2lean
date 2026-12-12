@@ -336,8 +336,8 @@ OPTIMIZATION.md item 74 records the paired hot-path measurement.
 reusing id 1, then HEADERS for id 5.
 
 **Node.** Discards the reused block, leaves the highest id unchanged and opens
-stream 5: ids [1, 3, 5], with no error and no GOAWAY (measured 4/4 rounds on
-v26.12.1).
+stream 5: ids [1, 3, 5], with no error and no GOAWAY (measured 4/4 rounds on v26.12.1).
+See [issue](https://github.com/nodejs/node/issues/68045).
 
 **h2lean.** Sends GOAWAY(PROTOCOL_ERROR), creates no stream for the reused id
 and therefore never reaches stream 5.

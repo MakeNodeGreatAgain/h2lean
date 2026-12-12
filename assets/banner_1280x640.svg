@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" fill="none" role="img" aria-labelledby="title description">
+  <title id="title">h2lean — Speed, secured.</title>
+  <desc id="description">README banner for h2lean, a pure JavaScript HTTP/2 server and client for Node.js with a native node:http2-compatible API. An aerodynamic closed portal and speed trails express extreme performance and a secure data channel.</desc>
+  <defs>
+    <linearGradient id="background" x1="77" y1="38" x2="1203" y2="602" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#101D31"/>
+      <stop offset="0.48" stop-color="#091321"/>
+      <stop offset="1" stop-color="#050B14"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="620" y1="340" x2="900" y2="50" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2DD4BF"/>
+      <stop offset="0.5" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#67E8F9"/>
+    </linearGradient>
+    <linearGradient id="accent-top" x1="794" y1="495" x2="1152" y2="124" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2DD4BF"/>
+      <stop offset="0.5" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#67E8F9"/>
+    </linearGradient>
+    <linearGradient id="portal-accent" x1="101" y1="449" x2="415" y2="63" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2DD4BF"/>
+      <stop offset="0.5" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#67E8F9"/>
+    </linearGradient>
+    <linearGradient id="portal-fill" x1="86" y1="98" x2="430" y2="422" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1B2D46"/>
+      <stop offset="0.55" stop-color="#0C1829"/>
+      <stop offset="1" stop-color="#07101C"/>
+    </linearGradient>
+    <linearGradient id="trail" x1="480" y1="210" x2="650" y2="210" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#22D3EE" stop-opacity="0"/>
+      <stop offset="0.68" stop-color="#22D3EE" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#67E8F9" stop-opacity="0.9"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="translate(973 316) rotate(90) scale(294 358)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#22D3EE" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="46" height="46" patternUnits="userSpaceOnUse">
+      <path d="M46 0H0V46" stroke="#94A3B8" stroke-opacity="0.055"/>
+    </pattern>
+    <clipPath id="panel-clip">
+      <rect x="18" y="18" width="1244" height="604" rx="36"/>
+    </clipPath>
+  </defs>
+
+  <!-- A self-contained dark panel stays consistent in either GitHub theme. -->
+  <rect x="18" y="18" width="1244" height="604" rx="36" fill="url(#background)" stroke="#64748B" stroke-opacity="0.7" stroke-width="2.5"/>
+  <g clip-path="url(#panel-clip)">
+    <rect x="18" y="18" width="1244" height="604" fill="url(#grid)"/>
+    <rect x="18" y="18" width="1244" height="604" fill="url(#glow)"/>
+    <path d="M18 19H1262" stroke="url(#accent-top)" stroke-width="4" opacity="0.8"/>
+    <path d="M666 19L499 621M896 19L729 621M1126 19L959 621" stroke="#67E8F9" stroke-opacity="0.035" stroke-width="1.3"/>
+
+    <!-- Content keeps the proportions of the 1000x420 variant; the extra height is split above and below. -->
+    <g transform="translate(0 60) scale(1.28)">
+
+      <!-- Horizontal trails lead into the portal and brighten as they reach it. -->
+      <path d="M500 136H650" stroke="url(#trail)" stroke-width="8" stroke-linecap="round"/>
+      <path d="M470 200H640" stroke="url(#trail)" stroke-width="4" stroke-linecap="round" opacity="0.75"/>
+      <path d="M578 262H630" stroke="url(#trail)" stroke-width="12" stroke-linecap="round" opacity="0.52"/>
+      <path d="M560 318H618" stroke="url(#trail)" stroke-width="3.5" stroke-linecap="round" opacity="0.5"/>
+
+      <!-- Brand lockup. -->
+      <g transform="translate(54 53)">
+        <g transform="translate(5 0) skewX(-10)">
+          <rect x="2" y="0" width="30" height="41" rx="9" fill="#0A1424" stroke="#CBD5E1" stroke-width="1.8"/>
+          <rect x="5" y="3" width="24" height="35" rx="7" stroke="url(#accent)" stroke-width="1.2"/>
+        </g>
+        <text x="17" y="26" text-anchor="middle" fill="#F8FAFC" font-family="Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-style="italic" font-weight="900" letter-spacing="-1.3">h2</text>
+      </g>
+      <text x="98" y="91" fill="#F8FAFC" font-family="Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="34" font-weight="800" letter-spacing="-1.6">h2<tspan fill="#22D3EE">lean</tspan></text>
+      <text x="214" y="87" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" letter-spacing="1.6">NODE.JS / HTTP2</text>
+
+      <!-- Value proposition. -->
+      <text x="54" y="201" fill="#F8FAFC" font-family="Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="48" font-weight="850" letter-spacing="-2">SPEED, SECURED.</text>
+      <text x="56" y="250" fill="#B8C5D6" font-family="Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="17" font-weight="450">Pure JavaScript HTTP/2 server &amp; client — built to outrun C.</text>
+
+      <g transform="translate(54 286)">
+        <rect width="230" height="48" rx="12" fill="#22D3EE" fill-opacity="0.08" stroke="#22D3EE" stroke-opacity="0.45"/>
+        <path d="M18 24H32M25 17V31" stroke="#2DD4BF" stroke-width="1.8" stroke-linecap="round"/>
+        <text x="50" y="28.5" fill="#CFFAFE" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="600">NATIVE node:http2 API</text>
+      </g>
+      <g transform="translate(300 286)">
+        <rect width="176" height="48" rx="12" fill="#94A3B8" fill-opacity="0.055" stroke="#94A3B8" stroke-opacity="0.22"/>
+        <path d="M18 25L23 30L32 18" stroke="#67E8F9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="50" y="28.5" fill="#D7E0EB" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="600">SERVER + CLIENT</text>
+      </g>
+
+      <!-- Large aerodynamic portal, matching the standalone mark. -->
+      <g transform="translate(590 21) scale(0.7)">
+        <g transform="translate(36 0) skewX(-10)">
+          <rect x="86" y="48" width="344" height="416" rx="78" fill="url(#portal-fill)" stroke="#CBD5E1" stroke-width="7"/>
+          <rect x="101" y="63" width="314" height="386" rx="64" stroke="url(#portal-accent)" stroke-width="4" opacity="0.85"/>
+          <path d="M306 49H350C399 49 430 83 430 128V384C430 429 399 463 350 463H245L306 49Z" fill="#22D3EE" opacity="0.045"/>
+        </g>
+        <path d="M145 158H183L174 211C191 187 211 176 236 176C269 176 282 197 273 229L249 323H209L232 233C238 216 232 208 219 208C199 208 183 224 177 248L160 323H120L145 158Z" fill="#F8FAFC"/>
+        <path d="M273 207C283 177 308 158 343 158C383 158 403 181 394 213C387 239 367 256 340 275L315 292H376L369 323H263L270 294L326 252C345 238 355 225 359 213C363 200 356 192 342 192C326 192 315 201 309 216L273 207Z" fill="url(#portal-accent)"/>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -21,7 +21,7 @@ Ten HTTP servers answering the **same** request (a fixed header set and one of t
 
 ## How to read these numbers
 
-- **μs/req is the metric that travels.** It is the server's own CPU time per request (measured inside the process), largely independent of the client and the machine. **req/s depends on load shape and host** and moves 8–13% run-to-run on *identical* code; it is shown for scale, not as the verdict.
+- **μs/req is the metric that travels.** It is the server's own CPU time per request (measured inside the process), largely independent of the client and the machine. It is process-wide CPU, including V8 background GC — see [Why higher req/s can come with higher μs/req](#why-higher-reqs-can-come-with-higher-μsreq) before comparing across Node versions. **req/s depends on load shape and host** and moves 8–13% run-to-run on *identical* code; it is shown for scale, not as the verdict.
 - **The two HTTP/1.1 arms are not the same protocol.** HTTP/1.1 serialises one request per keep-alive connection; h2load is pointed at 512 connections to match the 512 in-flight requests the HTTP/2 arms carry over 32 connections. The per-request cost comparison is fair; the req/s ceiling is shaped by the protocol's connection model.
 - **Ratios are against `node:http2 (stream)`** — the raw API you are replacing. The h2lean comparison baseline is **`h2lean (stream, batch ticks)`**: batch ticks is the most common real-world scenario, reachable with a one-line server option and no changes to application handler code. Higher req/s is better; lower μs/req is better.
 
@@ -115,3 +115,24 @@ Measured 2026-12-06 on AMD Ryzen 9 7950X 16-Core Processor, 32 cores, Linux 6.12
 | h2lean client batch | 127.10 | 14,053 | 0.84× |
 | h2lean client noreuse | 138.02 | 12,851 | 0.77× |
 | faith client | 692.84 | 5,769 | 0.15× |
+
+### Why higher req/s can come with higher μs/req
+
+A 256 kB client run can show h2lean delivering more requests per second than node:http2 while also reporting more μs/req. Both figures are correct: req/s is wall-clock throughput, while μs/req comes from `process.cpuUsage()`, which on Linux is **process-wide** — it sums the main thread and every background thread. h2lean is pure JS and allocates on the V8 heap, so V8's concurrent marking runs on background threads during the run; node:http2 does its HTTP/2 work in nghttp2 C++. That CPU is spent off the request path, on cores the main thread is not using, so it raises μs/req without lowering req/s. In one paired 256 kB run h2lean burned 1.734 CPU-seconds per wall-second against node:http2's 1.261 (1.38×) to deliver 1.15× more requests.
+
+Paired measurements on Node v26.15.0 (ABBA, 256 KiB, 8×64, 6 s) separate the two components:
+
+| | v22.24.0 | v26.15.0 |
+|---|--:|--:|
+| req/s | 13,510 | 13,504 |
+| main-thread CPU per request | 70.6 μs | 70.8 μs |
+| background-thread CPU per request | 26.5 μs | 51.9 μs |
+| process-wide CPU per request | 99.9 μs | 127.8 μs |
+
+`--no-concurrent-marking` on v26 cuts background CPU from 4.62 s to 0.79 s per run and process-wide CPU from 11.40 s to 7.59 s, while req/s and main-thread CPU stay put. The cross-version jump in μs/req is therefore a change in what V8 charges to the process, not a slowdown of the request path: V8 12.4 ran 500–555 Scavenge and 306–330 Mark-Compact collections, while V8 14.6 ran 13–14 Scavenge and 714–835 Incremental marking steps. Across the same version change node:http2's process-wide CPU stayed within its run-to-run spread (110.851 → 105.363 μs/req), which is why this is specific to the pure-JS arm.
+
+Consequences for reading the tables:
+
+- **Keep process-wide μs/req as the comparison metric between implementations on the same Node version.** It is the total CPU cost of running the library; excluding GC would credit the pure-JS arms with work they actually do and make the comparison unfair in h2lean's favour.
+- **Main-thread CPU is a diagnostic, not a replacement metric.** It answers "how much CPU does request handling itself take?" and is used to detect accounting changes across Node versions. It must not be substituted for the headline number.
+- **Do not attribute a cross-version μs/req change to the library** without checking req/s and main-thread CPU first: the GC policy change between V8 12.4 and 14.6 moves the process-wide figure on its own.

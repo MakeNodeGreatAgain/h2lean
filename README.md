@@ -279,6 +279,14 @@ nodeHttp2.connect = h2lean.connect;
 
   The client needs no such option: `connect()` already caches the encoded request block by the identity of the headers object you pass to `request()`. Reuse one frozen object across requests and you get the same effect — that is what the `h2lean client (frozen headers)` benchmark arm measures.
 
+- 🧊 **Keep `sentHeaders` lazy with `lazySentHeaders: true` (server).** By default `respond()` snapshots an unfrozen object-form header map synchronously, the way node copies it into `kSentHeaders` — a later write to your map is then invisible in `stream.sentHeaders`. Arrays and frozen maps stay lazy on both stacks (node folds arrays at the getter; a frozen map cannot change). `lazySentHeaders: true` restores h2lean's old getter-time view for every form, so a write to the caller's map *after* `respond()` shows up in `sentHeaders`. **Use it only when you never mutate a header map after `respond()` and want the last bit of throughput on a mutable-map workload** — the eager copy is not free: paired h2load A/B (64 clients, 8 threads, ABBA 6 s rounds, `--uniq`) measured 1.60–1.72 µs/req lazy against 1.87–1.97 µs/req eager (+0.30 µs/req, +18%); the frozen path built zero views over 5.05 M responses, so the cost lands only on the mutable shape it exists for. Off by default because node's snapshot is part of the public contract ([test/sent-headers-snapshot.test.js](./test/sent-headers-snapshot.test.js)). Accepted by `createServer`, `createSecureServer` and `performServerHandshake`:
+
+  ```javascript
+  const server = http2.createServer({ lazySentHeaders: true }, (req, res) => {
+    res.end('ok');
+  });
+  ```
+
 - ♻️ **Recycle staging buffers with `reuseBuffers` / `stagingPool`.** Completed output buffers return to a pool through the socket write callback instead of being allocated per batch. `reuseBuffers` defaults to true on both sides; set it to `false` for allocate-per-batch. `connect()` also accepts `stagingPool` to share one pool across sessions (a server owns one pool for all its sessions). This is a steady-state memory bound, not a CPU win — measured several-fold lower `arrayBuffers` on both sides ([OPTIMIZATION.md](./OPTIMIZATION.md), items 69 and 71):
 
   ```javascript

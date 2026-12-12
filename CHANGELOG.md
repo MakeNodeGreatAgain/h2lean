@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.21.10] - 2026-12-11
+### Changed
+- A DATA frame whose payload straddles socket reads now delivers each read's slice to the application inside that read's callback, instead of holding the pieces until the frame completed. The first `data` event can arrive one batch earlier; END_STREAM still follows the last slice. The per-frame piece array is gone, so a peer sending a large body in tiny chunks no longer grows session-held memory. Chunks remain views of the socket read — no copy was added to the DATA path.
+
+### Fixed
+- A zero-length HEADERS frame whose nine-byte header straddled two reads skipped the prefix validation the old piece dispatcher performed for an empty piece list, leaving `_hdrSid` at -1. The session answered GOAWAY(ENHANCE_YOUR_CALM) where node and the previous h2lean answered RST_STREAM(PROTOCOL_ERROR). Pinned against node in `test/split-data-immediate.test.js`.
+
+### Measured
+- No paired CPU claim: the change removes retained bytes and an allocation on the split-frame path, which the standard upload matrix (whole frames) does not exercise. Event order, body bytes and flow-control accounting are pinned differentially against node.
+
 ## [0.21.9] - 2026-12-10
 ### Fixed
 - The server's `setLocalWindowSize` now validates its argument and checks for a
