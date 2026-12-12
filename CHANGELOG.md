@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.23.2] - 2026-12-12
+### Changed
+- `Decoder.str()` hands its result through module-level `SV`/`SP` slots instead of a `{ value, p }` object per literal, the shape `readInt()` already uses for `RI`/`RP`. The repo's own probe (`bench/micro/probe-decoder-str-slots.js`, base = pre-slots tree, both arms carrying the scratch rule, ABBA ×5) measures 2848.5 → 2556.5 ns/decode (−10.3%), 5 of 5 rounds in the slots' favour, on node v26.15.0 — the null result that reverted the slots (`OPTIMIZATION.md` item 89) does not reproduce on this node, and item 89 now carries both measurements.
+
 ## [0.23.1] - 2026-12-12
 ### Changed
 - The decoder's Huffman scratch buffer is rebuilt at its initial 4096 octets one `setImmediate` after a literal grew it, instead of keeping the largest literal's size for the session's lifetime. A single ~1 MiB Huffman field value pinned ~1.05 MB per connection until the session closed; now it pins it only for the turn (`OPTIMIZATION.md` item 92, the release-when-idle rule of `lib/flat-list.js`). No wire or API change.
