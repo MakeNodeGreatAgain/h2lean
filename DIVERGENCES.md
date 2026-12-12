@@ -614,3 +614,26 @@ by setting the size to `size + used`, so the getter and the release guard read t
 new size exactly. Pinned in `test/setlocal-window-grant.test.js` (three live
 scenarios against node) and `test/client/client-credit.test.js` (exact increment
 999041 after 16000 consumed octets, no grant on a decrease).
+
+### 40. `setLocalWindowSize` before `'connect'`: node throws, h2lean accepts
+**Scenario.** A client calls `session.setLocalWindowSize(size)` immediately after
+`connect()`, before the `'connect'` event has fired.
+**Node.** `Http2Session.setLocalWindowSize` (internal/http2/core.js:1442-1449)
+passes the destroyed check and `validateInt32`, then dereferences `this[kHandle]`.
+Before `'connect'` the handle does not exist yet, so the call throws a bare
+`TypeError: Cannot read properties of undefined (reading 'setLocalWindowSize')`
+(no `code`). Measured on the running binary: the same call after `'connect'`
+returns `undefined` and reports `effectiveLocalWindowSize`/`localWindowSize` as
+1048576/1048576.
+**h2lean.** The client session owns its window counters from construction, so the
+same pre-`'connect'` call is accepted, returns `undefined` and sets both counters
+to 1048576; the preface and the subsequent connection are unaffected (measured:
+the session still connects and completes a request).
+**Why no fix.** The node error is an artefact of an uninitialised native handle,
+not a protocol or validation rule — reproducing it would mean inventing a
+"not connected yet" state that node itself only exposes as a JavaScript
+`TypeError` from a missing property. The call is valid in every other respect and
+h2lean's result is the one node produces once the handle exists. Pre-existing:
+this divergence was present before the grant fix of entry 39 and was not
+introduced by it. Applications that need node's exact timing can defer the call
+to `'connect'`, which both stacks accept identically.

@@ -3,6 +3,28 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.21.9] - 2026-12-10
+### Fixed
+- The server's `setLocalWindowSize` now validates its argument and checks for a
+  destroyed session, matching the client and node's shared `Http2Session.prototype`
+  (internal/http2/core.js:1442-1449). Non-numbers raise `ERR_INVALID_ARG_TYPE`,
+  non-integers and values outside `[0, 0x7fffffff]` raise `ERR_OUT_OF_RANGE`, and a
+  destroyed session raises `ERR_HTTP2_INVALID_SESSION`. The method now returns
+  `undefined` on success as node does instead of `this`. Pinned in
+  `test/upstream/server-setLocalWindowSize-validation.test.js` against the running
+  node binary (eight invalid verdicts, the valid return and the destroyed-session
+  error).
+
+### Measured
+- Raising the client connection window with `setLocalWindowSize(2 ** 20)` on
+  `'connect'` cuts h2lean's median CPU per request on v26.15.0 from 123.060 to
+  71.959 µs (1.71×, 4.3%/16.2% spread) on a 256 KiB body at 8×64 concurrency
+  against nghttpd (4 MiB windows). The same change on `node:http2` was 110.851 →
+  105.363 µs (1.05×), inside the 38.1% spread, so no node gain is claimed.
+  Recorded as tuning advice in the README's Advanced Tuning section; the
+  pre-`'connect'` node `TypeError` is a pre-existing divergence documented in
+  DIVERGENCES.md entry 40.
+
 ## [0.21.8] - 2026-12-10
 ### Fixed
 - `setLocalWindowSize` now grants the connection window instead of overwriting the
