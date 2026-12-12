@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.23.8] - 2026-12-12
+### Changed
+- The buffer released from the inbound header block's assembly (`_hdr`, item 96) is now recycled through the session's buffer pool instead of dropped: the release-when-idle callback returns it (`MAX_STAGE_POOL`-bounded), the next block takes the largest buffer that fits (`_takeHdr` — the block's final size is unknown at take time, so the biggest buffer saves the growth copies; probe: zero allocations on the second block), and the staging path (`_need`) takes the smallest buffer that fits by the same scan, which keeps a returned 64 KiB assembly buffer from being consumed as an 8 KiB stage and no longer drops a too-small pop. The pool now serves both sides; its buffers are clean of socket claims by construction. Paired harness: CPU parity in both modes (identical ~64.5 against ~64.4 µs/req, unique ~281.6 against ~305.9, ranges overlap), per-session `hdrSum` stays 0 over 500 sessions. No wire or API change.
+
 ## [0.23.7] - 2026-12-12
 ### Changed
 - The inbound header block's assembly buffer (`_hdr`) is released one `setImmediate` after a block finishes when it sits above the `STAGE_MIN` floor, instead of staying grown for the session's lifetime — the release-when-idle rule of `OPTIMIZATION.md` item 92, now applied to the accumulation buffer (item 96). A session that received one ~37.5 KB block held 65 536 octets until it died (measured 32 768 000 over 500 sessions); the release drops that to zero on the first idle turn, and the paired CPU harness shows parity (identical blocks 60.8–65.9 against 60.9–66.5 µs/req, unique 278.6–302.9 against 277.8–320.4). Mirrored on the client session, where PUSH_PROMISE blocks run through the same machinery. No wire or API change.
