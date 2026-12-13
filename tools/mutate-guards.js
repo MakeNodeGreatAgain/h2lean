@@ -249,7 +249,7 @@ const anchors = [
       + '        // RFC 9113 5.5: "Implementations MUST discard frames that have unknown or unsupported'
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
+    file: 'lib/Http2Session.js',
     what: 'SETTINGS advertises only what the application set, not every local default',
     from: '    if (advertised !== undefined && !advertised.has(name)) {'
       + '\n      continue;\n    }',

@@ -136,6 +136,9 @@ lib/
   Http2Stream.js    shared base of both hand-written stream classes: role-neutral surface
                     (async iteration, pipe plumbing, encoding getters, cork stub), no
                     constructor; role differences live in two hooks.
+  Http2Session.js   shared role-neutral session helpers (settings tables/defaults,
+                    validation, shape cache, error/ping helpers, socket proxy) imported by
+                    both state machines, not a base class; no role-specific connection state.
   headers.js        outbound header validation + the frozen-object block cache.
   hpack.js          HPACK decoder/encoder (RFC 7541), dynamic table, eviction caches, and
                     the encoder's insertion policy (header comment = where it differs from

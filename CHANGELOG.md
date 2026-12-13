@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.1] - 2026-12-13
+### Changed
+- The sessions' shared role-neutral helpers — the settings tables and defaults, the validators, the shape cache (`decodeShape`/`SHAPE_BLOCK`/`hashBlock`/`hashPieces`), the error/ping helpers and the socket proxy — moved to `lib/Http2Session.js`, imported by both state machines; the client session no longer requires the server session module. A pure code move, definitions verbatim, module-level slots still shared per process.
+
 ## [0.24.0] - 2026-12-13
 ### Added
 - Opt-in `batchImmediates` on `createServer`, `createSecureServer` and `connect`. With `true`, the one `setImmediate` h2lean pays on — `Http2ServerStream._maybeAutoClose`'s `deferredAutoCloseNT` on an unread upload — runs through the process-wide batched pump of `lib/fast-immediate.js` (one real immediate per check phase instead of one per request), built with the same double-buffer, cursor-store, exception and release-when-idle mechanics as `lib/fast-tick.js`. It is independent of `batchNextTick`; `H2LEAN_BATCH_IMMEDIATES=1` fills in where the option is undefined and an explicit `false` wins. Every other immediate (error, cancellation, teardown and pool-release paths) stays native. The pump cannot preserve a foreign application `setImmediate`'s position between two of ours (it moves to the end of the coalesced generation), `AsyncLocalStorage` context into a deferred callback, or per-request turn boundaries — node already runs same-turn immediates back-to-back in one check phase, so only foreign interleaving is lost. Pinned under both modes in `test/batch-immediates.test.js`, which checks `finish` → `end` → `close` and exactly-once firing on auto-closing uploads.
