@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.3] - 2026-12-13
+### Changed
+- Internal deduplication with no observable effect: `Http2Session` is now a real base class (`extends EventEmitter`). The 67 initializer expressions both constructors shared — the socket binding, the tick/immediate routes, the settings and shape-cache state, the staging and pool fields, the `_frag*`/`_hdr*` frame-assembly fields, the ping queue — moved into its constructor, together with the 11 methods whose bodies were identical (`_addCustomEntries`, `_appendHdr`, `_appendHdrPieces`, `_purgeRefund`, `_recordInvalidFrame`, `_schedule`, `_toObject`, `ref`, `unref` and the `originSet`/`socket` getters) and `decodeShape` as a method. Both sessions extend it; role state initializes after `super()`. The HPACK codec pair stays per subclass (its table sizes read the role-adjusted `localSettings`), as do `_initOriginSet` (one line: proxy vs raw socket) and `_handle`. No wire, event-order or API change.
+
 ## [0.24.2] - 2026-12-13
 ### Changed
 - Internal deduplication with no observable effect: the module-level limits and helpers both state machines still defined locally — the SETTINGS-entry and CONTINUATION caps (CVE-2020-11080, CVE-2024-28182), the outstanding-ping, staging-pool, invalid-frame and pending-SETTINGS-ACK defaults, the shared inbound decode scratch `FLAT`, the `kOwnedHead` mark and the staged-frame walk and purge planners (`walkStagedFrames`/`purgeableType`/`purgePlan`) — moved to `lib/Http2Session.js`, and the same-value alias constants (`MAX_PENDING_SETTINGS_ACK`, the literal invalid-frame and window defaults) unified onto one shared name each. A pure code move, definitions verified identical before the move; no wire, event-order or allocation change.

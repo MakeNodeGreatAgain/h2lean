@@ -647,7 +647,7 @@ const anchors = [
     to: '    // maxOutstandingPings: node caps the unanswered-ping queue (initializeOptions, util.js).\n    // A full queue is not an error: nghttp2\'s submit fails, node\'s ping() answers false and\n    // the callback is never registered (core.js: `if (duration !== false) this[kQueue].push`).\n    // The refused submit still calls its callback SYNCHRONOUSLY with ERR_HTTP2_PING_CANCEL\n    // ("HTTP2 ping cancelled", duration and pong undefined) before ping() returns false,\n    // exactly as on the client half (measured on a live node server with cap 1 and 3).\n    if (false) {\n      callback(pingCancelled());\n      return false;\n    }'
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
+    file: 'lib/Http2Session.js',
     what: '_recordInvalidFrame counts protocol violations and GOAWAYs when the budget is exhausted',
     from: '  _recordInvalidFrame() {\n    return this._invalidFrames++ > this._maxInvalidFrames;\n  }',
     to: '  _recordInvalidFrame() {\n    // guard removed for mutation test\n    return false;\n  }'
