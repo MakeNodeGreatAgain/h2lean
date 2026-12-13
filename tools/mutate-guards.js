@@ -82,11 +82,11 @@ const anchors = [
       + '    const tail = opaque === undefined ? 0 : opaque.length;\n    const body = Buffer.allocUnsafe(8 + tail);'
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
+    file: 'lib/Http2Session.js',
     what: 'the read batch stops at the frame that destroyed the session (this is why _onGoaway '
         + 'needs no destroyed check of its own)',
-    from: '    return this._open;\n  }\n\n  _handle(type, flags, sid, buf, start, len) {',
-    to: '    return true;\n  }\n\n  _handle(type, flags, sid, buf, start, len) {'
+    from: '    this._fragCtrl = null;\n    this._fragStream = null;\n    return this._open;\n  }\n\n  // A client removes the request-stream entry',
+    to: '    this._fragCtrl = null;\n    this._fragStream = null;\n    return true;\n  }\n\n  // A client removes the request stream entry'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
@@ -309,15 +309,15 @@ const anchors = [
     to: '      if (false) {'
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
+    file: 'lib/Http2Session.js',
     what: 'a HEADERS priority block is five octets, padding included',
-    from: '      if (l < 5) {\n        this._fatal(FRAME_SIZE_ERROR, \'HEADERS priority block must be 5 octets\');',
-    to: '      if (false) {\n        this._fatal(FRAME_SIZE_ERROR, \'HEADERS priority block must be 5 octets\');'
+    from: "      if (l < 5) {\n        this._fatal(FRAME_SIZE_ERROR, 'HEADERS priority block must be 5 octets');",
+    to: "      if (false) {\n        this._fatal(FRAME_SIZE_ERROR, 'HEADERS priority block must be 5 octets');"
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
+    file: 'lib/Http2Session.js',
     what: 'a stream may not depend on itself, and the failure is the connection\'s',
-    from: '      if ((head.readUInt32BE(base + p) & 0x7fffffff) === sid) {',
+    from: '      if (this._priorityDependsOnSelf(head, base, p, sid)) {',
     to: '      if (false) {'
   },
   {
@@ -494,51 +494,52 @@ const anchors = [
     to: '      if (this._wuLen !== 0) {'
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
+    file: 'lib/Http2Session.js',
     what: 'a padded DATA frame whose payload straddles the reads is handed over as views, '
         + 'not assembled into a buffer of its own',
-    from: '      if (type === DATA) {\n        if (this._fragNeedPad) {',
-    to: '      if (false) {\n        if (this._fragNeedPad) {'
+    from: '    if (type === DATA) {\n      if (this._fragNeedPad) {',
+    to: '    if (false) {\n      if (this._fragNeedPad) {'
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
-    what: 'the padding is taken off the views of a straddling padded payload',
-    from: '          this._fragTo = len - pad;',
-    to: '          this._fragTo = len;'
-  },
-  {
-    file: 'lib/server/Http2ServerSession.js',
-    what: 'a padded DATA frame with an empty payload is a connection error',
-    from: '      if (len === 0) {\n        this._fatal(PROTOCOL_ERROR, \'padded DATA frame with an empty payload\'); return;\n      }',
-    to: '      if (false) {\n        this._fatal(PROTOCOL_ERROR, \'padded DATA frame with an empty payload\'); return;\n      }'
-  },
-  {
-    file: 'lib/server/Http2ServerSession.js',
-    what: 'a padding larger than the DATA payload is a connection error',
-    from: '      if (l < 0) {\n        this._fatal(PROTOCOL_ERROR, \'pad larger than the DATA payload\'); return;\n      }',
-    to: '      if (false) {\n        this._fatal(PROTOCOL_ERROR, \'pad larger than the DATA payload\'); return;\n      }'
-  },
-  {
-    file: 'lib/client/Http2ClientSession.js',
-    what: 'a padded DATA frame whose payload straddles the reads is handed over as views, '
-        + 'not assembled into a buffer of its own',
-    from: '    if (type === DATA) {\n      // RFC 9113 6.1: a padded payload\'s views are not the payload -- the pad',
-    to: '    if (false) {\n      // RFC 9113 6.1: a padded payload\'s views are not the payload -- the pad'
-  },
-  {
-    file: 'lib/client/Http2ClientSession.js',
+    file: 'lib/Http2Session.js',
     what: 'the padding is taken off the views of a straddling padded payload',
     from: '        this._fragTo = len - pad;',
     to: '        this._fragTo = len;'
   },
   {
-    file: 'lib/client/Http2ClientSession.js',
+    file: 'lib/Http2Session.js',
+    what: 'a padded DATA frame with an empty payload is a connection error',
+    from: "      if (len === 0) {\n        this._fatal(PROTOCOL_ERROR, 'padded DATA frame with an empty payload'); return;\n      }\n      const pad = buf[p];",
+    to: "      if (false) {\n        this._fatal(PROTOCOL_ERROR, 'padded DATA frame with an empty payload'); return;\n      }\n      const pad = buf[p];"
+  },
+  {
+    file: 'lib/Http2Session.js',
+    what: 'a padding larger than the DATA payload is a connection error',
+    from: "      if (l < 0) {\n        this._fatal(PROTOCOL_ERROR, 'pad larger than the DATA payload'); return;\n      }\n    }\n    const stream = this._accountData(sid, l, flags);",
+    to: "      if (false) {\n        this._fatal(PROTOCOL_ERROR, 'pad larger than the DATA payload'); return;\n      }\n    }\n    const stream = this._accountData(sid, l, flags);"
+  },
+  {
+    file: 'lib/Http2Session.js',
+    what: 'a padded DATA frame with an empty payload is a connection error '
+        + '(now one shared guard for both halves)',
+    from: "      if (len === 0) {\n        this._fatal(PROTOCOL_ERROR, 'padded DATA frame with an empty payload'); return;\n      }\n      const pad = buf[p];",
+    to: "      if (false) {\n        this._fatal(PROTOCOL_ERROR, 'padded DATA frame with an empty payload'); return;\n      }\n      const pad = buf[p];"
+  },
+  {
+    file: 'lib/Http2Session.js',
+    what: 'a padding larger than the DATA payload is a connection error '
+        + '(now one shared guard for both halves)',
+    from: "      if (l < 0) {\n        this._fatal(PROTOCOL_ERROR, 'pad larger than the DATA payload'); return;\n      }\n    }\n    const stream = this._accountData(sid, l, flags);",
+    to: "      if (false) {\n        this._fatal(PROTOCOL_ERROR, 'pad larger than the DATA payload'); return;\n      }\n    }\n    const stream = this._accountData(sid, l, flags);"
+  },
+  {
+    file: 'lib/Http2Session.js',
     what: 'a padded DATA frame with an empty payload is a connection error',
     from: "      if (len === 0) {\n        this._fatal(PROTOCOL_ERROR, 'padded DATA frame with an empty payload'); return;\n      }",
     to: "      if (false) {\n        this._fatal(PROTOCOL_ERROR, 'padded DATA frame with an empty payload'); return;\n      }"
   },
   {
-    file: 'lib/client/Http2ClientSession.js',
+    file: 'lib/Http2Session.js',
     what: 'a padding larger than the DATA payload is a connection error',
     from: "      if (l < 0) {\n        this._fatal(PROTOCOL_ERROR, 'pad larger than the DATA payload'); return;\n      }",
     to: "      if (false) {\n        this._fatal(PROTOCOL_ERROR, 'pad larger than the DATA payload'); return;\n      }"
@@ -591,15 +592,15 @@ const anchors = [
     to: '      debug = buf.subarray(start + 8, start + len);'
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
+    file: 'lib/Http2Session.js',
     what: 'a header block that straddles the reads is decoded out of the views, not out of a copy',
-    from: '            this._appendHdrPieces([piece], from - payloadOff, to - payloadOff);',
+    from: '          this._appendHdrPieces([piece], from - payloadOff, to - payloadOff);',
     to: ''
   },
   {
-    file: 'lib/client/Http2ClientSession.js',
+    file: 'lib/Http2Session.js',
     what: 'a header block that straddles the reads is accumulated piece by piece (copied when a slab is installed)',
-    from: '          this._appendHdrPieces([piece], from - payloadOff, to - payloadOff);',
+    from: '      this._appendHdrPieces([this._hdrPrefix], p, fedTo);',
     to: ''
   },
   {
@@ -617,19 +618,19 @@ const anchors = [
       + '        if (false) {'
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
+    file: 'lib/Http2Session.js',
     what: 'a padded HEADERS frame with an empty payload is a connection error',
-    from: '      if (headLen < 1) {\n        this._fatal(PROTOCOL_ERROR, \'padded HEADERS frame with an empty payload\');\n        return -1;\n      }',
-    to: '      if (false) {\n        this._fatal(PROTOCOL_ERROR, \'padded HEADERS frame with an empty payload\');\n        return -1;\n      }'
+    from: "      if (headLen < 1) {\n        this._fatal(PROTOCOL_ERROR, 'padded HEADERS frame with an empty payload');\n        return -1;\n      }",
+    to: "      if (false) {\n        this._fatal(PROTOCOL_ERROR, 'padded HEADERS frame with an empty payload');\n        return -1;\n      }"
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
+    file: 'lib/Http2Session.js',
     what: 'a padding larger than the HEADERS payload is a connection error',
-    from: '      if (l < 0) {\n        this._fatal(PROTOCOL_ERROR, \'pad larger than the HEADERS payload\'); return -1;\n      }',
-    to: '      if (false) {\n        this._fatal(PROTOCOL_ERROR, \'pad larger than the HEADERS payload\'); return -1;\n      }'
+    from: "      if (l < 0) {\n        this._fatal(PROTOCOL_ERROR, 'pad larger than the HEADERS payload'); return -1;\n      }",
+    to: "      if (false) {\n        this._fatal(PROTOCOL_ERROR, 'pad larger than the HEADERS payload'); return -1;\n      }"
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
+    file: 'lib/Http2Session.js',
     what: 'the padding of a padded HEADERS frame is not part of the header block',
     from: '    this._hdrFrag = l;\n    return p;',
     to: '    this._hdrFrag = len - p;\n    return p;'
