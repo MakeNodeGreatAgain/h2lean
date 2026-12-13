@@ -141,10 +141,10 @@ const anchors = [
     to: '    this.destroy(NO_ERROR);'
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
+    file: 'lib/Http2Session.js',
     what: 'session.goawayCode reads NO_ERROR before anything has arrived, the way node\'s '
         + 'getter does',
-    from: '  get goawayCode() {\n    return this._goawayCode === null ? NO_ERROR : this._goawayCode;\n  }',
+    from: '  get goawayCode() {\n    return this._goawayCode === null ? 0 : this._goawayCode;\n  }',
     to: '  get goawayCode() {\n    return this._goawayCode;\n  }'
   },
   {
@@ -641,10 +641,10 @@ const anchors = [
     to: '  enc.takeSizeUpdateInto(scratch, 0);\n  const at = 0;\n  const end = encodeAt(parsed, enc, at);\n  if (cacheable'
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
+    file: 'lib/Http2Session.js',
     what: 'maxOutstandingPings caps the unanswered-ping queue in ping()',
-    from: '    // maxOutstandingPings: node caps the unanswered-ping queue (initializeOptions, util.js).\n    // A full queue is not an error: nghttp2\'s submit fails, node\'s ping() answers false and\n    // the callback is never registered (core.js: `if (duration !== false) this[kQueue].push`).\n    // The refused submit still calls its callback SYNCHRONOUSLY with ERR_HTTP2_PING_CANCEL\n    // ("HTTP2 ping cancelled", duration and pong undefined) before ping() returns false,\n    // exactly as on the client half (measured on a live node server with cap 1 and 3).\n    if (this._pingQ.length >= this._maxPingQ) {\n      callback(pingCancelled());\n      return false;\n    }',
-    to: '    // maxOutstandingPings: node caps the unanswered-ping queue (initializeOptions, util.js).\n    // A full queue is not an error: nghttp2\'s submit fails, node\'s ping() answers false and\n    // the callback is never registered (core.js: `if (duration !== false) this[kQueue].push`).\n    // The refused submit still calls its callback SYNCHRONOUSLY with ERR_HTTP2_PING_CANCEL\n    // ("HTTP2 ping cancelled", duration and pong undefined) before ping() returns false,\n    // exactly as on the client half (measured on a live node server with cap 1 and 3).\n    if (false) {\n      callback(pingCancelled());\n      return false;\n    }'
+    from: '    // maxOutstandingPings: node caps the unanswered-ping queue (initializeOptions, util.js).\n    // A full queue is not an error: nghttp2\'s submit fails, node\'s ping() answers false and\n    // the callback is never registered (core.js: `if (duration !== false) this[kQueue].push`).\n    // The refused submit still calls its callback SYNCHRONOUSLY with ERR_HTTP2_PING_CANCEL\n    // before ping() returns false, exactly as on both halves (measured with a small cap).\n    if (this._pingQ.length >= this._maxPingQ) {\n      cb(pingCancelled());\n      return false;\n    }',
+    to: '    // maxOutstandingPings: node caps the unanswered-ping queue (initializeOptions, util.js).\n    // A full queue is not an error: nghttp2\'s submit fails, node\'s ping() answers false and\n    // the callback is never registered (core.js: `if (duration !== false) this[kQueue].push`).\n    // The refused submit still calls its callback SYNCHRONOUSLY with ERR_HTTP2_PING_CANCEL\n    // before ping() returns false, exactly as on both halves (measured with a small cap).\n    if (false) {\n      cb(pingCancelled());\n      return false;\n    }'
   },
   {
     file: 'lib/Http2Session.js',
