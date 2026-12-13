@@ -3,9 +3,17 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.0] - 2026-12-13
+### Added
+- Opt-in `batchImmediates` on `createServer`, `createSecureServer` and `connect`. With `true`, the one `setImmediate` h2lean pays on — `Http2ServerStream._maybeAutoClose`'s `deferredAutoCloseNT` on an unread upload — runs through the process-wide batched pump of `lib/fast-immediate.js` (one real immediate per check phase instead of one per request), built with the same double-buffer, cursor-store, exception and release-when-idle mechanics as `lib/fast-tick.js`. It is independent of `batchNextTick`; `H2LEAN_BATCH_IMMEDIATES=1` fills in where the option is undefined and an explicit `false` wins. Every other immediate (error, cancellation, teardown and pool-release paths) stays native. The pump cannot preserve a foreign application `setImmediate`'s position between two of ours (it moves to the end of the coalesced generation), `AsyncLocalStorage` context into a deferred callback, or per-request turn boundaries — node already runs same-turn immediates back-to-back in one check phase, so only foreign interleaving is lost. Pinned under both modes in `test/batch-immediates.test.js`, which checks `finish` → `end` → `close` and exactly-once firing on auto-closing uploads.
+
+### Measured
+- Paired ABBA re-measurement on the committed shape (GC=1, clients=64, threads=8, 8 s, both arms re-measured on the same tree in one session, `cpuPerReq`, 4 rounds): plain 32 KiB upload 19.107 → 18.556 µs/req (−2.9%, median of paired diffs −0.780, 6/8 wins) — a small win. TLS 32 KiB upload 34.711 → 35.034 µs/req (+0.9%, 3/8 wins) — **the prototype's −3.3% TLS win did not reproduce**; the arm drifted 44.82–49.74 µs/req (~11%), so this is inside noise, not a regression claim. GET and 128 KiB upload cases are not sites the pump touches and stay at parity (prototype run: 1.048 → 1.035 and 60.605 → 61.293 µs/req, 3/6 each). A live frequency count put the routed site at exactly one immediate per upload request (126,071 calls for 126,071 served 32 KiB uploads) and zero on GET/compat cases; the pump drained generations of ~90 callbacks on that shape. Because the win is small and one transport did not reproduce it, the option stays opt-in.
+
 ## [0.23.15] - 2026-12-13
 ### Changed
 - Internal deduplication with no observable effect: the role-neutral front half of both sessions' `_processBlock` — the shape bucket, hit verification and the decode into the shared `FlatList` — moved to `decodeShape` beside the no-allocation `SHAPE_BLOCK` result slots, the shared pool scan of `_need`/`_takeHdr` moved to `_takeFromPool`, and the shared half of `setEncoding` moved to `Http2Stream._setEncoding`. No wire, event-order or allocation change; the role-specific validation and delivery halves stayed in each session, where a shared callback would have cost a frame or closure per block.
+
 
 ## [0.23.14] - 2026-12-12
 ### Changed

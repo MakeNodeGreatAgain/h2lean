@@ -147,6 +147,8 @@ lib/
                     arrived in pieces, read without copying them together.
   fast-tick.js      process-wide batched nextTick pump, opted into per server/client with
                     batchNextTick (default: node's process.nextTick).
+  fast-immediate.js process-wide batched setImmediate pump, sibling of fast-tick.js, opted
+                    into with batchImmediates; routes only the deferred auto-close site.
   fast-timer.js     vendored byte-for-byte (undici): one shared 499 ms clock for all idle
                     and keep-alive timeouts.
   flat-list.js      preallocated field list filled through push; cursor writes with

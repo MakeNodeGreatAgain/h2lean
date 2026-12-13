@@ -6,7 +6,7 @@
 
 **Drop-in replacement for `node:http2` — without the nghttp2 C layer.**
 
-[![npm](https://img.shields.io/badge/npm-v0.23.15-cb3837)](https://www.npmjs.com/package/h2lean)
+[![npm](https://img.shields.io/badge/npm-v0.24.0-cb3837)](https://www.npmjs.com/package/h2lean)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-339933)](https://nodejs.org)
 [![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](package.json)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
@@ -265,6 +265,13 @@ nodeHttp2.connect = h2lean.connect;
   ```javascript
   const server = http2.createServer({ batchNextTick: true });
   const session = http2.connect('http://localhost:8080', { batchNextTick: true });
+  ```
+
+- ⚡ **Batch the deferred auto-close with `batchImmediates: true`.** The one `setImmediate` h2lean pays on — the deferred close of an unread upload — goes through the same kind of shared pump, one real immediate per check phase instead of one per request. A paired ABBA against `node:http2` measured a small win on plain 32 KiB uploads (−2.9%, 6/8 rounds) but did not reproduce the prototype's TLS win (TLS 32 KiB inside noise, +0.9%, 3/8, with ~11% native drift on that arm); see [CHANGELOG.md](./CHANGELOG.md). Independent of `batchNextTick`. **Use it on upload-heavy servers whose handlers do not interleave their own `setImmediate()` calls with the session's and do not rely on `AsyncLocalStorage` inside deferred callbacks** — the pump runs deferred callbacks in its own async context and coalesces them into one check phase, so a foreign immediate scheduled between two of ours moves to the end of the generation and per-request turn boundaries collapse (the full difference list is in `lib/fast-immediate.js`). `H2LEAN_BATCH_IMMEDIATES=1` turns it on wherever the option is undefined; an explicit `false` wins:
+
+  ```javascript
+  const server = http2.createServer({ batchImmediates: true });
+  const session = http2.connect('http://localhost:8080', { batchImmediates: true });
   ```
 
 - 🤝 **Share frozen request headers with `shareHeaders: true` (server).** The application is handed one frozen, per-shape headers object, so byte-identical request blocks skip object construction. Measured ~200 ns saved per repeating request (−28% CPU on repeating blocks), but **+7% on varying ones** — production traffic with a trace-id per request sits in the second column. **Use it when your requests repeat the same header block and your handlers only read `req.headers`. Do not use it if any handler writes to `req.headers`** — with this option the object is frozen and shared across requests of the same shape, so a write throws a `TypeError` instead of changing just that one request (node lets applications rewrite `req.headers` freely). The option is off by default because that mutability is part of node's public contract ([OPTIMIZATION.md](./OPTIMIZATION.md), item 22):
