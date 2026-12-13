@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.2] - 2026-12-13
+### Changed
+- Internal deduplication with no observable effect: the module-level limits and helpers both state machines still defined locally — the SETTINGS-entry and CONTINUATION caps (CVE-2020-11080, CVE-2024-28182), the outstanding-ping, staging-pool, invalid-frame and pending-SETTINGS-ACK defaults, the shared inbound decode scratch `FLAT`, the `kOwnedHead` mark and the staged-frame walk and purge planners (`walkStagedFrames`/`purgeableType`/`purgePlan`) — moved to `lib/Http2Session.js`, and the same-value alias constants (`MAX_PENDING_SETTINGS_ACK`, the literal invalid-frame and window defaults) unified onto one shared name each. A pure code move, definitions verified identical before the move; no wire, event-order or allocation change.
+
 ## [0.24.1] - 2026-12-13
 ### Changed
 - The sessions' shared role-neutral helpers — the settings tables and defaults, the validators, the shape cache (`decodeShape`/`SHAPE_BLOCK`/`hashBlock`/`hashPieces`), the error/ping helpers and the socket proxy — moved to `lib/Http2Session.js`, imported by both state machines; the client session no longer requires the server session module. A pure code move, definitions verbatim, module-level slots still shared per process.
