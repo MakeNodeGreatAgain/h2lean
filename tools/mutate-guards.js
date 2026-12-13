@@ -305,8 +305,10 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'SETTINGS_ENABLE_PUSH is a boolean',
-    from: '      if (id === 0x2 && value > 1) {',
-    to: '      if (false) {'
+    from: '    if (id === 0x2 && value > 1) {\n'
+      + "      this._fatal(PROTOCOL_ERROR, 'SETTINGS_ENABLE_PUSH must be 0 or 1');",
+    to: '    if (false) {\n'
+      + "      this._fatal(PROTOCOL_ERROR, 'SETTINGS_ENABLE_PUSH must be 0 or 1');"
   },
   {
     file: 'lib/Http2Session.js',
