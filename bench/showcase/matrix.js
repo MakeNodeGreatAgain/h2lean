@@ -215,7 +215,7 @@ function renderCpuAccountingSection() {
          'process, not a slowdown of the request path: V8 12.4 ran 500–555 Scavenge and ' +
          '306–330 Mark-Compact collections, while V8 14.6 ran 13–14 Scavenge and 714–835 ' +
          'Incremental marking steps. Across the same version change node:http2\'s process-wide ' +
-         'CPU stayed within its run-to-run spread (110.851 → 105.363 μs/req), which is why ' +
+         'CPU stayed within its run-to-run spread (121.750 → 110.851 μs/req), which is why ' +
          'this is specific to the pure-JS arm.');
   L.push('');
   L.push('Consequences for reading the tables:');

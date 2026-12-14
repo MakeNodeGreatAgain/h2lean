@@ -11,7 +11,7 @@
 [![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](package.json)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-Up to **6.12× less CPU per request** and **4.96× more requests per second** than `node:http2` — measured, paired, and reproducible. Outperforms even uWebSockets (C++) at header-bound HTTP/2 workloads.
+Up to **6× less CPU per request** and **5× more RPS** than `node:http2` — measured, paired, and reproducible. Outperforms even uWebSockets (C++) at some real-world workloads.
 
 </div>
 
