@@ -205,7 +205,7 @@ test('upstream origin block 3: a 421 removes the request origin from originSet',
   assert.deepStrictEqual(norm(b.setAfterResponse), norm(a.setAfterResponse));
   assert.deepStrictEqual(norm(b.setAtEnd), norm(a.setAtEnd));
   assert.strictEqual(a.status, 421);
-  // RFC 8336 3.2 / core.js emitStreamEvent: the asserted origin is in the set while the
+  // RFC 8336 2.3 / core.js emitStreamEvent: the asserted origin is in the set while the
   // 421 is being answered, and gone by the time 'response' runs — the seed stays.
   assert.deepStrictEqual(norm(a.events), [['https://foo.org']]);
   assert.deepStrictEqual(norm(a.setAfterResponse), ['https://localhost:P']);

@@ -30,7 +30,7 @@
 //     stacks answer the same code and the same last-stream id: nghttp2 opens the stream when the
 //     HEADERS frame is accepted, before the block is decoded, so the GOAWAY names the stream of
 //     the refused frame -- pinned as its own test below.
-//   * an unknown frame type is DISCARDED (RFC 9113 5.5): type 10 is ALTSVC (RFC 7807), and the
+//   * an unknown frame type is DISCARDED (RFC 9113 5.5): type 10 is ALTSVC (RFC 7838), and the
 //     request that follows it is served. Type 99 and 0xff behave the same.
 //   * one frame can break two rules at once, and the two stacks then disagree about which rule
 //     they report: a header frame that is over SETTINGS_MAX_FRAME_SIZE and does not decode as
@@ -1380,7 +1380,7 @@ test('an answer queued in the same batch as a refusal is discarded on both stack
 // ---- unknown frame types -------------------------------------------------------------------
 
 test('an unknown frame type is ignored, not an error', async () => {
-  // RFC 9113 5.5. Type 10 is ALTSVC (RFC 7807) and 0xff is unassigned; the request that follows
+  // RFC 9113 5.5. Type 10 is ALTSVC (RFC 7838) and 0xff is unassigned; the request that follows
   // must be served as if the frame had not arrived. This is also what lib/server/Http2ServerSession.js's
   // `default:` branch in _handle() promises -- the branch has no payload parsing at all, so the
   // only thing a test can check is that nothing bad happens.

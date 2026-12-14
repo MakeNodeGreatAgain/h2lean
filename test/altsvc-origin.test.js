@@ -1,4 +1,4 @@
-// Differential test for TODO 4.2: ORIGIN (RFC 8336) and ALTSVC (RFC 7807), both directions.
+// Differential test for TODO 4.2: ORIGIN (RFC 8336) and ALTSVC (RFC 7838), both directions.
 //
 // Node's own behaviour is the reference (AGENTS.md §3): every case runs the same probe
 // against `node:http2` and against h2lean and compares what the peer sees -- thrown-error

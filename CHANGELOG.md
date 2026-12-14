@@ -1571,7 +1571,7 @@ All notable changes to this project are documented here. The format follows
   `sendTrailers()` on a stream that was not opened with `waitForTrailers`
   throws `ERR_HTTP2_TRAILERS_NOT_READY`. `test/abort-waitfortrailers.test.js`
   pins every case differentially against `node:http2`.
-- **ORIGIN (RFC 8336) and ALTSVC (RFC 7807), both directions** (TODO 4.2). A server
+- **ORIGIN (RFC 8336) and ALTSVC (RFC 7838), both directions** (TODO 4.2). A server
   session now exposes `session.altsvc(alt, originOrStream)` and `session.origin(...origins)`,
   mirroring node's `ServerHttp2Session` methods and their argument validation exactly (same
   `ERR_HTTP2_ALTSVC_INVALID_ORIGIN`, `ERR_HTTP2_ALTSVC_LENGTH`, `ERR_HTTP2_ORIGIN_LENGTH`,

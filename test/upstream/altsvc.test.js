@@ -1,4 +1,4 @@
-// Port of node's `test/parallel/test-http2-altsvc.js` (RFC 7807 ALTSVC) to the differential
+// Port of node's `test/parallel/test-http2-altsvc.js` (RFC 7838 ALTSVC) to the differential
 // shape used here (CONTRIBUTING.md §1 — the upstream file is a scenario source, and node's
 // measured value is the expectation, never h2lean's own behaviour).
 //

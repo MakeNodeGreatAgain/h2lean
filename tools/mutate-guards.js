@@ -244,9 +244,9 @@ const anchors = [
     file: 'lib/server/Http2ServerSession.js',
     what: 'an unknown frame type is ignored rather than a connection error (RFC 9113 5.5)',
     from: '      default:\n'
-      + '        // RFC 9113 5.5: "Implementations MUST discard frames that have unknown or unsupported',
+      + '        // RFC 9113 5.5: "Implementations MUST discard frames that have unknown or',
     to: '      default:\n        this._fatal(PROTOCOL_ERROR, \'unknown frame type\');\n'
-      + '        // RFC 9113 5.5: "Implementations MUST discard frames that have unknown or unsupported'
+      + '        // RFC 9113 5.5: "Implementations MUST discard frames that have unknown or'
   },
   {
     file: 'lib/Http2Session.js',
@@ -325,8 +325,8 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'a trailer block has to arrive with END_STREAM',
-    from: '      if (!end) {\n        // RFC 9113 8.1: a HEADERS block after the request headers',
-    to: '      if (false) {\n        // RFC 9113 8.1: a HEADERS block after the request headers'
+    from: '      if (!end) {',
+    to: '      if (false) {'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
@@ -357,8 +357,8 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'RST_STREAM never names stream 0',
-    from: '    this._rstTokens--;\n\n    if (sid === 0) {\n      // RFC 9113 6.4: RST_STREAM always applies to a stream, so 0 is not a value it may carry.\n      // Measured on node (h2spec http2/6.4): GOAWAY(PROTOCOL_ERROR), not a reset of nothing.\n      this._fatal(PROTOCOL_ERROR, \'RST_STREAM with stream id 0\');\n      return;\n    }',
-    to: '    this._rstTokens--;\n\n    if (false) {\n      // RFC 9113 6.4: RST_STREAM always applies to a stream, so 0 is not a value it may carry.\n      // Measured on node (h2spec http2/6.4): GOAWAY(PROTOCOL_ERROR), not a reset of nothing.\n      this._fatal(PROTOCOL_ERROR, \'RST_STREAM with stream id 0\');\n      return;\n    }'
+    from: '    this._rstTokens--;\n\n    if (sid === 0) {\n      // RFC 9113 6.4: RST_STREAM always applies to a stream; 0 is invalid. Node\n      // (h2spec http2/6.4): GOAWAY(PROTOCOL_ERROR), not a reset of nothing.\n      this._fatal(PROTOCOL_ERROR, \'RST_STREAM with stream id 0\');\n      return;\n    }',
+    to: '    this._rstTokens--;\n\n    if (false) {\n      this._fatal(PROTOCOL_ERROR, \'RST_STREAM with stream id 0\');\n      return;\n    }'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
@@ -381,9 +381,9 @@ const anchors = [
   {
     file: 'lib/hpack.js',
     what: 'a dynamic-table size update belongs at the start of a header block',
-    from: '        // the octets arrive would rebuild a different context from ours.\n'
+    from: '        // was different, so an in-order decoder would rebuild a different context.\n'
       + '        if (n !== 0) {',
-    to: '        // the octets arrive would rebuild a different context from ours.\n'
+    to: '        // was different, so an in-order decoder would rebuild a different context.\n'
       + '        if (false) {'
   },
 
@@ -440,8 +440,80 @@ const anchors = [
     file: 'lib/server/Http2ServerSession.js',
     what: 'the peer\'s id is taken BEFORE anything refuses the request, so the frames it already '
         + 'sent for that id are a refused stream\'s, not an idle one\'s',
-    from: '      this._maxInboundSid = sid;\n      this.state.lastProcStreamID = sid;\n    }\n\n    // RFC 9113 8.1.1: a request that fails the message parsing rules is refused with\n    // RST_STREAM(PROTOCOL_ERROR), before the application ever sees it. Checking here --\n    // after decode, before any stream object or event -- is what makes the difference\n    // between "the handler declined the request" and "the handler was never reached",\n    // and only the second one denies a smuggling chain its second reader.\n    if (verdict !== null && verdict.problem !== undefined) {\n      // A live stream takes the stream error, not a bare reset: measured on node\n      // (tools/probe-trailer-rst.js), a trailer block carrying a pseudo-header is\n      // RST_STREAM(PROTOCOL_ERROR) on the wire AND ERR_HTTP2_STREAM_ERROR + \'close\'\n      // on the stream -- the same shape as the missing-END_STREAM refusal above --\n      // and the closed stream is what keeps the unread-request auto-close\n      // (Http2Stream[kMaybeDestroy], see lib/server/Http2ServerStream.js _maybeAutoClose) from\n      // putting a second RST(NO_ERROR) on the wire behind the refusal\'s.\n      //\n      // The refusal is also a counted invalid frame (node\'s OnInvalidFrame counts\n      // every NGHTTP2_ERR_HTTP_MESSAGING): the first maxSessionInvalidFrames + 1\n      // are refused per stream, and the next one kills the session. Measured on a\n      // live node 26 server (budget 3, five violations): the killing frame still\n      // refuses a live stream -- RST_STREAM(PROTOCOL_ERROR), with\n      // ERR_HTTP2_TOO_MANY_INVALID_FRAMES as the stream\'s error -- while a stream\n      // the session never opened takes nothing, and the GOAWAY(INTERNAL_ERROR)\n      // goes out alone.\n      if (this._recordInvalidFrame()) {\n        if (existing !== undefined) {\n          this._streamError(existing, PROTOCOL_ERROR, TOO_MANY_INVALID_FRAMES,\n            \'ERR_HTTP2_TOO_MANY_INVALID_FRAMES\');\n        }\n        this._fatalTooMany();\n        return;\n      }\n      if (existing !== undefined) {\n        this._streamError(existing, PROTOCOL_ERROR, verdict.problem);\n      } else {\n        this.sendRst(sid, PROTOCOL_ERROR);\n      }\n      return;\n    }\n',
-    to: '      this.state.lastProcStreamID = sid;\n    }\n\n    // RFC 9113 8.1.1: a request that fails the message parsing rules is refused with\n    // RST_STREAM(PROTOCOL_ERROR), before the application ever sees it. Checking here --\n    // after decode, before any stream object or event -- is what makes the difference\n    // between "the handler declined the request" and "the handler was never reached",\n    // and only the second one denies a smuggling chain its second reader.\n    if (verdict !== null && verdict.problem !== undefined) {\n      // A live stream takes the stream error, not a bare reset: measured on node\n      // (tools/probe-trailer-rst.js), a trailer block carrying a pseudo-header is\n      // RST_STREAM(PROTOCOL_ERROR) on the wire AND ERR_HTTP2_STREAM_ERROR + \'close\'\n      // on the stream -- the same shape as the missing-END_STREAM refusal above --\n      // and the closed stream is what keeps the unread-request auto-close\n      // (Http2Stream[kMaybeDestroy], see lib/server/Http2ServerStream.js _maybeAutoClose) from\n      // putting a second RST(NO_ERROR) on the wire behind the refusal\'s.\n      //\n      // The refusal is also a counted invalid frame (node\'s OnInvalidFrame counts\n      // every NGHTTP2_ERR_HTTP_MESSAGING): the first maxSessionInvalidFrames + 1\n      // are refused per stream, and the next one kills the session. Measured on a\n      // live node 26 server (budget 3, five violations): the killing frame still\n      // refuses a live stream -- RST_STREAM(PROTOCOL_ERROR), with\n      // ERR_HTTP2_TOO_MANY_INVALID_FRAMES as the stream\'s error -- while a stream\n      // the session never opened takes nothing, and the GOAWAY(INTERNAL_ERROR)\n      // goes out alone.\n      if (this._recordInvalidFrame()) {\n        if (existing !== undefined) {\n          this._streamError(existing, PROTOCOL_ERROR, TOO_MANY_INVALID_FRAMES,\n            \'ERR_HTTP2_TOO_MANY_INVALID_FRAMES\');\n        }\n        this._fatalTooMany();\n        return;\n      }\n      if (existing !== undefined) {\n        this._streamError(existing, PROTOCOL_ERROR, verdict.problem);\n      } else {\n        this.sendRst(sid, PROTOCOL_ERROR);\n      }\n      return;\n    }\n    if (existing === undefined) this._maxInboundSid = sid;\n'
+    from: '      this._maxInboundSid = sid;\n'
+      + '      this.state.lastProcStreamID = sid;\n'
+      + '    }\n'
+      + '\n'
+      + '    // RFC 9113 8.1.1: a request failing message parsing gets RST_STREAM(PROTOCOL_ERROR)\n'
+      + '    // before the app sees it. Checking here -- after decode, before stream object or\n'
+      + '    // event -- makes "handler never reached", the only verdict that denies a smuggling\n'
+      + '    // chain its second reader.\n'
+      + '    if (verdict !== null && verdict.problem !== undefined) {\n'
+      + '      // A live stream takes the stream error, not a bare reset: node\n'
+      + '      // (tools/probe-trailer-rst.js) gives a trailer with a pseudo-header\n'
+      + '      // RST_STREAM(PROTOCOL_ERROR) on the wire AND ERR_HTTP2_STREAM_ERROR + \'close\' on\n'
+      + '      // the stream, like the missing-END_STREAM refusal above; the closed stream keeps\n'
+      + '      // unread-request auto-close (Http2Stream[kMaybeDestroy],\n'
+      + '      // lib/server/Http2ServerStream.js _maybeAutoClose) from putting a second\n'
+      + '      // RST(NO_ERROR) behind it.\n'
+      + '      // The refusal is also a counted invalid frame (node\'s OnInvalidFrame counts every\n'
+      + '      // NGHTTP2_ERR_HTTP_MESSAGING): first maxSessionInvalidFrames + 1 per stream, next\n'
+      + '      // kills the session. Live node 26 (budget 3, five violations): the killing frame\n'
+      + '      // still refuses a live stream -- RST_STREAM(PROTOCOL_ERROR) with\n'
+      + '      // ERR_HTTP2_TOO_MANY_INVALID_FRAMES -- an unopened stream takes nothing, and\n'
+      + '      // GOAWAY(INTERNAL_ERROR) goes out alone.\n'
+      + '      if (this._recordInvalidFrame()) {\n'
+      + '        if (existing !== undefined) {\n'
+      + '          this._streamError(existing, PROTOCOL_ERROR, TOO_MANY_INVALID_FRAMES,\n'
+      + '            \'ERR_HTTP2_TOO_MANY_INVALID_FRAMES\');\n'
+      + '        }\n'
+      + '        this._fatalTooMany();\n'
+      + '        return;\n'
+      + '      }\n'
+      + '      if (existing !== undefined) {\n'
+      + '        this._streamError(existing, PROTOCOL_ERROR, verdict.problem);\n'
+      + '      } else {\n'
+      + '        this.sendRst(sid, PROTOCOL_ERROR);\n'
+      + '      }\n'
+      + '      return;\n'
+      + '    }\n',
+    to: '      this.state.lastProcStreamID = sid;\n'
+      + '    }\n'
+      + '\n'
+      + '    // RFC 9113 8.1.1: a request failing message parsing gets RST_STREAM(PROTOCOL_ERROR)\n'
+      + '    // before the app sees it. Checking here -- after decode, before stream object or\n'
+      + '    // event -- makes "handler never reached", the only verdict that denies a smuggling\n'
+      + '    // chain its second reader.\n'
+      + '    if (verdict !== null && verdict.problem !== undefined) {\n'
+      + '      // A live stream takes the stream error, not a bare reset: node\n'
+      + '      // (tools/probe-trailer-rst.js) gives a trailer with a pseudo-header\n'
+      + '      // RST_STREAM(PROTOCOL_ERROR) on the wire AND ERR_HTTP2_STREAM_ERROR + \'close\' on\n'
+      + '      // the stream, like the missing-END_STREAM refusal above; the closed stream keeps\n'
+      + '      // unread-request auto-close (Http2Stream[kMaybeDestroy],\n'
+      + '      // lib/server/Http2ServerStream.js _maybeAutoClose) from putting a second\n'
+      + '      // RST(NO_ERROR) behind it.\n'
+      + '      // The refusal is also a counted invalid frame (node\'s OnInvalidFrame counts every\n'
+      + '      // NGHTTP2_ERR_HTTP_MESSAGING): first maxSessionInvalidFrames + 1 per stream, next\n'
+      + '      // kills the session. Live node 26 (budget 3, five violations): the killing frame\n'
+      + '      // still refuses a live stream -- RST_STREAM(PROTOCOL_ERROR) with\n'
+      + '      // ERR_HTTP2_TOO_MANY_INVALID_FRAMES -- an unopened stream takes nothing, and\n'
+      + '      // GOAWAY(INTERNAL_ERROR) goes out alone.\n'
+      + '      if (this._recordInvalidFrame()) {\n'
+      + '        if (existing !== undefined) {\n'
+      + '          this._streamError(existing, PROTOCOL_ERROR, TOO_MANY_INVALID_FRAMES,\n'
+      + '            \'ERR_HTTP2_TOO_MANY_INVALID_FRAMES\');\n'
+      + '        }\n'
+      + '        this._fatalTooMany();\n'
+      + '        return;\n'
+      + '      }\n'
+      + '      if (existing !== undefined) {\n'
+      + '        this._streamError(existing, PROTOCOL_ERROR, verdict.problem);\n'
+      + '      } else {\n'
+      + '        this.sendRst(sid, PROTOCOL_ERROR);\n'
+      + '      }\n'
+      + '      return;\n'
+      + '    }\n'
+      + '    if (existing === undefined) this._maxInboundSid = sid;\n'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
@@ -614,9 +686,9 @@ const anchors = [
   {
     file: 'lib/hpack.js',
     what: 'a size update after a field line is refused by the piece decoder too',
-    from: '        // block -- before its first field line. See decode() for the measurement.\n'
+    from: '        // RFC 7541 6.3: size update only before the first field line; see decode().\n'
       + '        if (n !== 0) {',
-    to: '        // block -- before its first field line. See decode() for the measurement.\n'
+    to: '        // RFC 7541 6.3: size update only before the first field line; see decode().\n'
       + '        if (false) {'
   },
   {
@@ -646,8 +718,8 @@ const anchors = [
   {
     file: 'lib/Http2Session.js',
     what: 'maxOutstandingPings caps the unanswered-ping queue in ping()',
-    from: '    // maxOutstandingPings: node caps the unanswered-ping queue (initializeOptions, util.js).\n    // A full queue is not an error: nghttp2\'s submit fails, node\'s ping() answers false and\n    // the callback is never registered (core.js: `if (duration !== false) this[kQueue].push`).\n    // The refused submit still calls its callback SYNCHRONOUSLY with ERR_HTTP2_PING_CANCEL\n    // before ping() returns false, exactly as on both halves (measured with a small cap).\n    if (this._pingQ.length >= this._maxPingQ) {\n      cb(pingCancelled());\n      return false;\n    }',
-    to: '    // maxOutstandingPings: node caps the unanswered-ping queue (initializeOptions, util.js).\n    // A full queue is not an error: nghttp2\'s submit fails, node\'s ping() answers false and\n    // the callback is never registered (core.js: `if (duration !== false) this[kQueue].push`).\n    // The refused submit still calls its callback SYNCHRONOUSLY with ERR_HTTP2_PING_CANCEL\n    // before ping() returns false, exactly as on both halves (measured with a small cap).\n    if (false) {\n      cb(pingCancelled());\n      return false;\n    }'
+    from: '    if (this._pingQ.length >= this._maxPingQ) {\n      cb(pingCancelled());\n      return false;\n    }',
+    to: '    if (false) {\n      cb(pingCancelled());\n      return false;\n    }'
   },
   {
     file: 'lib/Http2Session.js',
