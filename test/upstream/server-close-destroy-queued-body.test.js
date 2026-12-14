@@ -23,6 +23,15 @@
 // defers the RST to 'finish', but _destroy submits the owed reset when destroy
 // arrives first (internal/http2/core.js:2594-2603, closeStream's
 // STREAM_FLAGS_RST_DEFERRED branch). h2lean now does the same.
+//
+// The submit is the newest patch of each line: the STREAM_FLAGS_RST_DEFERRED branch and
+// its _destroy submit are absent from the bundled internal/http2/core.js of 26.14.0 and
+// every older binary (the two 26 sources compared directly), and measured, 22.23.5,
+// 24.22.3, 24.23.0, 26.13.1 and 26.14.0 never send the RST (raw-socket probe, 3 rounds
+// each). The node arm gates on DEFERRED_RST_ON_DESTROY; below 22 the raw exchange itself
+// stalls (20.19.5 answers the preface with its SETTINGS alone, no ACK, no stream -- the
+// file timed out at file level on that binary), so the node arm is skipped there. h2lean
+// submits the owed reset on every major and stays pinned to the full shape.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -30,6 +39,7 @@ const net = require('node:net');
 const http2 = require('node:http2');
 const h2lean = require('../../index');
 const { listen, closeServer } = require('../diff-harness');
+const { DEFERRED_RST_ON_DESTROY, NODE_MAJOR } = require('../node-version');
 
 const PREFACE = Buffer.from('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n');
 const SETTINGS = Buffer.from('000000040000000000', 'hex');
@@ -119,10 +129,13 @@ const DATA_LENGTHS = [16384, 16384, 16384, 16383];
 // Live raw-socket probes, 5/5 rounds on each of v22.24.0, v24.24.0 and v26.15.0.
 const ROUNDS = '5/5 rounds on each of v22.24.0, v24.24.0 and v26.15.0';
 
-test('upstream server-close-destroy-queued-body: node sends RST_STREAM after the queued body', async () => {
+test('upstream server-close-destroy-queued-body: node sends RST_STREAM after the queued body', {
+  skip: NODE_MAJOR >= 22 ? false :
+    'the raw preface exchange stalls before the stream opens on 20.19.5 (test/node-version.js)'
+}, async () => {
   const measured = await arm(http2);
   assert.deepStrictEqual(measured, {
-    frames: NODE_FRAMES,
+    frames: DEFERRED_RST_ON_DESTROY ? NODE_FRAMES : NODE_FRAMES.slice(0, -1),
     dataLengths: DATA_LENGTHS,
     streams: ['stream', 'close'],
     errors: [],

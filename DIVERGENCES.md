@@ -87,9 +87,9 @@ aligned (its `'connect'`/`'close'` order is pinned in
 
 ### 7. Which of two broken rules a header frame reports
 
-Version-scoped: on node 22.24.0 and 26.13.1 a CONTINUATION that is both over
-SETTINGS_MAX_FRAME_SIZE and not decodable as HPACK gets
-`GOAWAY(COMPRESSION_ERROR)`, while 24.24.0, 26.14.0 and 26.15.0 answer
+Version-scoped: on node 22.23.5, 22.24.0, 24.22.3 and 26.13.1 a CONTINUATION
+that is both over SETTINGS_MAX_FRAME_SIZE and not decodable as HPACK gets
+`GOAWAY(COMPRESSION_ERROR)`, while 24.23.0, 24.24.0, 26.14.0 and 26.15.0 answer
 `GOAWAY(FRAME_SIZE_ERROR)` (5/5 rounds on each binary,
 `tools/probe-goaway-version.js`); h2lean always answers FRAME_SIZE_ERROR. On the
 older binaries nghttp2 hands a header block to the decoder while its octets are
@@ -99,12 +99,12 @@ the newer binaries let the length win. When the oversized block IS valid HPACK
 both stacks answer FRAME_SIZE_ERROR on every binary, and that case is asserted
 as a plain parity test; the undecodable one is pinned beside it as a KNOWN
 DIVERGENCE in `test/inbound-limits.test.js`, with the native pin gated at the
-measured boundary (24, or 26 minor 14). On 24 and 26.14+ the code no longer
-differs; matching the older binaries would still mean moving the length check
-after the decode — giving up the earliest refusal in the inbound path so that
-an error code a peer cannot act on matches octet for octet. The entry stays
-because the divergence remains on older majors (measured on 22.24.0) and on 26
-up to 13.
+measured boundary (24 minor 23, or 26 minor 14). On 24 from 23 and 26.14+ the
+code no longer differs; matching the older binaries would still mean moving the
+length check after the decode — giving up the earliest refusal in the inbound
+path so that an error code a peer cannot act on matches octet for octet. The
+entry stays because the divergence remains on major 22, on 24 up to 22 and on
+26 up to 13.
 
 ### 8. Teardown event order
 

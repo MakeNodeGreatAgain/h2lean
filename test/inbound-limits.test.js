@@ -1342,12 +1342,15 @@ test('KNOWN DIVERGENCE: a header frame that is both over size and undecodable', 
   };
   const goaway = (r) => (r.verdict.match(/GOAWAY\((\w+)\)/) || [null, 'none'])[1];
   const NODE_MINOR = Number(process.versions.node.split('.')[1]);
-  // Which rule node reports changed twice: 22.24.0 and 26.13.1 still answer COMPRESSION_ERROR
-  // (5/5 rounds each), while 24.24.0 and 26.14.0/26.15.0 answer FRAME_SIZE_ERROR (5/5 rounds
-  // each, tools/probe-goaway-version.js). The 26 line crosses between 13 and 14; gate only the
-  // native pin, and pin node's value on both sides of the boundary. h2lean's FRAME_SIZE_ERROR
-  // assertion is unchanged on every version, so the divergence is version-scoped, not gone.
-  if (NODE_MAJOR === 24 || NODE_MAJOR > 26 || (NODE_MAJOR === 26 && NODE_MINOR >= 14)) {
+  // Which rule node reports changed twice: 22.23.5, 22.24.0 and 26.13.1 answer
+  // COMPRESSION_ERROR (5/5 rounds each), while 24.23.0, 24.24.0 and 26.14.0/26.15.0 answer
+  // FRAME_SIZE_ERROR (5/5 rounds each, tools/probe-goaway-version.js); 24.22.3 still answers
+  // COMPRESSION_ERROR, so the 24 line crosses between 22 and 23 and the 26 line between 13
+  // and 14. Gate only the native pin, and pin node's value on both sides of each boundary.
+  // h2lean's FRAME_SIZE_ERROR assertion is unchanged on every version, so the divergence is
+  // version-scoped, not gone.
+  if (NODE_MAJOR > 26 || (NODE_MAJOR === 26 && NODE_MINOR >= 14) ||
+      (NODE_MAJOR === 24 && NODE_MINOR >= 23)) {
     assert.strictEqual(goaway(await once(nodeHttp2, undefined, false, undecodable)),
       'FRAME_SIZE_ERROR', 'node reports the frame size');
   } else {

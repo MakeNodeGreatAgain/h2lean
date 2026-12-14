@@ -68,6 +68,17 @@ const COMPOSE_24_SHAPE = NODE_MAJOR >= 24;
 // every major (follows 26, AGENTS.md 1).
 const CLOSE0_TEARS_DOWN = NODE_MAJOR !== 24;
 
+// A stream close(NO_ERROR)'d while its body is still queued defers the RST_STREAM to
+// 'finish'; node submits that owed reset when destroy beats 'finish' only from the newest
+// patch of each maintained line: 22.24.0, 24.24.0 and 26.15.0 send it 5/5, while 22.23.5,
+// 24.22.3, 24.23.0, 26.13.1 and 26.14.0 never send it at all (raw-socket probe on each
+// binary). In the bundled internal/http2/core.js the STREAM_FLAGS_RST_DEFERRED flag and the
+// _destroy submit exist only in those newest patches (the two 26 sources compared directly).
+// h2lean submits the owed reset on every major (follows 26.15.0, AGENTS.md 1).
+const DEFERRED_RST_ON_DESTROY =
+  NODE_MAJOR > 26 || (NODE_MAJOR === 26 && NODE_MINOR >= 15) ||
+  (NODE_MAJOR === 24 && NODE_MINOR >= 24) || (NODE_MAJOR === 22 && NODE_MINOR >= 24);
+
 // A stalled client socket write: with the write callback held, node 20.20.2 and 22.23.5
 // never read the server's response body -- the client emits the deadline's HANG and no
 // body, 3/3 rounds on each binary. node 22.24.0 reads it in 5/5 rounds with the same
@@ -92,5 +103,6 @@ module.exports = {
   SAME_TURN_HEADERS_DISCARDED,
   COMPOSE_24_SHAPE,
   CLOSE0_TEARS_DOWN,
-  STALLED_WRITE_READS
+  STALLED_WRITE_READS,
+  DEFERRED_RST_ON_DESTROY
 };
