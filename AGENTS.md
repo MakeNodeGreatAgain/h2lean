@@ -115,7 +115,8 @@ lib/
                     the server-side HTTP/2 connection state machine: in-place frame
                     dispatch, inbound validation, flow control, HPACK per connection,
                     one output staging buffer per connection, GOAWAY/close/destroy,
-                    idle timeout. Also the constants the client side reuses.
+                    idle timeout. Extends Http2Session; keeps the role-specific state
+                    and field order around super().
     Http2ServerStream.js
                     the stream a server request handler is handed: node's surface over
                     the hand-rolled core, compat handlers called rather than subscribed,
@@ -129,16 +130,21 @@ lib/
     Http2ClientSession.js
                     the client-side connection state machine (h2c and h2s): writes the
                     preface, opens odd ids, parses :status, obeys peer SETTINGS, returns
-                    credit. Mirror of the server session, not a role flag on it.
+                    credit. Extends Http2Session. Mirror of the server session, not a
+                    role flag on it.
     Http2ClientStream.js
                     the stream session.request() hands back: hand-written on the shared
                     Http2Stream base, not a Duplex (the measured shape of items 41/42).
   Http2Stream.js    shared base of both hand-written stream classes: role-neutral surface
                     (async iteration, pipe plumbing, encoding getters, cork stub), no
                     constructor; role differences live in two hooks.
-  Http2Session.js   shared role-neutral session helpers (settings tables/defaults,
-                    validation, shape cache, error/ping helpers, socket proxy) imported by
-                    both state machines, not a base class; no role-specific connection state.
+  Http2Session.js   base class of both session state machines (Http2Session extends
+                    EventEmitter): the shared fields and initializer expressions, the
+                    free functions and constants that used to live only on the server
+                    side, the inbound frame-delivery path, the outbound write path and
+                    the peer-SETTINGS skeleton; role differences are prototype hooks
+                    (no per-frame allocations). Teardown, GOAWAY, flow-control credit
+                    and the divergent purge/window-update paths stay in the subclasses.
   headers.js        outbound header validation + the frozen-object block cache.
   hpack.js          HPACK decoder/encoder (RFC 7541), dynamic table, eviction caches, and
                     the encoder's insertion policy (header comment = where it differs from
@@ -181,7 +187,8 @@ the answer to "why is it like this" and the measurement that would be needed to 
   `headers.js` is keyed by the *identity* of the caller's headers object and only holds
   bytes for `Object.isFrozen()` objects — sealed is not enough, a sealed object can still
   be reassigned — and it lives on the session because the HPACK dynamic table is
-  per-connection; (b) the inbound shape cache in `session.js` (`MAX_SHAPES`) maps a header
+  per-connection; (b) the inbound shape cache (`MAX_SHAPES` and `decodeShape` live in
+  `Http2Session.js`, one cache instance per session) maps a header
   block hash to the key array used to build the object; (c) `VALID_NAMES` in `headers.js`.
   Any change to HPACK insertion, table size or the block cache must re-check all three.
 * **Issued buffers stay valid.** A chunk handed to the application is either a view of the
