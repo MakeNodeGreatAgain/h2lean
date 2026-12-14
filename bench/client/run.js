@@ -58,11 +58,13 @@ const isFetch = arm.kind === 'fetch';
 // Real-world scenario knobs, set per arm in arms.js. `freeze` reuses one frozen
 // request-header object across every slot so the client's outbound block cache
 // can replay the encoded block; `batch` opts connect() into lib/fast-tick.js's
-// batched tick pump; `noreuse` disables staging-buffer recycling. All default
-// off, so the shipped arms keep their old shape.
+// batched tick pump; `noreuse` disables staging-buffer recycling; `ephemeral`
+// borrows one shared read slab per session. All default off, so the shipped arms
+// keep their old shape.
 const freeze = arm.freeze === true;
 const batch = arm.batch === true;
 const noreuse = arm.noreuse === true;
+const ephemeral = arm.ephemeral === true;
 
 // A paired tree-vs-tree driver may point at another checkout's entry point; without
 // the env var this is the shipped tree, which is what matrix.js measures.
@@ -192,7 +194,8 @@ async function onceFetch(agent, url, slot) {
         tls: { extraRoots: [tlsPair.cert], revocation: { onecrl: false, crlite: false } }
       })
       : batch ? impl.connect(origin, { batchNextTick: true })
-        : noreuse ? impl.connect(origin, { reuseBuffers: false }) : impl.connect(origin);
+        : noreuse ? impl.connect(origin, { reuseBuffers: false })
+          : ephemeral ? impl.connect(origin, { ephemeralBuffers: true }) : impl.connect(origin);
     // node throws a TypeError if setLocalWindowSize() runs before 'connect'
     // (kHandle not ready), so grant the window on that event for BOTH arms; the
     // warmup absorbs it, keeping it out of the measurement window.

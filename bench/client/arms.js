@@ -39,11 +39,12 @@
 //     onto one h2 connection (measured via agent.connections()), so 8 agents
 //     approximate the 8-connection shape without pinning sockets.
 //
-// The three extra h2lean arms are real-world variants, not new workloads:
+// The four extra h2lean arms are real-world variants, not new workloads:
 // `freeze` reuses one frozen request-header object across every slot (the
 // client's outbound block cache then replays the encoded block), `batch` passes
 // `batchNextTick: true` to connect(), and `noreuse` passes `reuseBuffers: false`
-// to disable staging-buffer recycling. The default h2lean arm deliberately does
+// to disable staging-buffer recycling. `ephemeral` passes `ephemeralBuffers: true`
+// to borrow one slab per session. The default h2lean arm deliberately does
 // NOT freeze, so `freeze` is the scenario that has to be added, not removed.
 module.exports = {
   'node client': { impl: 'node:http2', label: 'node:http2 client', conn: 8, streams: 64 },
@@ -53,16 +54,19 @@ module.exports = {
   // outbound block cache hits (the default arm deliberately does not freeze).
   // `batch` opts connect() into the batched tick pump; `noreuse` disables
   // staging-buffer recycling. Each differs from `h2lean client` in one knob
-  // only, so the delta is attributable.
-  'h2lean client freeze': { impl: 'h2lean', label: 'h2lean client (frozen headers)', conn: 8, streams: 64, freeze: true },
-  'h2lean client batch': { impl: 'h2lean', label: 'h2lean client (batch ticks)', conn: 8, streams: 64, batch: true },
-  'h2lean client noreuse': { impl: 'h2lean', label: 'h2lean client (no reuse)', conn: 8, streams: 64, noreuse: true },
+  // only, so the delta is attributable. These three run only at 0 and 16 kB;
+  // matrix.js's `armsFor(n)` keeps them out of the 256 kB run and summary.
+  'h2lean client freeze': { impl: 'h2lean', label: 'h2lean client (frozen headers)', conn: 8, streams: 64, freeze: true, onlyBodies: [0, 16384] },
+  'h2lean client batch': { impl: 'h2lean', label: 'h2lean client (batch ticks)', conn: 8, streams: 64, batch: true, onlyBodies: [0, 16384] },
+  'h2lean client noreuse': { impl: 'h2lean', label: 'h2lean client (no reuse)', conn: 8, streams: 64, noreuse: true, onlyBodies: [0, 16384] },
   // These two arms differ from their default counterparts in ONE knob only: they
   // call setLocalWindowSize(2**20) on 'connect', raising the local connection
   // window so a 256 KiB download is not flow-control-throttled. The paired delta
   // is therefore attributable to the window alone.
   'node client bigwin': { impl: 'node:http2', label: 'node:http2 client (big window)', conn: 8, streams: 64, window: 2 ** 20 },
   'h2lean client bigwin': { impl: 'h2lean', label: 'h2lean client (big window)', conn: 8, streams: 64, window: 2 ** 20 },
+  // Client slab is per session; response chunks are views into it, consumed immediately by this bench.
+  'h2lean client ephemeral': { impl: 'h2lean', label: 'h2lean client (ephemeral buffers)', conn: 8, streams: 64, ephemeral: true, onlyBodies: [262144] },
   'faith client': {
     impl: '@passcod/faith', label: 'faith (Rust fetch) client',
     conn: 8, streams: 64, kind: 'fetch', tls: true

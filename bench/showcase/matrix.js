@@ -1,11 +1,16 @@
-// Showcase matrix: the ten arms x three payload sizes, run in interleaved
-// rounds, aggregated by median, written to PERFORMANCE.md at the repository
-// root. This is the advertising benchmark; the A/B proof harness stays in
-// bench/matrix.sh. It is honest by construction rather than flattering:
+// Showcase matrix: twelve distinct arms x three payload sizes, run in
+// interleaved rounds, aggregated by median, written to PERFORMANCE.md at the
+// repository root. This is the advertising benchmark; the A/B proof harness
+// stays in bench/matrix.sh. It is honest by construction rather than flattering:
 //
 //   * every arm is driven by the SAME tool (h2load) at the SAME offered
 //     concurrency, so the difference is the stack terminating the protocol, or
-//     one opt-in knob on that stack (the four real-world h2lean variants);
+//     one opt-in knob on that stack (the four real-world h2lean variants and
+//     the two big-window variants);
+//   * the four h2lean variants run only at 0 and 16 kB, while the two
+//     big-window arms run only at 256 kB. `armsFor(n)` filters the arm list per
+//     payload everywhere, so a skipped arm never contributes an empty (NaN)
+//     median;
 //   * rounds reverse arm order (ABBA) so no arm always runs first -- the repo's
 //     own convention is that the first arm of a pair systematically wins;
 //   * the metric reported is median over rounds, and cpuPerReq (server-side cost
@@ -23,6 +28,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const ARMS = require('./arms');
+
+// Per-arms restriction from arms.js: an arm without `onlyBodies` runs at every
+// payload, one with it only at the listed sizes. Used in the run loop and in
+// every place that renders or summarises arms for a payload.
+const armsFor = (n) => Object.keys(ARMS).filter((a) => !ARMS[a].onlyBodies || ARMS[a].onlyBodies.includes(n));
 
 const opt = Object.fromEntries(process.argv.slice(2).map((a) => {
   const m = /^--([^=]+)=(.*)$/.exec(a);
@@ -72,7 +82,7 @@ const nextPort = () => {
 for (const p of PAYLOADS) {
   for (let r = 0; r < rounds; r++) {
     // ABBA: reverse the arm order on odd rounds so no arm always runs first.
-    const order = Object.keys(ARMS);
+    const order = armsFor(p.n);
     if (r % 2 === 1) {
       order.reverse();
     }
@@ -159,13 +169,15 @@ function renderClientSection() {
     return L;
   }
   const d = JSON.parse(fs.readFileSync(rawPath, 'utf8'));
-  const arms = Object.keys(d.agg);
   const base = d.agg['node client'];
   L.push(`Measured ${d.meta.date} on ${d.meta.cpu}, ${d.meta.cores} cores, ${d.meta.os}; ` +
          `Node ${d.meta.node}; ${d.rounds} rounds x ${d.duration}s. ` +
          'Ratios are against **node:http2 client**.');
   L.push('');
   for (const n of d.bodies) {
+    // An arm skipped at this payload has an empty sample array and a NaN
+    // median; show only arms that actually have a cpu number at this size.
+    const arms = Object.keys(d.agg).filter((a) => Number.isFinite(d.agg[a][n]?.cpu));
     L.push(`### ${n === 0 ? 'Headers only' : n + ' B response'}`);
     L.push('');
     L.push('| Client | μs/req | req/s | μs/req vs node:http2 client |');
@@ -244,12 +256,15 @@ function renderMd() {
   L.push('');
   L.push('## What this measures');
   L.push('');
-  L.push('Ten HTTP servers answering the **same** request (a fixed header set and one of ' +
+  L.push('Twelve HTTP servers answering the **same** request (a fixed header set and one of ' +
          'three response bodies) under the **same** offered load, driven by h2load. Six arms ' +
          'are plain responders; the four h2lean variants deliberately change one knob each ' +
          '(unfrozen headers, `batchNextTick: true`, `shareHeaders: true`, `reuseBuffers: false`) ' +
-         'to show the real-world cost of those choices. No cache is warmed by hand — the ' +
-         'number describes the stack, not a benchmark trick.');
+         'to show the real-world cost of those choices, and the two big-window arms raise the ' +
+         'server\'s own local connection window to 2**20 on each session. The four variants ' +
+         'run only at 0 and 16 kB; the two big-window arms run only at 256 kB; the other six ' +
+         'arms run at all three payloads. No cache is warmed by hand — the number describes ' +
+         'the stack, not a benchmark trick.');
   L.push('');
   L.push('| Arm | Protocol | What it is |');
   L.push('|---|---|---|');
@@ -259,10 +274,12 @@ function renderMd() {
   L.push('| **node:http2 (compat)** | h2c | Node\'s HTTP/2, the `(req, res)` compatibility layer |');
   L.push('| **h2lean (stream)** | h2c | This library, the `Http2Stream` API |');
   L.push('| **h2lean (compat)** | h2c | This library, the `(req, res)` API — what replaces `node:http2` in an app |');
-  L.push('| **h2lean (stream, no freeze)** | h2c | Same stream arm with an **unfrozen** header object — the real-world shape without the response-block cache |');
-  L.push('| **h2lean (stream, batch ticks)** | h2c | Same stream arm with `batchNextTick: true` — **the comparison baseline**: the most common real-world scenario, reachable without editing application code |');
-  L.push('| **h2lean (stream, share headers)** | h2c | Same stream arm with `shareHeaders: true` — the application receives frozen shared inbound headers |');
-  L.push('| **h2lean (stream, no reuse)** | h2c | Same stream arm with `reuseBuffers: false` — staging buffers allocated per batch instead of pooled |');
+  L.push('| **h2lean (stream, no freeze)** | h2c | Same stream arm with an **unfrozen** header object — the real-world shape without the response-block cache — **0/16 kB only** |');
+  L.push('| **h2lean (stream, batch ticks)** | h2c | Same stream arm with `batchNextTick: true` — **the comparison baseline**: the most common real-world scenario, reachable without editing application code — **0/16 kB only** |');
+  L.push('| **h2lean (stream, share headers)** | h2c | Same stream arm with `shareHeaders: true` — the application receives frozen shared inbound headers — **0/16 kB only** |');
+  L.push('| **h2lean (stream, no reuse)** | h2c | Same stream arm with `reuseBuffers: false` — staging buffers allocated per batch instead of pooled — **0/16 kB only** |');
+  L.push('| **node:http2 (stream, big window)** | h2c | Same stream arm with `setLocalWindowSize(2**20)` on each session — **256 kB only** |');
+  L.push('| **h2lean (stream, big window)** | h2c | Same stream arm with `setLocalWindowSize(2**20)` on each session — **256 kB only** |');
   L.push('');
   L.push('## How to read these numbers');
   L.push('');
@@ -290,7 +307,7 @@ function renderMd() {
     L.push('');
     L.push('| Server | req/s | μs/req | req/s vs node:http2 (stream) | μs/req vs node:http2 (stream) |');
     L.push('|---|--:|--:|--:|--:|');
-    for (const a of Object.keys(ARMS)) {
+    for (const a of armsFor(p.n)) {
       const cell = agg[a][p.n];
       const rRatio = base.rps ? cell.rps / base.rps : NaN;
       const cRatio = cell.cpu ? base.cpu / cell.cpu : NaN;

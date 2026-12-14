@@ -4,7 +4,7 @@ Measured 2026-12-13 on AMD Ryzen 9 7950X 16-Core Processor, 32 cores, Linux 6.12
 
 ## What this measures
 
-Ten HTTP servers answering the **same** request (a fixed header set and one of three response bodies) under the **same** offered load, driven by h2load. Six arms are plain responders; the four h2lean variants deliberately change one knob each (unfrozen headers, `batchNextTick: true`, `shareHeaders: true`, `reuseBuffers: false`) to show the real-world cost of those choices. No cache is warmed by hand — the number describes the stack, not a benchmark trick.
+Twelve HTTP servers answering the **same** request (a fixed header set and one of three response bodies) under the **same** offered load, driven by h2load. Six arms are plain responders; the four h2lean variants deliberately change one knob each (unfrozen headers, `batchNextTick: true`, `shareHeaders: true`, `reuseBuffers: false`) to show the real-world cost of those choices, and the two big-window arms raise the server's own local connection window to 2**20 on each session. The four variants run only at 0 and 16 kB; the two big-window arms run only at 256 kB; the other six arms run at all three payloads. No cache is warmed by hand — the number describes the stack, not a benchmark trick.
 
 | Arm | Protocol | What it is |
 |---|---|---|
@@ -14,10 +14,12 @@ Ten HTTP servers answering the **same** request (a fixed header set and one of t
 | **node:http2 (compat)** | h2c | Node's HTTP/2, the `(req, res)` compatibility layer |
 | **h2lean (stream)** | h2c | This library, the `Http2Stream` API |
 | **h2lean (compat)** | h2c | This library, the `(req, res)` API — what replaces `node:http2` in an app |
-| **h2lean (stream, no freeze)** | h2c | Same stream arm with an **unfrozen** header object — the real-world shape without the response-block cache |
-| **h2lean (stream, batch ticks)** | h2c | Same stream arm with `batchNextTick: true` — **the comparison baseline**: the most common real-world scenario, reachable without editing application code |
-| **h2lean (stream, share headers)** | h2c | Same stream arm with `shareHeaders: true` — the application receives frozen shared inbound headers |
-| **h2lean (stream, no reuse)** | h2c | Same stream arm with `reuseBuffers: false` — staging buffers allocated per batch instead of pooled |
+| **h2lean (stream, no freeze)** | h2c | Same stream arm with an **unfrozen** header object — the real-world shape without the response-block cache — **0/16 kB only** |
+| **h2lean (stream, batch ticks)** | h2c | Same stream arm with `batchNextTick: true` — **the comparison baseline**: the most common real-world scenario, reachable without editing application code — **0/16 kB only** |
+| **h2lean (stream, share headers)** | h2c | Same stream arm with `shareHeaders: true` — the application receives frozen shared inbound headers — **0/16 kB only** |
+| **h2lean (stream, no reuse)** | h2c | Same stream arm with `reuseBuffers: false` — staging buffers allocated per batch instead of pooled — **0/16 kB only** |
+| **node:http2 (stream, big window)** | h2c | Same stream arm with `setLocalWindowSize(2**20)` on each session — **256 kB only** |
+| **h2lean (stream, big window)** | h2c | Same stream arm with `setLocalWindowSize(2**20)` on each session — **256 kB only** |
 
 ## How to read these numbers
 
@@ -29,46 +31,44 @@ Ten HTTP servers answering the **same** request (a fixed header set and one of t
 
 | Server | req/s | μs/req | req/s vs node:http2 (stream) | μs/req vs node:http2 (stream) |
 |---|--:|--:|--:|--:|
-| node:http | 126,555 | 8.13 | 0.72× | 0.91× |
-| uWebSockets (http1) | 172,620 | 5.81 | 0.98× | 1.27× |
-| node:http2 (stream) *(baseline)* | 176,504 | 7.39 | 1.00× | 1.00× |
-| node:http2 (compat) | 114,475 | 11.30 | 0.65× | 0.65× |
-| h2lean (stream) | 749,843 | 1.41 | 4.25× | 5.24× |
-| h2lean (compat) | 320,701 | 5.24 | 1.82× | 1.41× |
-| h2lean (stream, no freeze) | 513,195 | 2.05 | 2.91× | 3.60× |
-| h2lean (stream, batch ticks) | 767,088 | 1.38 | 4.35× | 5.36× |
-| h2lean (stream, share headers) | 890,739 | 1.19 | 5.05× | 6.21× |
-| h2lean (stream, no reuse) | 750,216 | 1.43 | 4.25× | 5.17× |
+| node:http | 128,490 | 8.03 | 0.72× | 0.91× |
+| uWebSockets (http1) | 195,628 | 5.12 | 1.10× | 1.43× |
+| node:http2 (stream) *(baseline)* | 178,595 | 7.32 | 1.00× | 1.00× |
+| node:http2 (compat) | 112,085 | 11.35 | 0.63× | 0.64× |
+| h2lean (stream) | 735,093 | 1.45 | 4.12× | 5.05× |
+| h2lean (compat) | 304,784 | 5.22 | 1.71× | 1.40× |
+| h2lean (stream, no freeze) | 534,955 | 1.97 | 3.00× | 3.72× |
+| h2lean (stream, batch ticks) | 775,368 | 1.36 | 4.34× | 5.38× |
+| h2lean (stream, share headers) | 912,629 | 1.17 | 5.11× | 6.26× |
+| h2lean (stream, no reuse) | 739,323 | 1.45 | 4.14× | 5.05× |
 
 ### 16 kB response
 
 | Server | req/s | μs/req | req/s vs node:http2 (stream) | μs/req vs node:http2 (stream) |
 |---|--:|--:|--:|--:|
-| node:http | 101,457 | 10.14 | 1.08× | 1.22× |
-| uWebSockets (http1) | 136,421 | 7.32 | 1.45× | 1.69× |
-| node:http2 (stream) *(baseline)* | 93,971 | 12.35 | 1.00× | 1.00× |
-| node:http2 (compat) | 80,304 | 15.02 | 0.85× | 0.82× |
-| h2lean (stream) | 247,496 | 4.41 | 2.63× | 2.80× |
-| h2lean (compat) | 164,107 | 8.31 | 1.75× | 1.49× |
-| h2lean (stream, no freeze) | 232,392 | 4.73 | 2.47× | 2.61× |
-| h2lean (stream, batch ticks) | 257,333 | 4.27 | 2.74× | 2.89× |
-| h2lean (stream, share headers) | 288,312 | 3.84 | 3.07× | 3.22× |
-| h2lean (stream, no reuse) | 258,451 | 5.27 | 2.75× | 2.34× |
+| node:http | 100,415 | 10.33 | 1.07× | 1.21× |
+| uWebSockets (http1) | 141,448 | 7.07 | 1.51× | 1.76× |
+| node:http2 (stream) *(baseline)* | 93,475 | 12.45 | 1.00× | 1.00× |
+| node:http2 (compat) | 81,243 | 15.25 | 0.87× | 0.82× |
+| h2lean (stream) | 256,693 | 4.26 | 2.75× | 2.92× |
+| h2lean (compat) | 160,413 | 8.46 | 1.72× | 1.47× |
+| h2lean (stream, no freeze) | 214,237 | 5.07 | 2.29× | 2.46× |
+| h2lean (stream, batch ticks) | 256,203 | 4.28 | 2.74× | 2.91× |
+| h2lean (stream, share headers) | 274,817 | 4.02 | 2.94× | 3.10× |
+| h2lean (stream, no reuse) | 230,001 | 5.78 | 2.46× | 2.15× |
 
 ### 256 kB response
 
 | Server | req/s | μs/req | req/s vs node:http2 (stream) | μs/req vs node:http2 (stream) |
 |---|--:|--:|--:|--:|
-| node:http | 25,675 | 39.96 | 1.02× | 1.05× |
-| uWebSockets (http1) | 31,216 | 31.93 | 1.24× | 1.32× |
-| node:http2 (stream) *(baseline)* | 25,267 | 42.07 | 1.00× | 1.00× |
-| node:http2 (compat) | 23,947 | 44.98 | 0.95× | 0.94× |
-| h2lean (stream) | 25,824 | 41.29 | 1.02× | 1.02× |
-| h2lean (compat) | 24,665 | 45.01 | 0.98× | 0.93× |
-| h2lean (stream, no freeze) | 25,156 | 42.79 | 1.00× | 0.98× |
-| h2lean (stream, batch ticks) | 26,081 | 41.08 | 1.03× | 1.02× |
-| h2lean (stream, share headers) | 26,080 | 40.78 | 1.03× | 1.03× |
-| h2lean (stream, no reuse) | 24,932 | 45.08 | 0.99× | 0.93× |
+| node:http | 25,892 | 39.70 | 1.02× | 1.05× |
+| uWebSockets (http1) | 29,886 | 33.48 | 1.18× | 1.25× |
+| node:http2 (stream) *(baseline)* | 25,364 | 41.88 | 1.00× | 1.00× |
+| node:http2 (compat) | 24,128 | 44.96 | 0.95× | 0.93× |
+| h2lean (stream) | 25,931 | 41.26 | 1.02× | 1.02× |
+| h2lean (compat) | 23,864 | 46.22 | 0.94× | 0.91× |
+| node:http2 (stream, big window) | 25,200 | 42.19 | 0.99× | 0.99× |
+| h2lean (stream, big window) | 26,005 | 41.30 | 1.03× | 1.01× |
 
 ## Caveats, stated plainly
 
@@ -87,40 +87,38 @@ Measured 2026-12-13 on AMD Ryzen 9 7950X 16-Core Processor, 32 cores, Linux 6.12
 
 | Client | μs/req | req/s | μs/req vs node:http2 client |
 |---|--:|--:|--:|
-| **node:http2 client** | 10.91 | 122,016 | 1.00× |
-| **h2lean client** | 2.81 | 594,165 | 3.88× |
-| h2lean client freeze | 2.39 | 744,384 | 4.56× |
-| h2lean client batch | 2.99 | 597,248 | 3.65× |
-| h2lean client noreuse | 2.89 | 578,645 | 3.77× |
-| node client bigwin | 10.93 | 122,251 | 1.00× |
-| h2lean client bigwin | 2.87 | 580,448 | 3.80× |
-| faith client | 112.14 | 43,691 | 0.10× |
+| **node:http2 client** | 10.33 | 125,056 | 1.00× |
+| **h2lean client** | 2.79 | 596,277 | 3.70× |
+| h2lean client freeze | 2.38 | 742,400 | 4.35× |
+| h2lean client batch | 3.02 | 577,163 | 3.42× |
+| h2lean client noreuse | 2.80 | 593,120 | 3.69× |
+| node client bigwin | 10.35 | 125,323 | 1.00× |
+| h2lean client bigwin | 3.02 | 557,813 | 3.42× |
+| faith client | 111.89 | 43,322 | 0.09× |
 
 ### 16384 B response
 
 | Client | μs/req | req/s | μs/req vs node:http2 client |
 |---|--:|--:|--:|
-| **node:http2 client** | 19.37 | 67,412 | 1.00× |
-| **h2lean client** | 9.91 | 145,944 | 1.95× |
-| h2lean client freeze | 9.40 | 153,953 | 2.06× |
-| h2lean client batch | 9.56 | 147,852 | 2.03× |
-| h2lean client noreuse | 10.44 | 139,630 | 1.85× |
-| node client bigwin | 15.66 | 78,823 | 1.24× |
-| h2lean client bigwin | 7.72 | 186,648 | 2.51× |
-| faith client | 145.67 | 31,106 | 0.13× |
+| **node:http2 client** | 18.69 | 69,950 | 1.00× |
+| **h2lean client** | 9.73 | 146,780 | 1.92× |
+| h2lean client freeze | 8.70 | 156,447 | 2.15× |
+| h2lean client batch | 9.52 | 147,964 | 1.96× |
+| h2lean client noreuse | 10.84 | 134,227 | 1.72× |
+| node client bigwin | 15.69 | 79,720 | 1.19× |
+| h2lean client bigwin | 7.71 | 182,601 | 2.42× |
+| faith client | 144.99 | 31,193 | 0.13× |
 
 ### 262144 B response
 
 | Client | μs/req | req/s | μs/req vs node:http2 client |
 |---|--:|--:|--:|
-| **node:http2 client** | 105.93 | 11,714 | 1.00× |
-| **h2lean client** | 99.93 | 14,741 | 1.06× |
-| h2lean client freeze | 99.16 | 15,019 | 1.07× |
-| h2lean client batch | 100.48 | 15,712 | 1.05× |
-| h2lean client noreuse | 97.17 | 15,232 | 1.09× |
-| node client bigwin | 85.36 | 15,469 | 1.24× |
-| h2lean client bigwin | 79.33 | 18,177 | 1.34× |
-| faith client | 661.69 | 6,278 | 0.16× |
+| **node:http2 client** | 110.20 | 11,638 | 1.00× |
+| **h2lean client** | 92.30 | 15,733 | 1.19× |
+| node client bigwin | 81.76 | 16,725 | 1.35× |
+| h2lean client bigwin | 74.59 | 20,207 | 1.48× |
+| h2lean client ephemeral | 48.01 | 21,621 | 2.30× |
+| faith client | 655.18 | 6,386 | 0.17× |
 
 ### Why higher req/s can come with higher μs/req
 

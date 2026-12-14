@@ -18,12 +18,16 @@
 // h2c prior knowledge, so it alone runs over TLS+ALPN and its cpuPerReq includes
 // the TLS record protection the h2c arms never pay (arms.js has the full list).
 //
-// Three extra h2lean arms are real-world variants of the default one: `freeze`
+// Four extra h2lean arms are real-world variants of the default one: `freeze`
 // reuses a frozen request-header object (outbound block-cache hits), `batch`
-// passes `batchNextTick: true` to connect(), and `noreuse` passes
-// `reuseBuffers: false` to disable staging-buffer recycling. Each changes one
+// passes `batchNextTick: true` to connect(), `noreuse` passes
+// `reuseBuffers: false` to disable staging-buffer recycling, and `ephemeral`
+// passes `ephemeralBuffers: true` to borrow one slab per session. Each changes one
 // knob, so a delta against `h2lean client` is attributable; the default arm
-// stays unfrozen.
+// stays unfrozen. The freeze/batch/noreuse arms run only at 0 and 16 kB and the
+// ephemeral arm only at 256 kB (`onlyBodies` in arms.js); `armsFor(n)` below filters
+// the run loop and the summary per body, so an arm skipped at a payload never
+// contributes an empty (NaN) median.
 //
 //   node bench/client/matrix.js --rounds=3 --duration=6
 //   node bench/client/matrix.js --rounds=1 --duration=3   # quick smoke
@@ -35,6 +39,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const ARMS = require('./arms');
+
+// Per-body restriction from arms.js: an arm without `onlyBodies` runs at every
+// payload, one with it only at the listed sizes. Used in the run loop and in the
+// summary, so a skipped arm never contributes an empty (NaN) median.
+const armsFor = (n) => Object.keys(ARMS).filter((a) => !ARMS[a].onlyBodies || ARMS[a].onlyBodies.includes(n));
 
 const opt = Object.fromEntries(process.argv.slice(2).map((a) => {
   const m = /^--([^=]+)=(.*)$/.exec(a);
@@ -71,7 +80,7 @@ console.log(`paired client benchmark: ${Object.keys(ARMS).join(' vs ')}` +
 
 for (const body of bodies) {
   for (let r = 0; r < rounds; r++) {
-    const order = Object.keys(ARMS);
+    const order = armsFor(body);
     if (r % 2 === 1) {
       order.reverse();
     } // reverse the arm list on odd rounds (ABBA-style interleaving)
@@ -126,7 +135,7 @@ fs.writeFileSync(path.join(__dirname, '..', '..', 'out', 'client-raw.json'),
 console.log('\nbody        arm              node us/req   arm us/req   cpu ratio (node/arm)  verdict');
 for (const n of bodies) {
   const base = agg[BASELINE][n];
-  for (const a of Object.keys(ARMS)) {
+  for (const a of armsFor(n)) {
     if (a === BASELINE) {
       continue;
     }
