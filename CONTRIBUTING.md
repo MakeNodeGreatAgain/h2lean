@@ -311,7 +311,12 @@ The convention in one paragraph: the paired matrix is the unit of proof; every c
   in the gaps between majors — the broken http2 `server.close()` on 20/22 (#57611), the
   synchronous-throw request on those lines versus the deferred error on 24+
   (`test/node-version.js`), a client session that only self-closes on 24+ and keeps its
-  socket open below. The CI matrix runs exactly 22/24/26; a change that is green there and
+  socket open below. The CI matrix runs exactly the pinned binaries, 22.24.0 / 24.24.0 /
+  26.15.0 — `setup-node` must not be handed a bare major: it resolves to the patch cached
+  in the runner image, and an older patch can carry bundled verdicts the pins do not hold
+  on (measured: 22.23.5 / 24.22.3 / 26.13.1 never submit the deferred RST_STREAM, and
+  24.22.3 answers COMPRESSION_ERROR where the gate expects FRAME_SIZE_ERROR). A suite
+  re-pin bumps the workflow matrix in the same commit. A change that is green there and
   red here wastes the round trip, and a hang costs the CI suite two minutes per affected
   file.
 * `CHANGELOG.md` is the user-facing history, reverse chronological, Keep-a-Changelog
