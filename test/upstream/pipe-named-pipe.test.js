@@ -19,6 +19,13 @@
 // with an empty body, 'stream:end' precedes the response, and the written file
 // is exactly 262144 bytes, matching the source. No errors appear on either
 // side; h2lean measured the same facts.
+//
+// The destination's 'finish' is a disk-write-versus-wire race against the
+// response round trip, not a protocol fact: the response arrives first on an
+// idle machine, and under a loaded full-suite run the 256 KiB write completed
+// first (measured both ways on the same binary). Its position is therefore not
+// asserted; that it happens is what the poll below waits for, and
+// `sizes.written` is only read from it.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -44,7 +51,6 @@ async function arm(impl) {
     facts.events.push('stream');
     const dest = fs.createWriteStream(dst);
     dest.on('finish', () => {
-      facts.events.push('dest:finish');
       facts.sizes.written = fs.statSync(dst).size;
     });
     dest.on('error', (err) => facts.errors.push(`dest:${err.code || err.message}`));
@@ -107,7 +113,7 @@ async function arm(impl) {
       const timer = setTimeout(resolve, 6000);
       timer.unref();
       const poll = setInterval(() => {
-        if (facts.events.includes('dest:finish')) {
+        if (facts.sizes.written !== undefined) {
           clearInterval(poll);
           clearTimeout(timer);
           resolve();
@@ -134,7 +140,7 @@ test('upstream pipe over a named pipe: the piped body is written in full', async
   const ours = await arm(h2lean);
   const expected = {
     events: [
-      'stream', 'file:end', 'stream:end', 'response:200', 'req:end', 'req:close', 'dest:finish'
+      'stream', 'file:end', 'stream:end', 'response:200', 'req:end', 'req:close'
     ],
     errors: [],
     sizes: { source: SIZE, responseBody: 0, written: SIZE },
