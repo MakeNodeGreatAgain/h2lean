@@ -405,9 +405,9 @@ const anchors = [
     file: 'lib/server/Http2ServerSession.js',
     what: 'the same, once the stream has left the table: the id ended in this read is still remembered',
     from: '      if (sid <= this._maxGoneSid && this._ended.has(sid)) {\n'
-      + "        this._fatal(STREAM_CLOSED, 'DATA after the peer ended the stream');",
+      + '        this._fatalDataAfterEos(sid);',
     to: '      if (false) {\n'
-      + "        this._fatal(STREAM_CLOSED, 'DATA after the peer ended the stream');"
+      + '        this._fatalDataAfterEos(sid);'
   },
   {
     file: 'lib/server/Http2ServerSession.js',

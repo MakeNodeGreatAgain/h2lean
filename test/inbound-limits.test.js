@@ -882,8 +882,9 @@ test('DATA and HEADERS after the peer\'s END_STREAM end the connection with STRE
     // reaches the socket, so a frame inside the ONE coalesced write below still sees it (measured
     // 8/8 GOAWAY; the same two frames one per write flip node to silence because the answer has by
     // then destroyed the record -- which is why the write is coalesced, the only fixed-answer form).
-    // Whether h2lean's own response escapes in front of the GOAWAY is write timing (the queued-answer
-    // divergence at the end of this file), so the verdict is pinned per stack rather than compared.
+    // On a DATA frame h2lean now discards the same staged answer and refusal node drops
+    // before its GOAWAY (the DATA path shares the fatal-data helper), so node v26's verdict
+    // is the same on both stacks. Older majors answer INTERNAL_ERROR for this shape.
     const closedError = async (label, frames) => {
       const send = (sock) => sock.write(Buffer.concat(frames));
       const node = await once(nodeHttp2, undefined, true, send);
@@ -892,7 +893,7 @@ test('DATA and HEADERS after the peer\'s END_STREAM end the connection with STRE
       const nodeCode = node.verdict.replace(/^ANSWERED /, '');
       assert.ok(nodeCode === 'GOAWAY(STREAM_CLOSED)' || nodeCode === 'GOAWAY(INTERNAL_ERROR)',
         `node: ${label} -> ${node.verdict}`);
-      assert.strictEqual(ours.verdict, 'ANSWERED GOAWAY(STREAM_CLOSED)',
+      assert.strictEqual(ours.verdict, 'GOAWAY(STREAM_CLOSED)',
         `h2lean: ${label} -> ${ours.verdict}, node ${node.verdict}`);
     };
     await closedError('HEADERS|END_STREAM answered, then DATA', [

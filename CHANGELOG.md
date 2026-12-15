@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.28]
+### Fixed
+- Server-side inbound errors now match node's transcripts for three request shapes (measured on live node v26.15.0 against a raw peer, pinned in `test/request-body-fatal-shapes.test.js`). A body short of its `content-length` reports `ERR_HTTP2_STREAM_ERROR "Stream closed with error code NGHTTP2_PROTOCOL_ERROR"` before `close`; a body past the promise sends `GOAWAY(INTERNAL_ERROR)` with no debug data and `ERR_HTTP2_ERROR "Protocol error"` (`errno` -505) on both stream and session; `HEADERS|END_STREAM` followed by `DATA` in one write sends only `GOAWAY(STREAM_CLOSED)` with nghttp2's `"DATA: stream in half-closed(remote)"` debug, discards the staged answer and refusal, and reports the same `ERR_HTTP2_ERROR` on both objects with `rstCode=2`. Sources: `nghttp2_http.c:521-530,537-548`, `nghttp2_session.c:5325,5342-5354`, `node_http2.cc:1050-1077,1227-1279`, `internal/http2/core.js:912-915,2621`, `internal/http2/util.js:873-880`, `internal/errors.js:1346`. The `GOAWAY(INTERNAL_ERROR)` verdict pins in `test/inbound-limits.test.js` are unchanged; the closed-shape verdict now matches node's without the staged answer.
+
 ## [0.24.27]
 ### Fixed
 - A client response with `:status` 204 now drops `content-length: 0` from the object handed to `'response'`, matching node (measured on live node v26.15.0 against a raw peer: 204 GET/HEAD with CL=0 and 204 without CL expose only `:status`, while 304 and 200 keep `content-length: '0'`). nghttp2_http.c:348-362 returns `NGHTTP2_ERR_REMOVE_HTTP_HEADER` for that one case; node's header callback never sees the field. Pinned in `test/client/client-204-headers.test.js`.
