@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.9] - 2026-12-15
+### Fixed
+- A `socket.destroy()` in the application's own `'secureConnection'` listener no longer attaches a session. h2lean used to serve every frame the peer had already buffered on the destroyed socket (2/2 and 3/3 requests measured) where node v26.15.0 serves none; the guard sits at the single attach point, so both the h2 and the other-ALPN branch are covered. Attaching to a socket the caller already destroyed (CVE-2026-144283).
+
 ## [0.24.8] - 2026-12-15
 ### Fixed
 - An `ArrayBufferView` that is not a `Buffer` — an offset `Uint8Array`, a `DataView` — no longer breaks the write path: an unwrapped view ≥ 32 octets used to reach `src.copy()` in the frame writer and throw `TypeError: src.copy is not a function` from `req.write()` and `res.end()`, where node v26.15.0 rebases the view into a Buffer before queueing (`internal/streams/writable.js`, `writeOrBuffer()`; measured on both roles, 48 octets delivered in every node arm). One shared coercion helper on `lib/Http2Stream.js` covers both halves; pinned differentially for offset `Uint8Array`, `DataView` and `Uint16Array` (raw octets, not element values, on both stacks).
