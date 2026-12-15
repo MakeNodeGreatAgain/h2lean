@@ -7,7 +7,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { HTTP1_FALLBACK_CREATION_KEEPALIVE } = require('./node-version');
+const { HTTP1_FALLBACK_CREATION_KEEPALIVE, HTTP1_FALLBACK_REQUEST_TIMEOUTS } =
+  require('./node-version');
 const tls = require('node:tls');
 const http = require('node:http');
 const http2 = require('node:http2');
@@ -451,5 +452,93 @@ test('keepAliveTimeout reaches the HTTP/1 fallback at creation and after it', as
     }
     assert.deepStrictEqual(ours, node, via);
     assert.deepStrictEqual(node, { assigned: 1234, wire: 'timeout=1' }, via);
+  }
+});
+// The two request deadlines are checked by http.Server's checkConnections() timer, which
+// reads the fields live on every tick (internal/http/server.js). Pin that tick small in
+// http1Options so a sub-second deadline is visible without waiting for the 30 s default;
+// http1Options is the bag both stacks forward to HTTP/1.
+const HTTP1_TIMEOUT_VALUE = 400;
+function h1TimeoutRaw(port, field) {
+  return new Promise((resolve) => {
+    const sock = tls.connect({
+      host: '127.0.0.1', port, rejectUnauthorized: false, ALPNProtocols: ['http/1.1']
+    });
+    let raw = '';
+    let t0 = null;
+    let elapsed = null;
+    let settled = false;
+    const timer = setTimeout(finish, 2000);
+    function finish() {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      sock.destroy();
+      const line = /^HTTP\/1\.1 (\d+)/m.exec(raw);
+      resolve({ status: line ? line[1] : null, elapsed });
+    }
+    sock.on('error', () => {});
+    sock.on('data', (d) => {
+      raw += d.toString('latin1');
+      if (elapsed === null && raw.includes('HTTP/1.1 408')) {
+        elapsed = Date.now() - t0;
+      }
+    });
+    sock.on('close', finish);
+    sock.on('secure', () => {
+      t0 = Date.now();
+      if (field === 'headersTimeout') {
+        sock.write('GET /slow HTTP/1.1\r\nHost: x\r\nX-Part: abc');
+      } else {
+        sock.write('POST /slow HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n0123456789');
+      }
+    });
+  });
+}
+async function timeoutRun(impl, field, via) {
+  const { key, cert } = certificates();
+  const opts = { key, cert, allowHTTP1: true,
+    http1Options: { connectionsCheckingInterval: 50 } };
+  if (via === 'creation') {
+    opts[field] = HTTP1_TIMEOUT_VALUE;
+  }
+  // Never answer: a completed response takes the socket out of the checker's active list
+  // and the keep-alive deadline closes it long before requestTimeout can be observed.
+  const srv = impl.createSecureServer(opts, () => {});
+  if (via === 'assignment') {
+    srv[field] = HTTP1_TIMEOUT_VALUE;
+    if (field === 'requestTimeout') {
+      // ConnectionsList swaps the two values, so a lone assignment is governed by the
+      // default 60 s headersTimeout. Lower both to keep node's measured deadline sub-second.
+      srv.headersTimeout = HTTP1_TIMEOUT_VALUE;
+    }
+  }
+  const port = await listen(srv);
+  const wire = await h1TimeoutRaw(port, field);
+  await closeServer(srv);
+  return wire;
+}
+test('headersTimeout and requestTimeout reach the HTTP/1 fallback', async () => {
+  for (const field of ['headersTimeout', 'requestTimeout']) {
+    for (const via of ['assignment', 'creation']) {
+      const node = await timeoutRun(http2, field, via);
+      const ours = await timeoutRun(h2lean, field, via);
+      const where = `${field}/${via}`;
+      if (!HTTP1_FALLBACK_REQUEST_TIMEOUTS) {
+        // node 22 ignores both fields on the HTTP/1 side however they are set; h2lean
+        // follows the 24/26 behaviour on every major.
+        assert.strictEqual(node.status, null, where);
+        assert.strictEqual(ours.status, '408', where);
+        continue;
+      }
+      assert.strictEqual(node.status, '408', where);
+      assert.ok(node.elapsed >= HTTP1_TIMEOUT_VALUE - 20 &&
+                node.elapsed <= HTTP1_TIMEOUT_VALUE + 700, `${where}: node ${node.elapsed} ms`);
+      assert.strictEqual(ours.status, node.status, where);
+      assert.ok(ours.elapsed !== null && Math.abs(ours.elapsed - node.elapsed) <= 300,
+        `${where}: node ${node.elapsed} ms, h2lean ${ours.elapsed} ms`);
+    }
   }
 });

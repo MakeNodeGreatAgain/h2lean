@@ -96,6 +96,12 @@ const STALLED_WRITE_READS =
 // undefined, no Keep-Alive header). The after-creation assignment reaches the fallback
 // on every version. h2lean follows 24/26 on every major.
 const HTTP1_FALLBACK_CREATION_KEEPALIVE = NODE_MAJOR >= 24;
+// headersTimeout/requestTimeout reach the HTTP/1 fallback from 24 on, at creation AND after
+// assignment. Measured on live 22.24.0: neither field produced a 408 for a stalled request
+// with a top-level value, a later assignment or an http1Options value (the field itself was
+// set on the h2 server after assignment, but HTTP/1 never read it); 24.24.0 and 26.15.0
+// answer 408 at the configured deadline in every one of those cases. h2lean follows 24/26.
+const HTTP1_FALLBACK_REQUEST_TIMEOUTS = NODE_MAJOR >= 24;
 
 // A sync session.destroy() inside the in-flight write batch: node 24.24.0's nghttp2
 // drops the queued HEADERS+DATA and leaves only GOAWAY(last=1, code=0); 22.24.0 and
@@ -119,5 +125,6 @@ module.exports = {
   STALLED_WRITE_READS,
   DEFERRED_RST_ON_DESTROY,
   HTTP1_FALLBACK_CREATION_KEEPALIVE,
+  HTTP1_FALLBACK_REQUEST_TIMEOUTS,
   SYNC_DESTROY_DROPS_QUEUED
 };
