@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.27]
+### Fixed
+- A client response with `:status` 204 now drops `content-length: 0` from the object handed to `'response'`, matching node (measured on live node v26.15.0 against a raw peer: 204 GET/HEAD with CL=0 and 204 without CL expose only `:status`, while 304 and 200 keep `content-length: '0'`). nghttp2_http.c:348-362 returns `NGHTTP2_ERR_REMOVE_HTTP_HEADER` for that one case; node's header callback never sees the field. Pinned in `test/client/client-204-headers.test.js`.
+
 ## [0.24.26]
 ### Fixed
 - Informational 1xx responses now emit `continue` first and without arguments, and the `headers` event carries the frame flags and the flat field list as its third argument, matching node's `handleHeaderContinue` listener order (measured on live node v26.15.0; pinned in `test/client/client-1xx-event-order.test.js` for 100→200, repeated 100s and 100+DATA). Sending-side 1xx was already at parity.
