@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.17] - 2026-12-15
+### Changed
+- Sub-frame `WINDOW_UPDATE` credit no longer wakes one DATA frame per octet (CVE-2019-9511, GHSA-89fc-749h-w2fj). Measured on live node v26.15.0 and h2lean: 100 credits of +1 against a 200000-octet answer produce 101 one-octet DATA frames on both stacks; nghttp2 has no lower floor, so h2lean now deliberately diverges (DIVERGENCES.md §42): credit below half the peer's `SETTINGS_MAX_FRAME_SIZE` accumulates and wakes on the shared clock, with a one-half-frame tail carve-out so small honest windows still finish; a client with a 16K window and 8K increments receives everything without stall. Only the wake moves — `_sendWin` and every octet sent still agree with the credit.
+
 ## [0.24.16] - 2026-12-15
 ### Fixed
 - The content-length refusal now exempts the messages that carry no content by definition, each pinned by measurement against node v26.15.0: a HEAD response and a 304 with a promise end cleanly (`response`, `end`, `close rstCode` 0), a `content-length` on a 1xx block is refused before any informational event is emitted, and 204 is NOT exempt — a nonzero promise on a 204 is a stream PROTOCOL_ERROR on node too (the measurement, not the status class, decides the check).

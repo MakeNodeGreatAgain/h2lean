@@ -39,10 +39,12 @@ peer state, and work done per frame that a peer controls.
 No limit here was invented. Each one was **read out of the nghttp2 that node ships or
 measured against a live `node:http2` server**, so that a peer's budget against node is
 its budget against h2lean. Changing a value means changing it to node's, and a value that
-was measured is pinned by a test that fails when the guard is removed. The one deliberate
-exception is `maxSessionMemory`: h2lean charges the JS bytes it actually holds, because
-it has no nghttp2 C++ objects whose `sizeof()` could be modelled. The reason and the
-consequence are pinned in DIVERGENCES.md §23 and in the row below.
+was measured is pinned by a test that fails when the guard is removed. Two deliberate
+exceptions are documented instead of hidden. `maxSessionMemory`: h2lean charges the JS
+bytes it actually holds, because it has no nghttp2 C++ objects whose `sizeof()` could be
+modelled (DIVERGENCES.md §23). The outbound wake step below: node itself has no floor on
+the size of a DATA frame, so there is no node value to copy; h2lean adds one against
+CVE-2019-9511 and records the difference in DIVERGENCES.md §42.
 
 | limit | value | what it bounds |
 |---|---|---|
@@ -59,6 +61,7 @@ consequence are pinned in DIVERGENCES.md §23 and in the row below.
 | `VALID_NAMES_MAX` / `MAX_SHAPES` | 1024 / 128 | the header-name cache and the inbound shape cache, both reachable from peer input |
 | `VALID_VALUE_MAX` / `VALID_VALUE_MAX_LEN` | 1024 entries of at most 512 octets, in each of the four inbound validator sets | the peer-supplied strings remembered once they have passed validation (`TOKEN_RE`, `SCHEME_RE`, `AUTHORITY_RE`, the inbound name pair). The length cap is what stops a legal ~100 KiB authority from being retained for the life of the process; a longer string still validates, it is simply not remembered |
 | connection-window credit step | half of the connection's effective receive window (65 535 by default, or `connectionWindowSize`) | how often a `WINDOW_UPDATE` on stream 0 goes out. Node's nghttp2 lets the window run down to half before releasing anything (measured on a 640 KiB upload with `tools/probe-conn-credit.js`: 32 768 by default, and 524 288 with the option at 1 048 576); crediting every consumed octet instead floods the wire with frames a peer never asked for |
+| outbound wake step (CVE-2019-9511) | half of the peer's `SETTINGS_MAX_FRAME_SIZE` — 8192 octets with RFC 9113 §5.2.1's 2^14 default; sub-threshold credit wakes on the next ~1 s expiry of the shared clock in `lib/fast-timer.js`, except when at most one half-frame of the answer is left (small, honest windows then finish at once) | window tickling: a stream-level `WINDOW_UPDATE(+1)` must not cost a DATA frame and a flush each. `nghttp2_session_next_data_read` is `min(window, maxFrameSize)` with no lower floor, and RFC 9113 §5.2.1/§6.9 require neither a floor nor a rate limit, so this is a deliberate divergence from node, not a copied limit: measured on v26.15.0, 100 `+1` credits produced 101 one-octet DATA frames on both node and h2lean, with no GOAWAY or RST. Only the wake is paced — the octets stay credited in `_sendWin` and are sent in full. Source: GHSA-89fc-749h-w2fj (1-byte-chunk CPU/memory exhaustion). Pinned in `test/window-tickle.test.js`; DIVERGENCES.md §42 |
 | `maxSessionInvalidFrames` | 1000 (nghttp2 `kSessionMaxInvalidFrames`) | the HTTP-messaging refusals (a bad request field list, a trailer block without END_STREAM) are counted instead of being free: the first limit+1 are refused per stream, the next closes the connection with GOAWAY(INTERNAL_ERROR) and no debug data (node's `OnInvalidFrame`, measured on a live node 26 server). Immediate protocol violations (a frame on stream 0 that names none, padding rules, idle-stream frames) are not counted — they are fatal on the first one, as on node |
 | `maxSessionRejectedStreams` | 100 (nghttp2 `kSessionMaxRejectedStreams`) | streams refused due to concurrency/hold/header-size limits; GOAWAY(PROTOCOL_ERROR) when the peer has been refused this many times |
 | `maxOutstandingPings` | 10 (node `initializeOptions`) | **outbound queue** of unanswered PING frames in `_pingQ`; when the queue is full `ping()` calls the callback synchronously with `ERR_HTTP2_PING_CANCEL` and returns `false`, and the refused ping is not sent (measured on v26.12.1) |

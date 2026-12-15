@@ -667,3 +667,42 @@ the socket and reuses that bare host in `${options.servername || host}:${port}`.
 component of the target URI (RFC 3986 §3.2), where an IP-literal host is
 bracketed. node's unbracketed value contradicts that MUST, so parity is
 deliberately not kept here.
+
+### 42. Window tickling: node sends one DATA octet per `WINDOW_UPDATE(+1)`, h2lean waits for a wake step
+
+**Scenario.** A client advertises `SETTINGS_INITIAL_WINDOW_SIZE=1`, requests a
+200 000-octet resource and returns one octet of credit per DATA frame it receives
+(`out/probe-window-tickle.js`). The same guard applies to a client's request body
+when a server credits it one octet at a time.
+
+**Node** (measured on a live v26.15.0 server and client stack). 100 `+1` credits
+produce 101 DATA frames of one octet each, no GOAWAY and no RST_STREAM;
+`nghttp2_session_next_data_read` is `min(window, maxFrameSize)` and has no lower
+floor. The described attack is CVE-2019-9511 / GHSA-89fc-749h-w2fj: a peer that
+manipulates the window makes the sender queue data in 1-byte chunks, spending
+excess CPU and memory. RFC 9113 §5.2.1 and §6.9 require neither a minimum DATA
+size nor a limit on the frequency of WINDOW_UPDATE; `+1` is legal.
+
+**h2lean.** Credit is still added octet by octet to `_sendWin` and the byte
+accounting is unchanged, but a stream whose answer (or request body) is parked is
+woken only when the accumulated increment reaches half of the peer's
+`SETTINGS_MAX_FRAME_SIZE` (8192 with RFC 9113 §5.2.1's 2^14 default), or on the
+next ~1 s expiry of the shared clock in `lib/fast-timer.js`. One carve-out keeps
+a legitimate small window alive: when no more than one half-frame of the answer
+is parked, a tiny credit wakes at once, because the cost left is one frame, not
+an unbounded sequence of them. With paced `+1` credits the probe sends four
+one-octet DATA frames in four seconds instead of one hundred; with all 100
+credits in one burst the same 100 octets leave in a single DATA frame after the
+clock tick. A client with a small but honest window (16 KiB, 8 KiB increments)
+reaches the step on every increment and receives all 200 000 octets without
+waiting for a tick; a 16-octet window answering 271 octets finishes without one
+either (the upstream window-size port).
+
+**Status.** Deliberately different. There is no node value to copy — the
+floor does not exist in nghttp2 — and matching node would keep the attack.
+The step is the project's existing half-window credit cadence tied to a wire
+constant from RFC 9113 §5.2.1 rather than an invented number, and the clock
+fallback keeps a sub-threshold peer from stalling forever. The trade-off is
+that a peer crediting a few octets at a time is served no more often than once
+per clock expiry. Pinned in `test/window-tickle.test.js` and in SECURITY.md's
+limits table.
