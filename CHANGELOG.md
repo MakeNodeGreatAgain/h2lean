@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.10] - 2026-12-15
+### Fixed
+- `server.keepAliveTimeout` assigned after `createServer`/`createSecureServer` now reaches the embedded HTTP/1 fallback server. Measured with `allowHTTP1`: h2lean carried 5000 / `Keep-Alive: timeout=5` and closed the idle socket at 6000 ms where node v26.15.0 carried 1234 / `timeout=1` / 2234 ms. A top-level creation-time value flows through too, with `http1Options` winning, matching node's `storeHTTPOptions()` merge; the property is proxied to the fallback server once, so a later assignment changes what HTTP/1 uses.
+
 ## [0.24.9] - 2026-12-15
 ### Fixed
 - A `socket.destroy()` in the application's own `'secureConnection'` listener no longer attaches a session. h2lean used to serve every frame the peer had already buffered on the destroyed socket (2/2 and 3/3 requests measured) where node v26.15.0 serves none; the guard sits at the single attach point, so both the h2 and the other-ALPN branch are covered. Attaching to a socket the caller already destroyed (CVE-2026-144283).

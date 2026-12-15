@@ -373,3 +373,72 @@ test('allowHTTP1 lets the handshake negotiate http/1.1', async () => {
   assert.strictEqual(node.alpn, 'http/1.1');
   assert.strictEqual(node.statusLine, 'HTTP/1.1 200 OK');
 });
+
+// One keep-alive response over TLS/1.1, stopped as soon as the body arrives. node
+// renders the live server.keepAliveTimeout as `Keep-Alive: timeout=<whole seconds>`,
+// so the wire value shows which number the HTTP/1 side used without waiting for the
+// idle socket to time out.
+function h1KeepAliveRaw(port) {
+  return new Promise((resolve, reject) => {
+    const sock = tls.connect({
+      host: '127.0.0.1', port, rejectUnauthorized: false, ALPNProtocols: ['http/1.1']
+    });
+    let raw = '';
+    let done = false;
+    const timer = setTimeout(finish, 2000);
+    function finish() {
+      if (done) {
+        return;
+      }
+      done = true;
+      clearTimeout(timer);
+      sock.destroy();
+      resolve(raw);
+    }
+    sock.on('error', (err) => {
+      if (!done) {
+        done = true;
+        clearTimeout(timer);
+        reject(err);
+      }
+    });
+    sock.on('data', (d) => {
+      raw += d.toString('latin1');
+      if (raw.includes('\r\n\r\nok')) {
+        finish();
+      }
+    });
+    sock.on('secure', () => {
+      sock.write('GET /keepalive HTTP/1.1\r\nHost: x\r\n\r\n');
+    });
+  });
+}
+
+async function keepAliveTimeoutRun(impl, via) {
+  const { key, cert } = certificates();
+  const opts = { key, cert, allowHTTP1: true };
+  if (via === 'creation') {
+    opts.keepAliveTimeout = 1234;
+  }
+  const srv = impl.createSecureServer(opts, (req, res) => {
+    res.end('ok');
+  });
+  if (via === 'assignment') {
+    srv.keepAliveTimeout = 1234;
+  }
+  const assigned = srv.keepAliveTimeout;
+  const port = await listen(srv);
+  const raw = await h1KeepAliveRaw(port);
+  await closeServer(srv);
+  const header = /^keep-alive:\s*(.*)$/im.exec(raw);
+  return { assigned, wire: header ? header[1] : null };
+}
+
+test('keepAliveTimeout reaches the HTTP/1 fallback at creation and after it', async () => {
+  for (const via of ['assignment', 'creation']) {
+    const node = await keepAliveTimeoutRun(http2, via);
+    const ours = await keepAliveTimeoutRun(h2lean, via);
+    assert.deepStrictEqual(ours, node, via);
+    assert.deepStrictEqual(node, { assigned: 1234, wire: 'timeout=1' }, via);
+  }
+});
