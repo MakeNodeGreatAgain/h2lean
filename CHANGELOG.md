@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.26]
+### Fixed
+- Informational 1xx responses now emit `continue` first and without arguments, and the `headers` event carries the frame flags and the flat field list as its third argument, matching node's `handleHeaderContinue` listener order (measured on live node v26.15.0; pinned in `test/client/client-1xx-event-order.test.js` for 100→200, repeated 100s and 100+DATA). Sending-side 1xx was already at parity.
+
 ## [0.24.25] - 2026-12-15
 ### Fixed
 - `createSecureServer({ allowHTTP1: true })` now refuses invalid top-level HTTP/1 options with node's own codes and wording instead of silently accepting them. node's `Http2SecureServer` calls `storeHTTPOptions()` with `{ ...options, ...options.http1Options }` (`internal/http2/core.js`) on 24/26; h2lean's embedded fallback received only the deprecated class names and three timeouts. A 249-case probe against live node v26.15.0 found 3 remaining gaps — top-level `maxHeaderSize` `'abc'`/`-1` and `connectionsCheckingInterval` `'abc'` — and 12 further names `storeHTTPOptions()` reads (`IncomingMessage`, `ServerResponse`, `maxHeaderSize`, `optimizeEmptyRequests`, `insecureHTTPParser`, `httpValidation`, `keepAliveTimeoutBuffer`, `connectionsCheckingInterval`, `requireHostHeader`, `joinDuplicateHeaders`, `rejectNonStandardBodyWrites`, `shouldUpgradeCallback`). All 15 names now reach the embedded `http.Server` constructor, with `http1Options` still winning, so type/range errors and the `httpValidation`/`insecureHTTPParser` conflict come out of node's constructor verbatim — no hand-written validator. node's post-validation replacement of `shouldUpgradeCallback` with its `listenerCount('upgrade')` check is mirrored; the h2c path is untouched (`Http2Server` never calls `storeHTTPOptions()`). Differential pin: `test/allow-http1.test.js`; node 20/22 gated as in the timeout test.
