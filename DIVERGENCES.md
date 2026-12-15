@@ -821,3 +821,48 @@ can feed without a stream; nghttp2 charges other suspicious events (empty DATA w
 END_STREAM, some ALTSVC/ORIGIN and PRIORITY_UPDATE cases) too, but those are either
 already fatal here or masked by the existing invalid-frame cap. Recorded in SECURITY.md's
 limits table. By maintainer decision.
+
+### 46. A garbage HTTP/1 preface on the h2c server: the GOAWAY code, not the message
+
+**Scenario.** A raw TCP peer sends an HTTP/1.1 request (`GET / HTTP/1.1`, headers,
+blank line) to an h2c server of either stack.
+
+**Node** (measured on v26.15.0, `out/probe-doc19-21.js`, and 3/3 rounds in
+`out/probe-fb-h2c.js`). Its `SETTINGS` is followed by one
+`GOAWAY(last=0, code=2 INTERNAL_ERROR)` with empty debug data, and the server error is
+`ERR_HTTP2_ERROR "Received bad client magic byte string"`.
+
+**h2lean.** The same transcript with one difference: the GOAWAY carries `code=1
+PROTOCOL_ERROR`. The error class, code and message are identical.
+
+**Status.** Keep h2lean's code. RFC 9113 §3.4: "Clients and servers MUST treat an
+invalid connection preface as a connection error of type PROTOCOL_ERROR" — node's
+INTERNAL_ERROR deviates from the MUST, h2lean does not. The client-side mirror of this
+scenario (an h2 client against an HTTP/1 server) is entry 2, where h2lean is the looser
+one; the two directions are independent seams. The code is wire-visible only to a peer
+that sent garbage, so no differential pin exists; recorded here as the decision.
+
+### 47. The server refuses to send a payload a bodyless status promised — h2lean stays stricter
+
+**Scenario.** A server application declares a payload on a bodyless status and writes a
+body: compat `writeHead(304|204, { 'content-length': '5' })` + `write`/`end('hello')`, or
+the stream-API `respond()` equivalent.
+
+**Node** (measured on v26.15.0, `out/probe-304-server-send.js`, both stacks in one
+session). The compat API silently drops the body and puts `HEADERS(END_STREAM)` with
+`content-length: 5` on the wire — a frame whose promise and payload disagree, which
+node's own receiver (nghttp2 `nghttp2_http.c`) refuses with a session error (see entry
+44/commit 4082a9c's receive-side rule). The stream API sends the same `HEADERS(END_STREAM)`
+and errors the subsequent write with `ERR_STREAM_WRITE_AFTER_END`, `rstCode` 0. A
+`content-length: 0` on 304 goes out as declared on both stacks.
+
+**h2lean.** Throws `ERR_HTTP2_PAYLOAD_FORBIDDEN` ("response with 304/204 status must not
+declare a payload") at `writeHead`/`respond`, before any octet leaves, in both APIs; the
+stream closes with `rstCode` 8 after the throw and nothing reaches the wire.
+
+**Status.** Keep. This is the deliberate divergence in the safe direction of entry 19
+(h2lean stricter than node at encode time): node's sender and node's receiver cannot
+agree with each other on this frame, so a node server sending it interoperates only with
+receivers that are *looser* than node — exactly the request-smuggling surface the
+receive-side rule closes. The receive path is node parity (commit 4082a9c); the send path
+stays strict. By maintainer decision, recorded as such.
