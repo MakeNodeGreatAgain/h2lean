@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.8] - 2026-12-15
+### Fixed
+- An `ArrayBufferView` that is not a `Buffer` — an offset `Uint8Array`, a `DataView` — no longer breaks the write path: an unwrapped view ≥ 32 octets used to reach `src.copy()` in the frame writer and throw `TypeError: src.copy is not a function` from `req.write()` and `res.end()`, where node v26.15.0 rebases the view into a Buffer before queueing (`internal/streams/writable.js`, `writeOrBuffer()`; measured on both roles, 48 octets delivered in every node arm). One shared coercion helper on `lib/Http2Stream.js` covers both halves; pinned differentially for offset `Uint8Array`, `DataView` and `Uint16Array` (raw octets, not element values, on both stacks).
+
 ## [0.24.7] - 2026-12-13
 ### Changed
 - Documentation close-out of the session refactor: the earlier "deliberately not a base class" decision on `lib/Http2Session.js` is revoked and the file is now the documented base class of both session state machines (`Http2Session extends EventEmitter`). The header comments of `Http2Session.js` and of both session files were rewritten to state the new arrangement — shared fields, the inbound frame-delivery path, the outbound write path and the peer-SETTINGS skeleton on the base; role-specific state and field order kept around `super()`; teardown, GOAWAY, flow-control credit and the divergent purge/window-update paths stay in the subclasses. `AGENTS.md` §4 layout entries and the §5 shape-cache reference were updated to match. Comment-only change in `lib/`; no code, wire or API change.

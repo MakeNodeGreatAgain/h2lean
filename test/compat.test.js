@@ -101,6 +101,25 @@ test('a request body is readable as a stream and matches node', async () => {
   assert.strictEqual(ours.log[0].length, payload.length);
 });
 
+test('res.end() sends a bare ArrayBufferView as its own octets', async () => {
+  const backing = Buffer.from(`XXXX${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(2)}YYYY`);
+  const expected = backing.toString('latin1', 4, 4 + 52);
+  const views = [
+    new Uint8Array(backing.buffer, backing.byteOffset + 4, 52),
+    new DataView(backing.buffer, backing.byteOffset + 4, 52)
+  ];
+  const script = async (client) => (await request(client, GET)).body;
+  for (const view of views) {
+    const handler = (req, res) => {
+      res.end(view);
+    };
+    const native = await probe(nodeHttp2, handler, script);
+    const ours = await probe(h2lean, handler, script);
+    assert.strictEqual(native.result, expected, 'read off the running node binary');
+    assert.strictEqual(ours.result, native.result);
+  }
+});
+
 test('HEAD gets headers only, exactly like node', async () => {
   const handler = (req, res, log) => {
     log.push(req.method);
