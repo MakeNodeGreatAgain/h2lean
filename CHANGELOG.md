@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.19] - 2026-12-15
+### Fixed
+- A peer `RST_STREAM` in the same read batch now purges the answer that stream had already staged. node v26.15.0 emits no stream frames for a stream the peer reset before the send loop ran; h2lean let the staged HEADERS and DATA through after the RST (measured: HEADERS(1) + 30×1 KiB DATA echoed in the one write that carried the RST). The carve reuses the existing purge planners over the contiguous staging buffer; frames of other streams in the same batch are pinned to arrive.
+
 ## [0.24.18] - 2026-12-15
 ### Fixed
 - A destroyed client session releases its idle timer: `destroy()` now reports `timeout` 0 with no live handle, as node's `closeSession()` does (`internal/http2/core.js` calls `session.setTimeout(0)` before the destroyed flag and removes the `timeout` listeners; the server half already did). Measured over 1000 create/destroy cycles: h2lean used to leave 1101 live 5000 ms timers and 9.05 KiB of heap per session where node v26.15.0 leaves 0 timers and 0.31 KiB — the ~2.5 KiB figure in the upstream issue is from the broken v22/v24 binaries; after the fix 0 timers and 0.66 KiB.
