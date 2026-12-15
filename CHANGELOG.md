@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.15] - 2026-12-15
+### Fixed
+- A short response body is refused on the client like node's nghttp2: `RST_STREAM(PROTOCOL_ERROR)`, `ERR_HTTP2_STREAM_ERROR`, `close` with `rstCode` 1 and no `'end'`; `HEADERS` that promise a body and end the message on the spot never emit `'response'` (h2lean used to end the short stream cleanly — the promised length and the END_STREAM boundary disagreed and the receiver accepted it, the request-smuggling class). Measured against node v26.15.0 on both roles: the sending half is unchecked on either stack (a node server sends the same short answer with `rstCode` 0), so no outbound check was invented.
+
 ## [0.24.14] - 2026-12-15
 ### Changed
 - Inbound PING/SETTINGS floods are capped on both roles at 1000 queued, not-yet-written ACKs — node's own guard is nghttp2's `NGHTTP2_DEFAULT_MAX_OBQ_FLOOD_ITEM = 1000`, so this is parity, not divergence. Measured on live node v26.15.0: a burst of 999 passes and is fully ACKed, the 1000th closes the session with `GOAWAY(INTERNAL_ERROR)` and `ERR_HTTP2_ERROR "Flooding was detected in this HTTP/2 session, and it must be closed"` (errno −904, empty debug); paced floods keep their full cadence (10000 frames, every one ACKed). h2lean used to ACK 50000 frames without any reaction — CVE-2019-9512/9514 class.
