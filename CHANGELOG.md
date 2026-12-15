@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.11] - 2026-12-15
+### Fixed
+- Late DATA on a completed, reset or never-opened stream id now credits the client's connection window (RFC 7540 §6.9: a receiver MUST account every flow-controlled frame). node v26.15.0 answers 70000 late octets on a completed stream with two `WINDOW_UPDATE(0, +32768)`; h2lean answered with none, so a peer could drain the connection window against dead ids and stall every live stream.
+
 ## [0.24.10] - 2026-12-15
 ### Fixed
 - `server.keepAliveTimeout` assigned after `createServer`/`createSecureServer` now reaches the embedded HTTP/1 fallback server. Measured with `allowHTTP1`: h2lean carried 5000 / `Keep-Alive: timeout=5` and closed the idle socket at 6000 ms where node v26.15.0 carried 1234 / `timeout=1` / 2234 ms. A top-level creation-time value flows through too, with `http1Options` winning, matching node's `storeHTTPOptions()` merge; the property is proxied to the fallback server once, so a later assignment changes what HTTP/1 uses.

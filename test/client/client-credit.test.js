@@ -357,3 +357,37 @@ test('setLocalWindowSize decrease grants nothing and leaves the live window alon
     assert.strictEqual(sess._connRecvWin, 65535);
     sess.destroy();
   });
+
+// A peer may send DATA for a stream that is already gone (completed, reset, or never
+// opened). RFC 7540 6.9: the connection window must still be debited even though there
+// is no stream to hand the octets to. Measured on node v26.15.0: 70 000 octets of late
+// DATA on a completed request stream draw two WINDOW_UPDATE(0, +32768) and no GOAWAY.
+// Dropping the bytes without debiting lets a peer drain the connection window against
+// dead ids and leave every live stream waiting for credit that never comes.
+test('late DATA on a completed stream credits the connection window only', async () => {
+  const { sock, sess, stream, written } = await connected();
+  stream.resume();
+  sock.emit('data', frame(f.HEADERS, f.F_END_HEADERS | f.F_END_STREAM, 1, Buffer.from([0x88])));
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(sess._streams.has(1), false,
+    'the stream must be retired before the late octets arrive');
+  assert.deepStrictEqual(updates(transcript(written)), [], 'the response carries no credit');
+
+  // Two 32768-octet reads, the cadence node's half-window release uses on the wire.
+  sock.emit('data', data(1, [16384, 16384], 0x61));
+  assert.deepStrictEqual(updates(transcript(written)), ['0/32768']);
+  sock.emit('data', data(1, [16384, 16384], 0x62));
+  assert.deepStrictEqual(updates(transcript(written)), ['0/32768', '0/32768'],
+    'both updates name the connection, never the dead stream');
+
+  // The sub-step remainder is carried, as it is for live DATA; the peer still has credit.
+  sock.emit('data', data(1, [4464], 0x63));
+  assert.deepStrictEqual(updates(transcript(written)), ['0/32768', '0/32768']);
+  assert.strictEqual(sess._connRecvUsed, 4464, 'the remainder is owed, not lost');
+  assert.strictEqual(sess.state.localWindowSize, 65535 - 4464,
+    'the peer keeps a positive connection window after the late frames');
+  assert.strictEqual(sess._debt.length, 0, 'no dead stream entered the stream-credit list');
+  assert.strictEqual(sess._open, true, 'late DATA on a dead id is not a connection error');
+  sess.destroy();
+});
