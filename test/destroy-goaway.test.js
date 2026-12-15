@@ -8,6 +8,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { SYNC_DESTROY_DROPS_QUEUED } = require('./node-version');
 const net = require('node:net');
 const http2 = require('node:http2');
 const h2lean = require('../index');
@@ -128,10 +129,19 @@ for (const variant of [
 ]) {
   test(`final GOAWAY survives destroy (${variant.kind}${variant.delay ?? ''})`, async () => {
     const node = await transcript(http2, variant);
-    assert.deepStrictEqual(node, {
+    const FULL = {
       headers: 1, dataFrames: 4, dataBytes: 65535,
       goaways: ['last=1 code=0'], resets: 0
-    });
+    };
+    if (variant.kind === 'sync' && SYNC_DESTROY_DROPS_QUEUED) {
+      // node 24.24.0's nghttp2 drops the queued HEADERS+DATA on a sync destroy inside the
+      // in-flight batch and leaves only the GOAWAY (measured); 22 and 26 flush the queued
+      // answer. h2lean keeps the 26 shape on every binary, so its expectation never moves.
+      assert.deepStrictEqual(node, { ...FULL, headers: 0, dataFrames: 0, dataBytes: 0 });
+      assert.deepStrictEqual(await transcript(h2lean, variant), FULL);
+      return;
+    }
+    assert.deepStrictEqual(node, FULL);
     assert.deepStrictEqual(await transcript(h2lean, variant), node);
   });
 }

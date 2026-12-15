@@ -90,6 +90,19 @@ const DEFERRED_RST_ON_DESTROY =
 const STALLED_WRITE_READS =
   NODE_MAJOR >= 24 || (NODE_MAJOR === 22 && NODE_MINOR >= 24);
 
+// A top-level creation-time keepAliveTimeout reaches node's embedded HTTP/1 fallback
+// (the assigned field and `Keep-Alive: timeout=1`) from 24 on; 22.24.0 leaves the
+// fallback at its defaults for a creation-time value (measured: srv.keepAliveTimeout
+// undefined, no Keep-Alive header). The after-creation assignment reaches the fallback
+// on every version. h2lean follows 24/26 on every major.
+const HTTP1_FALLBACK_CREATION_KEEPALIVE = NODE_MAJOR >= 24;
+
+// A sync session.destroy() inside the in-flight write batch: node 24.24.0's nghttp2
+// drops the queued HEADERS+DATA and leaves only GOAWAY(last=1, code=0); 22.24.0 and
+// 26.15.0 flush the queued answer before the GOAWAY (destroy-goaway.test.js, measured
+// on all three pinned binaries). h2lean always flushes (the 26 shape) on every major.
+const SYNC_DESTROY_DROPS_QUEUED = NODE_MAJOR === 24;
+
 module.exports = {
   NODE_MAJOR,
   DEFERRED_REQUEST_ERROR,
@@ -104,5 +117,7 @@ module.exports = {
   COMPOSE_24_SHAPE,
   CLOSE0_TEARS_DOWN,
   STALLED_WRITE_READS,
-  DEFERRED_RST_ON_DESTROY
+  DEFERRED_RST_ON_DESTROY,
+  HTTP1_FALLBACK_CREATION_KEEPALIVE,
+  SYNC_DESTROY_DROPS_QUEUED
 };

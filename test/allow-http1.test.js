@@ -7,6 +7,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { HTTP1_FALLBACK_CREATION_KEEPALIVE } = require('./node-version');
 const tls = require('node:tls');
 const http = require('node:http');
 const http2 = require('node:http2');
@@ -438,6 +439,16 @@ test('keepAliveTimeout reaches the HTTP/1 fallback at creation and after it', as
   for (const via of ['assignment', 'creation']) {
     const node = await keepAliveTimeoutRun(http2, via);
     const ours = await keepAliveTimeoutRun(h2lean, via);
+    if (via === 'creation' && !HTTP1_FALLBACK_CREATION_KEEPALIVE) {
+      // node 22 predates the storeHTTPOptions propagation of a top-level creation-time
+      // keepAliveTimeout into the embedded HTTP/1 server (measured 22.24.0: the field is
+      // undefined and no Keep-Alive header goes out); the after-creation assignment
+      // reaches the fallback on every version, and 24/26 carry the creation value.
+      // h2lean follows 24/26 on every binary, so its expectation never moves.
+      assert.deepStrictEqual(node, { assigned: undefined, wire: null }, via);
+      assert.deepStrictEqual(ours, { assigned: 1234, wire: 'timeout=1' }, via);
+      continue;
+    }
     assert.deepStrictEqual(ours, node, via);
     assert.deepStrictEqual(node, { assigned: 1234, wire: 'timeout=1' }, via);
   }
