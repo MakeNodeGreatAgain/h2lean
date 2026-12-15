@@ -785,3 +785,39 @@ so there is no legal split and the only compliant answer is to refuse. The
 observable differences from node are the two `'origin'` events where node would
 have sent one aborting frame, and a synchronous `TypeError` where node aborts.
 By maintainer decision. Recorded in SECURITY.md's limits table.
+
+### 45. Validly ignored PRIORITY and unknown frames are no longer free
+
+**Scenario.** A raw TCP peer sends unknown extension frames (type `0xBF`) or deprecated
+PRIORITY frames (RFC 9113 §5.5/§6.3) to a live session that has no streams to answer.
+`tools/probe-glitch.js` binary-searches the smallest count that makes the peer close,
+on both the client and the server side of both stacks.
+
+**Node** (measured on v26.15.0, both roles and both classes). The 10000 discarded frames
+are silently ignored; the 10001st inside one clock second ends the session with
+`GOAWAY(last=0, code=11)`, empty debug data, `ERR_HTTP2_ERROR "Protocol error"` with
+errno -505 and `error` → `close` on the session. No local `'goaway'` event is emitted:
+node emits that event on receipt only. A burst crossing a second boundary can trip a
+little later, up to 330 frames per additional elapsed second. The transcript is
+identical for the client and the server session.
+
+**h2lean.** Before this change the same 12000 frames left both sessions open: the frames
+were discarded as RFC 9113 §5.5 requires, but nothing counted the work. The shared
+`_chargeGlitch()` bucket in `lib/Http2Session.js` now charges each discarded PRIORITY
+and unknown-type frame on both roles. Its numbers and second-granular refill are
+nghttp2's, and the fatal hook sends the node transcript above. The existing
+`maxSessionInvalidFrames` cap is not involved: it counts frames refused for HTTP
+messaging, not frames validly ignored. `test/glitch-limiter.test.js` pins the node
+transcript for both roles and classes and checks the refill white-box.
+
+**Status.** Parity, not a new divergence. RFC 9113 §5.5 makes the discard mandatory;
+nghttp2 1.71 adds a role-independent rate limiter over the discarded work
+(`session_update_glitch_ratelim()` in `lib/nghttp2_session.c`, defaults
+`NGHTTP2_DEFAULT_GLITCH_BURST = 10000` / `_RATE = 330` in `lib/nghttp2_session.h:106-107`,
+with `nghttp2_ratelim_update()` applying the gain per elapsed integer second). node does
+not disable the limiter for either role, so copying it closes a per-frame DoS gap rather
+than making h2lean stricter than node. The implementation covers the two classes a peer
+can feed without a stream; nghttp2 charges other suspicious events (empty DATA without
+END_STREAM, some ALTSVC/ORIGIN and PRIORITY_UPDATE cases) too, but those are either
+already fatal here or masked by the existing invalid-frame cap. Recorded in SECURITY.md's
+limits table. By maintainer decision.

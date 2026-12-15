@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.22] - 2026-12-15
+### Fixed
+- Validly ignored frames are no longer free: both sessions now charge deprecated PRIORITY frames and unknown extension types to a shared glitch bucket (burst 10000, 330 tokens per elapsed integer second, nghttp2 1.71's `session_update_glitch_ratelim`), ending the session with `GOAWAY(ENHANCE_YOUR_CALM)` and `ERR_HTTP2_ERROR "Protocol error"` (errno -505) when it empties. Measured on live node v26.15.0 with `tools/probe-glitch.js`: the 10001st discarded frame inside one clock second is fatal on both the server and the client session, with empty GOAWAY debug and `error` → `close`, and the earlier 10000 are silently ignored. h2lean stayed open after 12000 before the fix. Parity with node's nghttp2, not a new divergence (DIVERGENCES.md §45); the existing invalid-frame cap counts a different class of frame. Pinned in `test/glitch-limiter.test.js`.
+
 ## [0.24.21] - 2026-12-15
 ### Fixed
 - Outbound `origin()`/`altsvc()` frames now respect the peer's `SETTINGS_MAX_FRAME_SIZE` (RFC 7540 §4.1). A list of 1366 ten-octet origins used to leave as one 16392-octet ORIGIN against the default 16384, which node's `nghttp2_submit_origin` rejects with a process abort; it now goes out as 16380 + 12, split at entry boundaries so a node client unions both frames (RFC 8336 §2.2). One ALTSVC record cannot be split (RFC 7838 §4), so one larger than the peer's frame size throws `ERR_HTTP2_ALTSVC_LENGTH` instead of aborting; an ORIGIN entry too large to stand alone throws `ERR_HTTP2_ORIGIN_LENGTH`. Measured before/after against a raw peer at 16380/16384/16392 and at 8000/8001 with the public `remoteSettings` field set white-box (RFC 9113 §6.5.2 forbids a wire value below 16384 on both stacks). CVE-2026-123828; decision and node abort recorded in DIVERGENCES.md §44 and SECURITY.md.
