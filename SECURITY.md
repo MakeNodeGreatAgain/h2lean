@@ -101,7 +101,11 @@ nobody reads therefore applies backpressure to the sender instead of buffering h
   checked against the DATA that follows (RFC 9113 8.1.1, RFC 9110 8.6): a body that runs past
   the promise ends the connection, one that falls short of it ends the stream, and a promise
   carried by a HEADERS frame that already ends the message is refused before the application
-  sees the stream.
+  sees the stream. On the client receive path the status is checked too (RFC 9110 6.4.1):
+  `expect_response_body()` in nghttp2_http.c excludes 1xx, 204 and 304, so any DATA on such a
+  response is a session fatal with `GOAWAY(INTERNAL_ERROR)` and `ERR_HTTP2_ERROR` on node
+  v26.15.0, while a nonzero promise on 204 is refused at HEADERS with
+  `RST_STREAM(PROTOCOL_ERROR)`. Pinned in `test/client/client-bodyless-body.test.js`.
 * A trailer block must arrive with `END_STREAM` (RFC 9113 8.1) — otherwise the stream is reset
   and the connection lives.
 * Frame-state rules are enforced, not assumed (RFC 9113 5.1, 6.4, 6.5, 6.7, 6.9): a connection
