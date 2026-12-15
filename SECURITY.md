@@ -39,12 +39,14 @@ peer state, and work done per frame that a peer controls.
 No limit here was invented. Each one was **read out of the nghttp2 that node ships or
 measured against a live `node:http2` server**, so that a peer's budget against node is
 its budget against h2lean. Changing a value means changing it to node's, and a value that
-was measured is pinned by a test that fails when the guard is removed. Two deliberate
+was measured is pinned by a test that fails when the guard is removed. Three deliberate
 exceptions are documented instead of hidden. `maxSessionMemory`: h2lean charges the JS
 bytes it actually holds, because it has no nghttp2 C++ objects whose `sizeof()` could be
 modelled (DIVERGENCES.md §23). The outbound wake step below: node itself has no floor on
 the size of a DATA frame, so there is no node value to copy; h2lean adds one against
-CVE-2019-9511 and records the difference in DIVERGENCES.md §42.
+CVE-2019-9511 and records the difference in DIVERGENCES.md §42. The client reset budget
+below: node's client has none at all, so h2lean adds the nghttp2 server-style budget on
+the client too and records the difference in DIVERGENCES.md §43.
 
 | limit | value | what it bounds |
 |---|---|---|
@@ -53,7 +55,7 @@ CVE-2019-9511 and records the difference in DIVERGENCES.md §42.
 | `maxHeaderListPairs` | 128 fields by default (node `kDefaultMaxHeaderListPairs`) | the number of fields in one decoded header block, pseudo-headers counted; informational 1xx blocks do not accumulate into the final block and trailers are checked as their own block. Over the cap the stream is refused with `RST_STREAM(ENHANCE_YOUR_CALM)` and the application sees `ERR_HTTP2_STREAM_ERROR` ("Stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM"); no GOAWAY, the connection stays up. Measured on v26.12.1 on both the server and the client session |
 | `MAX_CONTINUATIONS` | 8 | one field block spread over unbounded CONTINUATION frames (CVE-2024-28182) → `GOAWAY(INTERNAL_ERROR)` |
 | `MAX_SETTINGS_ENTRIES` / `maxSettings` | 32 entries by default; the option clamps a finite number to at least 1 and every other value keeps the default (node reads it without creation-time validation) | a SETTINGS frame with an unbounded number of entries, the one frame the size limit does not cover (CVE-2020-11080) → `GOAWAY(ENHANCE_YOUR_CALM)`. A refused block produces no `remoteSettings` event and no ACK (measured on v26.12.1) |
-| `RST_BURST` / `RST_RATE` | 1000 burst, 33 per elapsed second | rapid-reset (CVE-2023-44487): a peer opening and resetting streams to make us allocate per stream → `GOAWAY(INTERNAL_ERROR)` |
+| `RST_BURST` / `RST_RATE` (server and client) | 1000 burst, 33 per elapsed second | rapid-reset (CVE-2023-44487): a peer opening and resetting streams to make us allocate per stream → `GOAWAY(INTERNAL_ERROR)`. One bucket per connection, charged for each **inbound** RST_STREAM before the stream is looked up; resets this side sends (cancelling our own requests, rejecting a push) are not charged. On the server the numbers are node's, measured at the 1000/1001 boundary. On the **client** node v26.15.0 has no limit at all: 3000 resets in 16 ms drew no GOAWAY, error or close. h2lean applies the same bucket there and closes with the same fatal — a deliberate divergence, not a copied node limit (DIVERGENCES.md §43); RFC 7540 §6.4 prescribes no reset rate |
 | `MAX_LITERAL` | 1 MiB per name or value | one HPACK literal the decoder has to buffer → `GOAWAY(COMPRESSION_ERROR)` |
 | `MAX_OUT_BATCH` | 256 KiB per session | outbound staging that grows without bound while a peer stops reading |
 | `STREAM_HOLD_CHARGE` (parked-body ceiling = `maxSessionMemory`) | 1 KiB per parked stream; the ceiling is the session's `maxSessionMemory` (10 decimal MB by default) | unbounded live streams when a peer floods HEADERS and never returns flow-control credit; answered per stream with `RST_STREAM(REFUSED_STREAM)`, the connection stays up. nghttp2 charges queued outbound bytes against the same budget (`node_http2.cc` `DoWrite` / `CanAddStream`), so the ceiling tracks `maxSessionMemory` rather than a fixed size; measured against a live v26.12.1 server |

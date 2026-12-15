@@ -706,3 +706,37 @@ fallback keeps a sub-threshold peer from stalling forever. The trade-off is
 that a peer crediting a few octets at a time is served no more often than once
 per clock expiry. Pinned in `test/window-tickle.test.js` and in SECURITY.md's
 limits table.
+
+### 43. Client rapid reset: node's client has no budget, h2lean closes on the 1001st reset
+
+**Scenario.** A hostile server answers every client request with `RST_STREAM(CANCEL)`
+as soon as the HEADERS arrive. The client pays a stream allocation, an object teardown
+and an application error for each 13-octet frame; no stream stays open long enough for
+the concurrency limit to bind. This is the client-side half of CVE-2023-44487.
+
+**Node** (measured on a live v26.15.0 client against a raw frame-decoding peer).
+3000 requests answered by 3000 resets in 16 ms produced no GOAWAY on the wire, no
+session `error`, no session `close` and no RST_STREAM from the client: the client has
+no inbound reset budget. The same node server *does* have nghttp2's budget: 1000
+resets are served and the 1001st draws GOAWAY(INTERNAL_ERROR).
+
+**h2lean.** The server already matched that budget (`RST_BURST` 1000, `RST_RATE` 33
+per elapsed second, one token per inbound RST_STREAM). The same state and charge now
+live in the shared base (`lib/Http2Session.js`, `_chargeRst`) and the client's
+`_onRst` charges the frame before looking up the stream. The 1001st reset sends
+GOAWAY(last=0, code=INTERNAL_ERROR, debug="RST_STREAM: too many resets in a short
+period") and destroys the session with `ERR_HTTP2_ERROR`, the same fatal shape the
+server path uses. A full bucket of 1000 leaves the session usable; resets this client
+sends itself go through `rstStream()`, never `_onRst`, and are not charged, so
+cancelling requests and rejecting pushes cannot trip the guard. Pinned in
+`test/client/client-rst-flood.test.js`, with the node and h2lean server budgets in
+`test/rst-flood.test.js`.
+
+**Status.** Deliberately different, by maintainer decision. RFC 7540 §6.4 defines
+RST_STREAM's payload, state transitions and per-frame errors, and §5.4.1 allows an
+endpoint to end a connection at any time; neither prescribes a reset rate, so there
+is no node value to copy on the client. The burst and rate are nghttp2's own
+mitigation numbers (v1.57.0, `session_update_stream_reset_ratelim()` in
+`lib/nghttp2_session.c`), already used by h2lean's server; reusing them on the client
+bounds work a hostile server can impose without throttling ordinary load shedding
+or push rejection. Recorded in SECURITY.md's limits table.

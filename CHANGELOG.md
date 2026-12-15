@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.20] - 2026-12-15
+### Changed
+- The client now caps inbound RST_STREAM floods with the server's existing bucket semantics (burst 1000, rate 33/s; the 1001st reset is fatal with `GOAWAY(INTERNAL_ERROR)`, debug `RST_STREAM: too many resets in a short period`). Measured: node v26.15.0 accepts 3000 resets in 16 ms with no GOAWAY, error or close, so this is a deliberate divergence (DIVERGENCES.md §43) against the CVE-2023-44487 client-side class; the client's own resets do not charge the bucket, and a load-shedding peer under the burst keeps working.
+
 ## [0.24.19] - 2026-12-15
 ### Fixed
 - A peer `RST_STREAM` in the same read batch now purges the answer that stream had already staged. node v26.15.0 emits no stream frames for a stream the peer reset before the send loop ran; h2lean let the staged HEADERS and DATA through after the RST (measured: HEADERS(1) + 30×1 KiB DATA echoed in the one write that carried the RST). The carve reuses the existing purge planners over the contiguous staging buffer; frames of other streams in the same batch are pinned to arrive.

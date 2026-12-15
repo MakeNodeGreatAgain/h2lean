@@ -357,8 +357,8 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'RST_STREAM never names stream 0',
-    from: '    this._rstTokens--;\n\n    if (sid === 0) {\n      // RFC 9113 6.4: RST_STREAM always applies to a stream; 0 is invalid. Node\n      // (h2spec http2/6.4): GOAWAY(PROTOCOL_ERROR), not a reset of nothing.\n      this._fatal(PROTOCOL_ERROR, \'RST_STREAM with stream id 0\');\n      return;\n    }',
-    to: '    this._rstTokens--;\n\n    if (false) {\n      this._fatal(PROTOCOL_ERROR, \'RST_STREAM with stream id 0\');\n      return;\n    }'
+    from: '    if (sid === 0) {\n      // RFC 9113 6.4: RST_STREAM always applies to a stream; 0 is invalid. Node\n      // (h2spec http2/6.4): GOAWAY(PROTOCOL_ERROR), not a reset of nothing.\n      this._fatal(PROTOCOL_ERROR, \'RST_STREAM with stream id 0\');\n      return;\n    }',
+    to: '    if (false) {\n      this._fatal(PROTOCOL_ERROR, \'RST_STREAM with stream id 0\');\n      return;\n    }'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
