@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.16] - 2026-12-15
+### Fixed
+- The content-length refusal now exempts the messages that carry no content by definition, each pinned by measurement against node v26.15.0: a HEAD response and a 304 with a promise end cleanly (`response`, `end`, `close rstCode` 0), a `content-length` on a 1xx block is refused before any informational event is emitted, and 204 is NOT exempt — a nonzero promise on a 204 is a stream PROTOCOL_ERROR on node too (the measurement, not the status class, decides the check).
+
 ## [0.24.15] - 2026-12-15
 ### Fixed
 - A short response body is refused on the client like node's nghttp2: `RST_STREAM(PROTOCOL_ERROR)`, `ERR_HTTP2_STREAM_ERROR`, `close` with `rstCode` 1 and no `'end'`; `HEADERS` that promise a body and end the message on the spot never emit `'response'` (h2lean used to end the short stream cleanly — the promised length and the END_STREAM boundary disagreed and the receiver accepted it, the request-smuggling class). Measured against node v26.15.0 on both roles: the sending half is unchecked on either stack (a node server sends the same short answer with `rstCode` 0), so no outbound check was invented.

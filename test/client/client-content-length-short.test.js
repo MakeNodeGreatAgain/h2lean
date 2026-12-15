@@ -6,6 +6,11 @@
 //    RST_STREAM(PROTOCOL_ERROR) and its stream reports rstCode 1. The session stays up.
 //  * END_STREAM on the response HEADERS with the promise unmet: no 'response' at all,
 //    just error and close. The same per-stream code on the wire.
+// RFC 9110 6.4.1 bodyless messages are a different verdict, also measured against a raw
+// peer and a live node server: a HEAD response and a 304 are exempt from the check even
+// with a promise of 100 and no body (clean response, end, close 0); a 204 is NOT exempt
+// (a nonzero promise is the same stream PROTOCOL_ERROR); a content-length on a 1xx block
+// is refused before any informational event.
 // A matching body ends cleanly on both stacks. The sending half is not checked by node
 // (a node server happily sends the short answer), so the server role is not in scope here.
 'use strict';
@@ -16,11 +21,16 @@ const http2 = require('node:http2');
 const h2lean = require('../../index');
 const f = require('../../lib/frames');
 
-// :status 200 (static 8) then a literal 'content-length' (static 28) with a two-digit
-// value. Hardcoded HPACK octets keep the peer independent of either stack under test.
-function responseHeaders(value) {
-  const v = Buffer.from(value, 'latin1');
-  return Buffer.concat([Buffer.from([0x88, 0x1f, 0x0d, v.length]), v]);
+// :status as a literal with the indexed name (static 8), then a literal 'content-length'
+// (static 28). Hardcoded HPACK octets keep the peer independent of either stack under test.
+function responseHeaders(status, cl) {
+  const s = Buffer.from(status, 'latin1');
+  const out = [Buffer.from([0x08, s.length]), s];
+  if (cl !== undefined) {
+    const v = Buffer.from(cl, 'latin1');
+    out.push(Buffer.from([0x1f, 0x0d, v.length]), v);
+  }
+  return Buffer.concat(out);
 }
 
 function frame(type, flags, sid, payload) {
@@ -31,13 +41,20 @@ function frame(type, flags, sid, payload) {
 
 // answer() is the peer's whole response; rst codes the client sends back are recorded.
 function answer(shape) {
-  const h = frame(f.HEADERS, f.F_END_HEADERS | (shape.headersEnd ? f.F_END_STREAM : 0),
-    1, responseHeaders(shape.cl));
-  if (shape.headersEnd) {
-    return [h];
+  const out = [];
+  if (shape.info !== undefined) {
+    out.push(frame(f.HEADERS, f.F_END_HEADERS, 1,
+      responseHeaders(shape.info, shape.infoCl)));
   }
-  const body = Buffer.from(shape.body, 'latin1');
-  return [h, frame(f.DATA, f.F_END_STREAM, 1, body)];
+  const headersEnd = shape.headersEnd === true || shape.body === undefined;
+  const h = frame(f.HEADERS, f.F_END_HEADERS | (headersEnd ? f.F_END_STREAM : 0),
+    1, responseHeaders(shape.status || '200', shape.cl));
+  out.push(h);
+  if (!headersEnd) {
+    const body = Buffer.from(shape.body, 'latin1');
+    out.push(frame(f.DATA, f.F_END_STREAM, 1, body));
+  }
+  return out;
 }
 
 function rawServer(frames) {
@@ -89,7 +106,9 @@ async function run(impl, shape) {
     const events = [];
     const sess = impl.connect(`http://127.0.0.1:${srv.address().port}`);
     sess.on('error', () => {});
-    const req = sess.request({ ':path': '/' });
+    const req = sess.request({ ':path': '/', ':method': shape.method || 'GET' });
+    req.on('headers', () => events.push('headers'));
+    req.on('continue', () => events.push('continue'));
     req.on('response', () => events.push('response'));
     req.on('data', (c) => events.push(`data ${c.length}`));
     req.on('end', () => events.push('end'));
@@ -131,15 +150,28 @@ const expected = {
   short: ['response', 'data 5', 'error ERR_HTTP2_STREAM_ERROR', 'close 1',
     'wire rst 1'],
   headersEnd: ['error ERR_HTTP2_STREAM_ERROR', 'close 1', 'wire rst 1'],
-  match: ['response', 'data 5', 'end', 'close 0']
+  match: ['response', 'data 5', 'end', 'close 0'],
+  head: ['response', 'end', 'close 0'],
+  noContent0: ['response', 'end', 'close 0'],
+  noContentPromise: ['error ERR_HTTP2_STREAM_ERROR', 'close 1', 'wire rst 1'],
+  notModified: ['response', 'end', 'close 0'],
+  infoContentLength: ['error ERR_HTTP2_STREAM_ERROR', 'close 1', 'wire rst 1']
 };
 
-test('a short body is a per-stream protocol error on the client', async () => {
-  for (const [name, shape] of Object.entries({
-    short: { cl: '10', body: '12345' },
-    headersEnd: { cl: '10', headersEnd: true },
-    match: { cl: '5', body: '12345' }
-  })) {
+// Every transcript above was read off a live node client for this exact wire shape.
+const shapes = {
+  short: { cl: '10', body: '12345' },
+  headersEnd: { cl: '10', headersEnd: true },
+  match: { cl: '5', body: '12345' },
+  head: { method: 'HEAD', cl: '100' },
+  noContent0: { status: '204', cl: '0' },
+  noContentPromise: { status: '204', cl: '100' },
+  notModified: { status: '304', cl: '100' },
+  infoContentLength: { info: '100', infoCl: '100', cl: '100' }
+};
+
+test('content-length and END_STREAM are checked on the client, with bodyless exemptions', async () => {
+  for (const [name, shape] of Object.entries(shapes)) {
     const native = await run(http2, shape);
     assert.deepStrictEqual(native, expected[name], `node ${name}`);
     const ours = await run(h2lean, shape);
