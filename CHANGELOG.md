@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.14] - 2026-12-15
+### Changed
+- Inbound PING/SETTINGS floods are capped on both roles at 1000 queued, not-yet-written ACKs — node's own guard is nghttp2's `NGHTTP2_DEFAULT_MAX_OBQ_FLOOD_ITEM = 1000`, so this is parity, not divergence. Measured on live node v26.15.0: a burst of 999 passes and is fully ACKed, the 1000th closes the session with `GOAWAY(INTERNAL_ERROR)` and `ERR_HTTP2_ERROR "Flooding was detected in this HTTP/2 session, and it must be closed"` (errno −904, empty debug); paced floods keep their full cadence (10000 frames, every one ACKed). h2lean used to ACK 50000 frames without any reaction — CVE-2019-9512/9514 class.
+
 ## [0.24.13] - 2026-12-15
 ### Fixed
 - A synchronous `session.destroy()` inside an in-flight write batch no longer loses the final GOAWAY. Measured against node v26.15.0 on a 1 MiB answer destroyed in the same tick: HEADERS + 4 DATA (65535 octets) + `GOAWAY(last=1, code=0)`, no RST; h2lean staged that GOAWAY behind the batch and `_writePending()` purged it once `_open` went false. The destroy path now writes it straight to the socket, as `_fatal` already does; on a real transport the verdicts match. Upstream's synthetic held-write-callback shape keeps node's nghttp2 suppression against h2lean's delivery (DIVERGENCES.md §33 updated).
