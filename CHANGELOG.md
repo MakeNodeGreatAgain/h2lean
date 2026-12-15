@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.12] - 2026-12-15
+### Changed
+- The default `:authority` for an IPv6-literal URL is bracketed: `[::1]:<port>`, per RFC 9113 §8.3.1 (MUST) and RFC 3986 §3.2. Measured against live node v26.15.0, which sends `::1:<port>` unbracketed for the same URL — the divergence is deliberate (DIVERGENCES.md §41); an explicitly bracketed `servername` and IPv4 names are unchanged.
+
 ## [0.24.11] - 2026-12-15
 ### Fixed
 - Late DATA on a completed, reset or never-opened stream id now credits the client's connection window (RFC 7540 §6.9: a receiver MUST account every flow-controlled frame). node v26.15.0 answers 70000 late octets on a completed stream with two `WINDOW_UPDATE(0, +32768)`; h2lean answered with none, so a peer could drain the connection window against dead ids and stall every live stream.

@@ -644,3 +644,21 @@ h2lean's result is the one node produces once the handle exists. Pre-existing:
 this divergence was present before the grant fix of entry 39 and was not
 introduced by it. Applications that need node's exact timing can defer the call
 to `'connect'`, which both stacks accept identically.
+
+### 41. IPv6-literal default `:authority`: node unbracketed, h2lean bracketed
+
+**Scenario.** `connect('http://[::1]:<port>')` without an application-supplied
+`:authority` on the request.
+
+**Node** (measured against a live v26.15.0 server). The request arrives with
+`:authority` `::1:<port>`: `internal/http2/core.js` strips the URL's brackets for
+the socket and reuses that bare host in `${options.servername || host}:${port}`.
+
+**h2lean.** The same URL sends `[::1]:<port>`; an explicitly bracketed
+`servername` is left as supplied and IPv4 names are unchanged. Pinned in
+`test/client/client-authority.test.js`, which measures both arms against one server.
+
+**Status.** Fixed per RFC 9113 §8.3.1 (MUST): `:authority` conveys the authority
+component of the target URI (RFC 3986 §3.2), where an IP-literal host is
+bracketed. node's unbracketed value contradicts that MUST, so parity is
+deliberately not kept here.
