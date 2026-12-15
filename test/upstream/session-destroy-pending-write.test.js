@@ -25,9 +25,10 @@
 // records 'socket.finish' then 'close', and only an error from REFUSED_STREAM is emitted
 // on the session. The socket receives two frames: a SETTINGS (type 4, no ACK) and a
 // SETTINGS ACK (type 4, flag 1), both length 0; zero GOAWAY frames. h2lean agrees on the
-// synchronous destroy, the stream and session errors for REFUSED_STREAM, and frame finish;
-// it writes only the initial SETTINGS. The missing SETTINGS ACK is the remaining
-// KNOWN DIVERGENCE, recorded below.
+// synchronous destroy and the stream and session errors for REFUSED_STREAM, but writes its
+// final destroy GOAWAY straight to the socket even with this held write callback (h2lean
+// hands batches to the socket synchronously; node's nghttp2 drops the GOAWAY when its write
+// is in progress). The missing SETTINGS ACK is the remaining KNOWN DIVERGENCE, recorded below.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -160,16 +161,17 @@ test('upstream session-destroy-pending-write: node flushes settings, no GOAWAY',
 test('upstream session-destroy-pending-write: h2lean transcript', async () => {
   for (const [code, deferDestroy] of COMBINATIONS) {
     const ours = await arm(h2lean, code, deferDestroy);
-    // KNOWN DIVERGENCE: only the initial SETTINGS is written; node also writes a
-    // SETTINGS ACK. The error verdicts now agree with node on both arms.
+    // KNOWN DIVERGENCE: node also writes a SETTINGS ACK, and its nghttp2 suppresses
+    // the destroy GOAWAY behind the held write callback; h2lean's synchronous socket
+    // write delivers it, as on a real transport. The error verdicts agree on both arms.
     assert.deepStrictEqual(ours, {
       streamEvents: code === 0
         ? ['stream', 'close']
         : ['stream', 'error:ERR_HTTP2_SESSION_ERROR', 'close'],
       sessionEvents: ['socket.finish', 'close'],
       errors: code === 0 ? [] : ['session:ERR_HTTP2_SESSION_ERROR'],
-      goaways: [],
-      frames: [{ type: 4, flags: 0, length: 0 }],
+      goaways: [{ type: 7, flags: 0, length: 8 }],
+      frames: [{ type: 4, flags: 0, length: 0 }, { type: 7, flags: 0, length: 8 }],
       pendingWasFunction: true,
       sessionDestroyed: true
     }, `h2lean code=${code} defer=${deferDestroy}`);

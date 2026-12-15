@@ -106,8 +106,8 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'a goodbye that arrives from the peer is still answered with one of our own',
-    from: '    if (this._open && !this._goawaySent) {\n      this.sendGoaway(this._maxInboundSid, code);',
-    to: '    if (false && this._open) {\n      this.sendGoaway(this._maxInboundSid, code);'
+    from: '    if (this._open && !this._goawaySent) {\n      if (this._writing) {',
+    to: '    if (false && this._open) {\n      if (this._writing) {'
   },
   {
     file: 'lib/server/Http2ServerSession.js',

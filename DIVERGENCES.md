@@ -474,13 +474,18 @@ pending writes sends SETTINGS plus a SETTINGS ACK and raises
 `ERR_HTTP2_SESSION_ERROR / "frame larger than our advertised max frame size"`
 with 47-byte debug bytes (the last-stream id
 and code agree), and after a peer GOAWAY it closes the session and the stream; a
-destroy with pending writes sends only the initial SETTINGS and raises no error;
-the aborted file send reports `:status 200` and closes without an error. Both
-stacks write zero GOAWAYs in the pending-write shape — upstream's assertion of one
-is stale on v26.12.1.
+destroy with pending writes on a real transport sends SETTINGS, the final
+GOAWAY(last=1, code=0) and raises no REFUSED_STREAM error — the frames node
+v26.15.0 leaves (measured, sync destroy in the stream handler; the zero-GOAWAY
+verdict pinned before was stale on v26.12.1); the aborted file send reports
+`:status 200` and closes without an error.
 
-**Why no fix.** Recorded for a decision. The extra GOAWAY is the shared teardown
-shape of entry 2 and is not a separate patch.
+**Why no fix (remaining).** The real-transport half is closed: the destroy path
+writes its final GOAWAY straight to the socket, as `_fatal` already does. What
+remains is upstream's synthetic held-write-callback shape, where node's nghttp2
+suppresses the GOAWAY behind the write in progress and writes only SETTINGS plus
+its ACK, while h2lean's synchronous socket write delivers it — pinned with the
+measured verdicts in `session-destroy-pending-write.test.js`.
 
 ### 34. Object and state shapes visible through the public API
 

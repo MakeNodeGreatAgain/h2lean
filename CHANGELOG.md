@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.13] - 2026-12-15
+### Fixed
+- A synchronous `session.destroy()` inside an in-flight write batch no longer loses the final GOAWAY. Measured against node v26.15.0 on a 1 MiB answer destroyed in the same tick: HEADERS + 4 DATA (65535 octets) + `GOAWAY(last=1, code=0)`, no RST; h2lean staged that GOAWAY behind the batch and `_writePending()` purged it once `_open` went false. The destroy path now writes it straight to the socket, as `_fatal` already does; on a real transport the verdicts match. Upstream's synthetic held-write-callback shape keeps node's nghttp2 suppression against h2lean's delivery (DIVERGENCES.md §33 updated).
+
 ## [0.24.12] - 2026-12-15
 ### Changed
 - The default `:authority` for an IPv6-literal URL is bracketed: `[::1]:<port>`, per RFC 9113 §8.3.1 (MUST) and RFC 3986 §3.2. Measured against live node v26.15.0, which sends `::1:<port>` unbracketed for the same URL — the divergence is deliberate (DIVERGENCES.md §41); an explicitly bracketed `servername` and IPv4 names are unchanged.

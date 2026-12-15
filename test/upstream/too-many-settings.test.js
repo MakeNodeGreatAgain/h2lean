@@ -26,9 +26,9 @@
 // settings acknowledgements" and the client with ERR_HTTP2_SESSION_ERROR
 // "Session closed with error code 2". Client side: only the client errors, with
 // ERR_HTTP2_MAX_PENDING_SETTINGS_ACK and the same message. h2lean now enforces
-// the cap on both halves with the same error. On the client half the transcript
-// agrees; on the server half the peer sees a socket EPIPE instead of node's
-// session-error code 2 -- the server's GOAWAY races its teardown, pinned below.
+// the cap on both halves with the same error and, with the final destroy GOAWAY
+// written straight to the socket, the peer sees node's session-error code 2 on
+// both halves.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -121,13 +121,9 @@ test('upstream too-many-settings: the server cap is pinned from node', async () 
     pending: [true, true]
   }, 'the server-side refusal was read off the running node binary');
 
-  // KNOWN DIVERGENCE: the configured side now reports the same cap error as
-  // node, but h2lean's server teardown reaches the peer as an EPIPE before the
-  // GOAWAY(INTERNAL_ERROR) is read, where node's client reports session error 2.
-  assert.deepStrictEqual(ours, {
-    ...native,
-    errors: ['client:EPIPE/write EPIPE']
-  });
+  // The configured side reports the same cap error, and the final GOAWAY now
+  // reaches the client, so its verdict is node's session error code 2 as well.
+  assert.deepStrictEqual(ours, native);
 });
 
 test('upstream too-many-settings: the client cap is pinned from node', async () => {
