@@ -740,3 +740,48 @@ mitigation numbers (v1.57.0, `session_update_stream_reset_ratelim()` in
 `lib/nghttp2_session.c`), already used by h2lean's server; reusing them on the client
 bounds work a hostile server can impose without throttling ordinary load shedding
 or push rejection. Recorded in SECURITY.md's limits table.
+
+### 44. Outbound ORIGIN/ALTSVC beyond the peer's max_frame_size: node aborts, h2lean splits or refuses
+
+**Scenario.** An application calls `session.origin(...)` or `session.altsvc(alt, origin)`
+with an answer larger than the frame size the peer advertised in
+`SETTINGS_MAX_FRAME_SIZE`. A raw-h2c probe with the default 16384 and origins of ten
+octets each: 1365 origins produce a 16380-octet ORIGIN on both stacks; at 1366 the
+single payload would be 16392. For ALTSVC the same probe sets the public
+`session.remoteSettings.maxFrameSize` to 8000 and uses a record whose payload is
+8001 octets.
+
+**Node** (measured on a live v26.15.0 server and read out of its bundled source).
+The JS half caps `origin()` and `altsvc()` at `kMaxALTSVC = 2**14 - 2` on the sum of
+the origin and alt lengths (`internal/http2/core.js`, `ERR_HTTP2_ORIGIN_LENGTH` /
+`ERR_HTTP2_ALTSVC_LENGTH`, both `TypeError`). That check does not look at the peer's
+frame size: at 1366 origins the C++ `Http2Session::Origin` aborts the process on
+`CHECK_EQ(nghttp2_submit_origin(...) == 0)` (`src/node_http2.cc`, the assertion at
+line 3455). `Http2Session::AltSvc` has the same `CHECK_EQ(nghttp2_submit_altsvc(...) == 0)`.
+A peer cannot actually make either abort with a smaller `max_frame_size`: RFC 9113
+§6.5.2's 16384 floor is enforced inbound, and `SETTINGS_MAX_FRAME_SIZE=8000` draws
+`GOAWAY(PROTOCOL_ERROR)` on both stacks before any application call. Mutating the
+public `remoteSettings` object does not change nghttp2's internal frame size, so
+node still sends the 8001-octet ALTSVC in that white-box case.
+
+**h2lean.** Every outbound ORIGIN and ALTSVC frame is held to
+`remoteSettings.maxFrameSize`. `origin()` builds the same RFC 8336 length-prefixed
+list, then splits it at `Origin-Entry` boundaries: 1366 entries go out as 16380 +
+12, two 8191-octet entries as 8193 + 8193, and one 16382-octet entry as exactly
+16384. An entry that cannot fit on its own is refused with
+`ERR_HTTP2_ORIGIN_LENGTH` before any frame is sent. `altsvc()` is one record per
+frame and refuses an 8001-octet record with `ERR_HTTP2_ALTSVC_LENGTH` (the node JS
+class and code, with a message for this case) rather than aborting. Pinned in
+`test/altsvc-origin-frame-size.test.js`, which also drives both client roles from
+a raw peer and checks that a node client unions two ORIGIN frames.
+
+**Status.** RFC 7540 §4.1 says an endpoint MUST NOT send a frame larger than the
+peer's declared `SETTINGS_MAX_FRAME_SIZE`; keeping a 16392-octet answer on the wire
+is an interop and per-frame-DoS defect (CVE-2026-123828), so node's process abort
+is not a behaviour to copy. RFC 8336 §2.2 and its Appendix A make successive
+ORIGIN frames additive to the client's Origin Set, which is what makes the split
+compliant; RFC 7838 §4 gives a single ALTSVC frame one origin and one field value,
+so there is no legal split and the only compliant answer is to refuse. The
+observable differences from node are the two `'origin'` events where node would
+have sent one aborting frame, and a synchronous `TypeError` where node aborts.
+By maintainer decision. Recorded in SECURITY.md's limits table.
