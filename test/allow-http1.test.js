@@ -542,3 +542,70 @@ test('headersTimeout and requestTimeout reach the HTTP/1 fallback', async () => 
     }
   }
 });
+
+// node 24/26's Http2SecureServer hands storeHTTPOptions() the bag
+// { ...options, ...options.http1Options } (internal/http2/core.js), so every name it reads
+// is validated at creation with node's own codes and wording. Report a verdict, not the
+// error object: the same script runs on both arms and stays node's on every major.
+function creationVerdict(impl, options, factory) {
+  try {
+    (factory || impl.createSecureServer)(options, () => {});
+    return null;
+  } catch (err) {
+    return { code: err.code, message: err.message };
+  }
+}
+
+test('top-level HTTP/1 options reach the embedded http.Server validation', async () => {
+  const { key, cert } = certificates();
+  const cases = [
+    // The three remaining gaps, then every other name storeHTTPOptions() reads.
+    ['maxHeaderSize', 'abc'],
+    ['maxHeaderSize', -1],
+    ['optimizeEmptyRequests', 'abc'],
+    ['insecureHTTPParser', 'abc'],
+    ['httpValidation', 'bogus'],
+    ['httpValidation', 'strict', { insecureHTTPParser: true }],
+    ['keepAliveTimeoutBuffer', 'abc'],
+    ['connectionsCheckingInterval', 'abc'],
+    ['connectionsCheckingInterval', -1],
+    ['requireHostHeader', 'abc'],
+    ['joinDuplicateHeaders', 'abc'],
+    ['rejectNonStandardBodyWrites', 'abc'],
+    ['shouldUpgradeCallback', 'abc']
+  ];
+  for (const [field, value, extra] of cases) {
+    const top = { key, cert, allowHTTP1: true, [field]: value, ...extra };
+    const viaHttp1 = { key, cert, allowHTTP1: true,
+      http1Options: { [field]: value, ...extra } };
+    const cleartext = { [field]: value, ...extra };
+    const where = `${field}=${JSON.stringify(value)}`;
+    const node = creationVerdict(http2, top);
+    const ours = creationVerdict(h2lean, top);
+    const nodeBag = creationVerdict(http2, viaHttp1);
+    const oursBag = creationVerdict(h2lean, viaHttp1);
+    if (!HTTP1_FALLBACK_REQUEST_TIMEOUTS) {
+      // node 20/22 never calls storeHTTPOptions() on the fallback, so it accepts these
+      // bags silently; 24/26 and h2lean refuse them with the constructor's own errors.
+      assert.strictEqual(node, null, `${where}: node top-level`);
+      assert.strictEqual(nodeBag, null, `${where}: node http1Options`);
+      assert.notStrictEqual(ours, null, `${where}: h2lean top-level`);
+      assert.notStrictEqual(oursBag, null, `${where}: h2lean http1Options`);
+    } else {
+      assert.deepStrictEqual(ours, node, `${where}: top-level`);
+      assert.deepStrictEqual(oursBag, nodeBag, `${where}: http1Options`);
+      assert.notStrictEqual(node, null, `${where}: node top-level refused`);
+    }
+    // h2c never goes through storeHTTPOptions(), on any major.
+    assert.strictEqual(creationVerdict(http2, cleartext, http2.createServer), null,
+      `${where}: node h2c`);
+    assert.strictEqual(creationVerdict(h2lean, cleartext, h2lean.createServer), null,
+      `${where}: h2lean h2c`);
+  }
+  // The merge order is { ...options, ...options.http1Options }: an explicit HTTP/1 value
+  // overrides a bad top-level one on both arms.
+  const override = { key, cert, allowHTTP1: true, maxHeaderSize: 'abc',
+    http1Options: { maxHeaderSize: 16384 } };
+  assert.strictEqual(creationVerdict(http2, override), null);
+  assert.strictEqual(creationVerdict(h2lean, override), null);
+});
