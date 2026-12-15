@@ -584,14 +584,32 @@ test('top-level HTTP/1 options reach the embedded http.Server validation', async
     const ours = creationVerdict(h2lean, top);
     const nodeBag = creationVerdict(http2, viaHttp1);
     const oursBag = creationVerdict(h2lean, viaHttp1);
+    // h2lean's verdict is node's own http.Server verdict for the same bag on every
+    // major: the fallback is a real http.Server and its constructor runs the same
+    // storeHTTPOptions(). What the embedded server validates varies by major, so
+    // the comparison that holds everywhere is against a plain http.Server built
+    // with the same option bag -- this is the pin that the carried names actually
+    // reach http1Options; a missed name would accept where the plain server refuses.
+    const plain = (opts) => {
+      try {
+        new http.Server(opts);
+        return null;
+      } catch (err) {
+        return { code: err.code, message: err.message };
+      }
+    };
+    const bag = { [field]: value, ...extra };
+    assert.deepStrictEqual(ours, plain(bag), `${where}: h2lean top-level`);
+    assert.deepStrictEqual(oursBag, plain(bag), `${where}: h2lean http1Options`);
     if (!HTTP1_FALLBACK_REQUEST_TIMEOUTS) {
-      // node 20/22 never calls storeHTTPOptions() on the fallback, so it accepts these
-      // bags silently; 24/26 and h2lean refuse them with the constructor's own errors.
+      // node 20/22 never calls storeHTTPOptions() on Http2SecureServer, so node's
+      // h2 surface accepts these bags silently on those majors; h2lean follows the
+      // 24/26 behaviour (the same convention as the keepAliveTimeout gate above).
       assert.strictEqual(node, null, `${where}: node top-level`);
       assert.strictEqual(nodeBag, null, `${where}: node http1Options`);
-      assert.notStrictEqual(ours, null, `${where}: h2lean top-level`);
-      assert.notStrictEqual(oursBag, null, `${where}: h2lean http1Options`);
     } else {
+      // 24/26 validate through the same merged bag, so every code, message and
+      // default is node's own, verbatim.
       assert.deepStrictEqual(ours, node, `${where}: top-level`);
       assert.deepStrictEqual(oursBag, nodeBag, `${where}: http1Options`);
       assert.notStrictEqual(node, null, `${where}: node top-level refused`);
