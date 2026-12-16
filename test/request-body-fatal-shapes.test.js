@@ -2,12 +2,16 @@
 //  * a body shorter than its content-length: node reports ERR_HTTP2_STREAM_ERROR
 //    "Stream closed with error code NGHTTP2_PROTOCOL_ERROR" before 'close';
 //  * a body past the promise: GOAWAY(INTERNAL_ERROR) with no debug data and
-//    NghttpError(-505) ERR_HTTP2_ERROR "Protocol error" on stream and session;
+//    NghttpError(-505) ERR_HTTP2_ERROR "Protocol error" on stream and session,
+//    stream.error -> stream.close -> session.error;
 //  * HEADERS|END_STREAM followed by DATA in the same write: only
 //    GOAWAY(STREAM_CLOSED) with nghttp2_session.c:5325's debug string, no
 //    RST_STREAM and no staged answer, with the same NghttpError on both objects.
+// The session-level fatal reports the session error AFTER the stream events
+// (node_http2.cc:2174-2184 throws it from SendPendingData, closeSession destroys the
+// streams first): every transcript is pinned in order.
 // Sources: nghttp2_http.c:521-530/537-548, nghttp2_session.c:5325/5342-5354,
-// node_http2.cc:1050-1077/1227-1279, internal/http2/core.js:912-915/2621,
+// node_http2.cc:1050-1077/1227-1279/2174-2184, internal/http2/core.js:912-915/2621,
 // internal/http2/util.js:873-880, internal/errors.js:1346.
 'use strict';
 const test = require('node:test');
@@ -153,7 +157,6 @@ function run(impl, c, cb) {
     });
   });
 }
-const sorted = (a) => a.slice().sort();
 test('a short request body names the reset code in node\'s stream error', async () => {
   const node = await new Promise((res) => run(http2, CASES.short, res));
   assert.deepStrictEqual(node.events, [
@@ -169,12 +172,15 @@ test('a body past content-length reports node\'s protocol error on both objects'
   const node = await new Promise((res) => run(http2, CASES.overlong, res));
   const error = 'ERR_HTTP2_ERROR/-505/Protocol error';
   assert.deepStrictEqual(node.wire, ['frame 1 eos=false', 'goaway 2']);
-  assert.ok(node.events.includes(`stream.error ${error}`));
-  assert.ok(node.events.includes('stream.close 2'));
-  assert.ok(node.events.includes(`session.error ${error}`));
+  // nghttp2_http.c:537-548 fails the stream first; node's session error is thrown from
+  // finishSessionClose (closeSession -> stream.destroy(error) -> emitClose), after the
+  // stream events. Measured v26.15.0.
+  assert.deepStrictEqual(node.events, [
+    'server.stream cl=5', 'handler answered', 'stream.data 5',
+    `stream.error ${error}`, 'stream.close 2', `session.error ${error}`, 'session.close'
+  ]);
   const ours = await new Promise((res) => run(h2lean, CASES.overlong, res));
-  assert.deepStrictEqual(ours.wire, node.wire);
-  assert.deepStrictEqual(sorted(ours.events), sorted(node.events));
+  assert.deepStrictEqual(ours, node);
 });
 test('HEADERS|END_STREAM + DATA ends the session without a reset or staged answer', async () => {
   for (const name of ['headers-eos-data-cl', 'headers-eos-data-nocl']) {
@@ -182,13 +188,20 @@ test('HEADERS|END_STREAM + DATA ends the session without a reset or staged answe
     assert.deepStrictEqual(node.wire,
       ['goaway 5 debug="DATA: stream in half-closed(remote)"'], name);
     const error = 'ERR_HTTP2_ERROR/-505/Protocol error';
-    assert.ok(node.events.includes(`session.error ${error}`), name);
-    const ours = await new Promise((res) => run(h2lean, CASES[name], res));
-    assert.deepStrictEqual(ours.wire, node.wire, name);
-    assert.deepStrictEqual(sorted(ours.events), sorted(node.events), name);
-    if (name === 'headers-eos-data-nocl') {
-      assert.ok(ours.events.includes(`stream.error ${error}`));
-      assert.ok(ours.events.includes('stream.close 2'));
+    if (name === 'headers-eos-data-cl') {
+      // The short promise refuses the stream before it reaches the application: no stream
+      // events on either stack.
+      assert.deepStrictEqual(node.events, [`session.error ${error}`, 'session.close'], name);
+    } else {
+      // nghttp2_session.c:5325 terminates with the stream open; node's stream gets its
+      // error from the session destroy, between the readable EOF (END_STREAM on HEADERS)
+      // and the close that destroy delivers (node_http2.cc:2174-2184, measured v26.15.0).
+      assert.deepStrictEqual(node.events, [
+        'server.stream cl=undefined', 'handler answered', 'stream.end',
+        `stream.error ${error}`, 'stream.close 2', `session.error ${error}`, 'session.close'
+      ], name);
     }
+    const ours = await new Promise((res) => run(h2lean, CASES[name], res));
+    assert.deepStrictEqual(ours, node, name);
   }
 });
