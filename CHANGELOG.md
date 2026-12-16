@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.30] - 2026-12-16
+### Fixed
+- A client response whose header block carries `:status 101` is now refused the way node refuses it: no `headers`/`continue`/`response`/`end` event reaches the application, the stream reports `ERR_HTTP2_STREAM_ERROR "Stream closed with error code NGHTTP2_PROTOCOL_ERROR"` and closes with `rstCode` 1, one `RST_STREAM(sid, PROTOCOL_ERROR)` goes out, and the session stays up. Measured on live node v26.15.0 against a raw HTTP/2 peer; the verdict belongs to nghttp2's `http_response_on_header`, which rejects 101 before any event on an HTTP/2 response (HTTP/2 has no upgrade path). h2lean used to accept the block as informational and answer the following 200 normally. Pinned in `test/client/client-1xx-refusal.test.js`.
+
 ## [0.24.29] - 2026-12-16
 ### Fixed
 - A header block that a CONTINUATION frame finishes now reports the OR of every frame's flags, with END_STREAM taken only from the opening HEADERS frame, on the client's `headers`/`response`/`push` events and the server's `stream` event: node v26.15.0 measured against a raw peer reports 4 for `HEADERS(flags 0)+CONTINUATION(END_HEADERS)`, 12 when the HEADERS adds PADDED, 36/44 for the PRIORITY combinations, and masks an END_STREAM that only the CONTINUATION carries (RFC 9113 6.1/8.1). h2lean used to report only the opening HEADERS flags. The aggregate is folded in as each CONTINUATION completes — `_headerContinuationFlags()` in the shared session path plus the whole-frame CONTINUATION handlers of both roles; pinned in `test/client/client-1xx-event-order.test.js` (the code landed in `9dcd016`, the release bookkeeping was deferred to this heading).
