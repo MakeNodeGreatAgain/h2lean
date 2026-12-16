@@ -15,15 +15,15 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - A header block that a CONTINUATION frame finishes now reports the OR of every frame's flags, with END_STREAM taken only from the opening HEADERS frame, on the client's `headers`/`response`/`push` events and the server's `stream` event: node v26.15.0 measured against a raw peer reports 4 for `HEADERS(flags 0)+CONTINUATION(END_HEADERS)`, 12 when the HEADERS adds PADDED, 36/44 for the PRIORITY combinations, and masks an END_STREAM that only the CONTINUATION carries (RFC 9113 6.1/8.1). h2lean used to report only the opening HEADERS flags. The aggregate is folded in as each CONTINUATION completes — `_headerContinuationFlags()` in the shared session path plus the whole-frame CONTINUATION handlers of both roles; pinned in `test/client/client-1xx-event-order.test.js` (the code landed in `9dcd016`, the release bookkeeping was deferred to this heading).
 
-## [0.24.28]
+## [0.24.28] - 2026-12-16
 ### Fixed
 - Server-side inbound errors now match node's transcripts for three request shapes (measured on live node v26.15.0 against a raw peer, pinned in `test/request-body-fatal-shapes.test.js`). A body short of its `content-length` reports `ERR_HTTP2_STREAM_ERROR "Stream closed with error code NGHTTP2_PROTOCOL_ERROR"` before `close`; a body past the promise sends `GOAWAY(INTERNAL_ERROR)` with no debug data and `ERR_HTTP2_ERROR "Protocol error"` (`errno` -505) on both stream and session; `HEADERS|END_STREAM` followed by `DATA` in one write sends only `GOAWAY(STREAM_CLOSED)` with nghttp2's `"DATA: stream in half-closed(remote)"` debug, discards the staged answer and refusal, and reports the same `ERR_HTTP2_ERROR` on both objects with `rstCode=2`. Sources: `nghttp2_http.c:521-530,537-548`, `nghttp2_session.c:5325,5342-5354`, `node_http2.cc:1050-1077,1227-1279`, `internal/http2/core.js:912-915,2621`, `internal/http2/util.js:873-880`, `internal/errors.js:1346`. The `GOAWAY(INTERNAL_ERROR)` verdict pins in `test/inbound-limits.test.js` are unchanged; the closed-shape verdict now matches node's without the staged answer.
 
-## [0.24.27]
+## [0.24.27] - 2026-12-16
 ### Fixed
 - A client response with `:status` 204 now drops `content-length: 0` from the object handed to `'response'`, matching node (measured on live node v26.15.0 against a raw peer: 204 GET/HEAD with CL=0 and 204 without CL expose only `:status`, while 304 and 200 keep `content-length: '0'`). nghttp2_http.c:348-362 returns `NGHTTP2_ERR_REMOVE_HTTP_HEADER` for that one case; node's header callback never sees the field. Pinned in `test/client/client-204-headers.test.js`.
 
-## [0.24.26]
+## [0.24.26] - 2026-12-16
 ### Fixed
 - Informational 1xx responses now emit `continue` first and without arguments, and the `headers` event carries the frame flags and the flat field list as its third argument, matching node's `handleHeaderContinue` listener order (measured on live node v26.15.0; pinned in `test/client/client-1xx-event-order.test.js` for 100→200, repeated 100s and 100+DATA). Sending-side 1xx was already at parity.
 
@@ -2117,7 +2117,7 @@ All notable changes to this project are documented here. The format follows
   refused before the acceptance point (over `maxFrameSize`, malformed padding) do not move the
   id — measured on both stacks, the boundary is exact.
 
-## [0.2.3] — 2026-11-13
+## [0.2.3] - 2026-11-13
 
 ### Fixed
 
@@ -2128,7 +2128,7 @@ All notable changes to this project are documented here. The format follows
   application's own (catchable) throw into an uncaught exception node never produces. The
   emit is gone and the message text matches node's.
 
-## [0.2.2] — 2026-11-13
+## [0.2.2] - 2026-11-13
 
 ### Added
 
@@ -2155,7 +2155,7 @@ All notable changes to this project are documented here. The format follows
   outside node's set. Pinned by a differential test that sends the duplicates raw and
   compares what each stack hands the handler.
 
-## [0.2.1] — 2026-11-13
+## [0.2.1] - 2026-11-13
 
 ### Fixed
 
@@ -2167,7 +2167,7 @@ All notable changes to this project are documented here. The format follows
   the way node's single emitter does. `removeAllListeners` remains unmirrored — it fires
   no per-listener hook — recorded in the `lib/server.js` header comment.
 
-## [0.2.0] — 2026-11-13
+## [0.2.0] - 2026-11-13
 
 ### Added
 
@@ -2195,7 +2195,7 @@ All notable changes to this project are documented here. The format follows
   "h2 prior knowledge over TLS") was written down against that measurement in error. Pinned
   by `test/allow-http1.test.js` on both stacks.
 
-## [0.1.1] — 2026-11-11
+## [0.1.1] - 2026-11-11
 
 ### Fixed
 
@@ -2205,7 +2205,7 @@ All notable changes to this project are documented here. The format follows
   `h2lean` now, so a handler that switches on the code has to match the new string
   (`lib/client.js`, `lib/server.js`).
 
-## [0.1.0] — 2026-11-09
+## [0.1.0] - 2026-11-09
 
 First public release.
 
