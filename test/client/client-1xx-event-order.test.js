@@ -7,8 +7,12 @@
 // :status (a number), the raw HEADERS flags and the flat decoded field list
 // (`emit(stream, event, obj, flags, headers)`, core.js:453-482).
 //
-// The raw peer below pins three shapes against both stacks: one 100, two 100s,
-// and the 100 + DATA session refusal from the bodyless-response rule.
+// The raw peer below pins five shapes against both stacks: one 100, two 100s,
+// the 100 + DATA session refusal from the bodyless-response rule, and two where
+// a CONTINUATION finishes the 100 block. node reports the OR of the block's
+// frames (END_STREAM only from the opening HEADERS), so a HEADERS(0) +
+// CONTINUATION(END_HEADERS) block reports flags=4, and a padded HEADERS reports
+// 12; the stream used to get the opening frame's flags (0 and 8).
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -41,7 +45,18 @@ const shapes = {
   twice: [info(100, false), info(100, false), info(200, true)],
   data: [info(100, false),
     frame(f.DATA, f.F_END_STREAM, 1, Buffer.from('hello', 'latin1')),
-    info(200, true)]
+    info(200, true)],
+  // HEADERS carries no END_HEADERS; the CONTINUATION finishes the 100 block.
+  split: [
+    frame(f.HEADERS, 0, 1, Buffer.alloc(0)),
+    frame(f.CONTINUATION, f.F_END_HEADERS, 1, headerBlock(100)),
+    info(200, true)
+  ],
+  splitPadded: [
+    frame(f.HEADERS, f.F_PADDED, 1, Buffer.from([0])),
+    frame(f.CONTINUATION, f.F_END_HEADERS, 1, headerBlock(100)),
+    info(200, true)
+  ]
 };
 
 function rawServer(frames) {
@@ -164,6 +179,18 @@ const expected = {
     'headers argc=3 {"obj":{":status":100},"flags":4,"raw":[":status","100"]}',
     'error ERR_HTTP2_ERROR', 'close 2', 'session.error ERR_HTTP2_ERROR',
     'session.close', 'alive false', 'wire goaway 2'
+  ],
+  split: [
+    'continue argc=0',
+    'headers argc=3 {"obj":{":status":100},"flags":4,"raw":[":status","100"]}',
+    'response argc=3 {"obj":{":status":200},"flags":5,"raw":[":status","200"]}',
+    'end', 'close 0', 'alive true'
+  ],
+  splitPadded: [
+    'continue argc=0',
+    'headers argc=3 {"obj":{":status":100},"flags":12,"raw":[":status","100"]}',
+    'response argc=3 {"obj":{":status":200},"flags":5,"raw":[":status","200"]}',
+    'end', 'close 0', 'alive true'
   ]
 };
 
