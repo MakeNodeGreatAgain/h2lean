@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.31] - 2026-12-16
+### Fixed
+- A 1xx response block that carries END_STREAM is now refused on client reception the way node refuses it: no event reaches the application, the stream errors with `ERR_HTTP2_STREAM_ERROR "Stream closed with error code NGHTTP2_PROTOCOL_ERROR"`, closes with `rstCode` 1, one `RST_STREAM(sid, PROTOCOL_ERROR)` leaves, and the session stays up. node treats every 1xx as still expecting a final response (`nghttp2_http.c`: `nghttp2_http_on_response_headers` sets `EXPECT_FINAL_RESPONSE` for 1xx, and `nghttp2_http_on_remote_end_stream` fails on that flag), so an END_STREAM there is a protocol error; h2lean used to deliver the block and end the stream cleanly. Measured on live node v26.15.0 against a raw peer with a bare `100`+END_STREAM and a `103`+`link`+END_STREAM; pinned in `test/client/client-1xx-refusal.test.js`.
+
 ## [0.24.30] - 2026-12-16
 ### Fixed
 - A client response whose header block carries `:status 101` is now refused the way node refuses it: no `headers`/`continue`/`response`/`end` event reaches the application, the stream reports `ERR_HTTP2_STREAM_ERROR "Stream closed with error code NGHTTP2_PROTOCOL_ERROR"` and closes with `rstCode` 1, one `RST_STREAM(sid, PROTOCOL_ERROR)` goes out, and the session stays up. Measured on live node v26.15.0 against a raw HTTP/2 peer; the verdict belongs to nghttp2's `http_response_on_header`, which rejects 101 before any event on an HTTP/2 response (HTTP/2 has no upgrade path). h2lean used to accept the block as informational and answer the following 200 normally. Pinned in `test/client/client-1xx-refusal.test.js`.

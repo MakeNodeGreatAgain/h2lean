@@ -16,7 +16,9 @@ const h2lean = require('../../index');
 const f = require('../../lib/frames');
 
 // HPACK: :status values as literals with indexed name 8; :status 200 as static 8.
+const STATUS100 = Buffer.from([0x18, 3, 0x31, 0x30, 0x30]);
 const STATUS101 = Buffer.from([0x18, 3, 0x31, 0x30, 0x31]);
+const STATUS103 = Buffer.from([0x18, 3, 0x31, 0x30, 0x33]);
 const STATUS200 = Buffer.from([0x88]);
 function frame(type, flags, sid, payload) {
   const head = Buffer.alloc(f.HEADER_LEN);
@@ -25,6 +27,13 @@ function frame(type, flags, sid, payload) {
 }
 function info(statusBlock, end) {
   return frame(f.HEADERS, f.F_END_HEADERS | (end ? f.F_END_STREAM : 0), 1, statusBlock);
+}
+function info103(end) {
+  const name = Buffer.from('link', 'latin1');
+  const value = Buffer.from('</s.css>; rel=preload', 'latin1');
+  const link = Buffer.concat([Buffer.from([0, name.length]), name,
+    Buffer.from([value.length]), value]);
+  return info(Buffer.concat([STATUS103, link]), end);
 }
 
 function rawServer(frames) {
@@ -124,13 +133,27 @@ async function run(impl, frames) {
 }
 
 // node v26.15.0, measured with the raw peer above (scenario d of the 1xx probe).
-const refused101 = [
+const refusal = [
   'error ERR_HTTP2_STREAM_ERROR "Stream closed with error code NGHTTP2_PROTOCOL_ERROR"',
   'close 1', 'alive true', 'wire rst sid=1 code=1'
 ];
 
 test(':status 101 on client reception is refused before any event', async () => {
   const frames = [info(STATUS101, false), info(STATUS200, true)];
-  assert.deepStrictEqual(await run(http2, frames), refused101, 'node');
-  assert.deepStrictEqual(await run(h2lean, frames), refused101, 'h2lean');
+  assert.deepStrictEqual(await run(http2, frames), refusal, 'node');
+  assert.deepStrictEqual(await run(h2lean, frames), refusal, 'h2lean');
+});
+
+// node v26.15.0, measured with the raw peer above (scenarios f and e' of the probe):
+// an informational block carrying END_STREAM is refused with the same per-stream
+// transcript, whether or not it carries other fields.
+test('a 1xx block with END_STREAM is refused before any event', async () => {
+  const shapes = [
+    ['100', [info(STATUS100, true)]],
+    ['103', [info103(true)]]
+  ];
+  for (const [name, frames] of shapes) {
+    assert.deepStrictEqual(await run(http2, frames), refusal, `node ${name}`);
+    assert.deepStrictEqual(await run(h2lean, frames), refusal, `h2lean ${name}`);
+  }
 });
