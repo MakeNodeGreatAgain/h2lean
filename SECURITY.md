@@ -215,11 +215,25 @@ Stated plainly so that nobody assumes coverage that does not exist:
     the connection window, and h2lean returns credit only as the application
     consumes, so the uncharged unread bytes are bounded by the windows the operator
     advertises (see the operational note on `initialWindowSize`). node does not
-    refuse the same upload either: under the same pressure it silently enlarged its
-    stream receive window and released connection credit (~1 MiB beyond the
-    `setLocalWindowSize` grant) instead of erroring or bounding the queue, so its
-    `maxSessionMemory` manifests as unthrottling of the peer, not as a ceiling on
-    unread data.
+    refuse the same upload either, and it does something worse than not bounding
+    the queue: when the unread bytes exceed the budget, node keeps reading the
+    socket and **accepts DATA beyond the flow-control windows it itself
+    advertised** — with both windows at 1 MiB and a 4 MiB unread upload at
+    `maxSessionMemory: 1` it took the whole 4 MiB (3 MiB over the window) with no
+    stream error, no GOAWAY and no credit release; at a 12 MiB upload it took 11 MiB
+    over the window without a visible ceiling. The same violating peer with no
+    pressure (budget 10 MiB, 4 MiB upload) is killed with a `Protocol error`
+    GOAWAY, so node enforces the window normally and drops the enforcement exactly
+    under budget pressure — measured at budgets 1, 2 and 10 (the trigger is unread
+    bytes > maxSessionMemory, not the value 1; `out/probe-mem-matrix.js`, live
+    v26.15.0). RFC 9113 §5.2.1 requires a receiver to either account an inbound
+    flow-controlled frame against its window or treat it as a connection error;
+    node does neither. This contradicts node's own documented contract for the
+    option ("inbound DATA frames retained by undrained streams … are all counted
+    towards the current limit. When the limit is exceeded the session stops reading
+    from the socket (applying backpressure)"): no backpressure was observable, and
+    the option's enforcement disappears precisely when it should bind. h2lean
+    answers the same violation with GOAWAY(FLOW_CONTROL_ERROR).
   * **The response block cache (`_blocks`)** is a `WeakMap` keyed by the identity
     of the application's frozen headers objects: only an object the application
     creates, freezes and reuses produces an entry, so a peer cannot grow it, and
