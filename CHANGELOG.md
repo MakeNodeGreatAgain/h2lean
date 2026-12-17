@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.35] - 2026-12-17
+### Changed
+- Dead-code cleanup with no observable effect: removed the unused `trimPadding()` helper and its export from `lib/frames.js`. Padded DATA is handled on the receive path; no module under `lib/`, `test/`, `tools/` or `bench/` referenced the helper. No wire, event-order or public API change.
+
 ## [0.24.34] - 2026-12-17
 ### Changed
 - Internal deduplication with no observable effect: the two copies of the parked-late-fatal delivery merged into one shared helper in `lib/Http2Stream.js` — the inline block `emitEndCloseNT` ran at its own close delivery and the server session's `emitLateFatalNT` fallback carrier (the plain-close case, where the delivery cannot report the parked error) — with the server session importing the helper for its `_fatalDataAfterEos` tick. The two bodies can no longer drift apart; the shared check skips `undefined` as well as `null`, a state the 0.24.33 slot initializer makes unreachable either way. No wire, event-order or API change.
