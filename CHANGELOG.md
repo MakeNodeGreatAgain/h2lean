@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.36] - 2026-12-17
+### Changed
+- Shape-cache block snapshots on both sessions now copy with `Buffer.allocUnsafe(len)` and `copyInto` instead of `Buffer.from(block)`, the item-18 idiom already wired into PING/GOAWAY payload copies. The cached octets stay owned copies and a header block split across reads still takes the `pieceConcat` branch. No wire, event-order or API change.
+
 ## [0.24.35] - 2026-12-17
 ### Changed
 - Dead-code cleanup with no observable effect: removed the unused `trimPadding()` helper and its export from `lib/frames.js`. Padded DATA is handled on the receive path; no module under `lib/`, `test/`, `tools/` or `bench/` referenced the helper. No wire, event-order or public API change.
