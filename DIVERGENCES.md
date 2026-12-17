@@ -866,3 +866,31 @@ agree with each other on this frame, so a node server sending it interoperates o
 receivers that are *looser* than node — exactly the request-smuggling surface the
 receive-side rule closes. The receive path is node parity (commit 4082a9c); the send path
 stays strict. By maintainer decision, recorded as such.
+
+### 48. Client credit is paid when the frames arrive, not when the application reads
+
+**Scenario.** A peer streams a response body to a client whose application
+never attaches a reader, or reads slower than the peer sends.
+
+**Node** (measured on v26.15.0, `out/probe-client-credit.js`, both arms in one
+session). nghttp2 runs with `NO_AUTO_WINDOW_UPDATE`, so credit leaves only as
+the application consumes: five 16 KiB `DATA` frames answered by no read
+produce no `WINDOW_UPDATE` at all, the connection window runs dry and the
+stream errors `ERR_HTTP2_ERROR`. With a `data` listener attached, the
+`WINDOW_UPDATE`s for both windows follow the consumption.
+
+**h2lean.** Credits both windows as the frames are accounted
+(`_accountData`/`_creditRecv`), reading or not: the same five frames release
+credit on arrival with no reader attached, and the response ends normally. A
+slow reader never throttles the peer.
+
+**Status.** Keep. Deliberate, stated in the client file header: read-side
+backpressure is a behaviour change needing its own differential tests, not a
+perf tweak, and arrival credit is what keeps one slow application from
+stalling the connection's other streams. The price is the backpressure
+contract: bytes already held by the application are already re-credited, so
+`pause()` or not reading cannot bound the peer — a consumer of large responses
+(a proxy, the undici-Dispatcher embedding in README) buffers at the
+application without limit until the reader catches up. Not a leak: the data
+sits in application memory, outside the session's accounting. Entry 32 records
+the cadence of the released frames; this entry records the trigger.
