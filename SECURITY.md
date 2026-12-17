@@ -200,6 +200,43 @@ Stated plainly so that nobody assumes coverage that does not exist:
   `test/request-validation.test.js` hold it past the bound and past the length cap). The
   memory side is bounded by `VALID_VALUE_MAX_LEN`. `VALID_NAMES_MAX` already carries the
   same trade for the outbound name cache.
+* **The session memory budget does not charge views of socket reads or the inbound
+  caches.** `_memUsed` counts the buffers h2lean owns: the HPACK decoder scratch,
+  `_fragHdr`, `_hdrPrefix`, `_fragCtrl`, the current `_stage`, the header assembly
+  `_hdr` and the bodies parked without credit (`_heldBytes`). Three things live
+  outside it, each bounded by something other than `maxSessionMemory`:
+  * **Read-paused request views** (`stream._pending`): chunks the application has
+    not read are views of the socket reads, and the session does not own their
+    backing memory. Measured against a live v26.15.0 server and a raw peer that
+    uploads 1.5 MiB on one stream to a `maxSessionMemory: 1` (the option's floor)
+    server whose application never reads (`out/probe-mem-boundary.js`): h2lean's
+    `_memUsed` stayed at 15 octets while `_pending` held all 1572864 of them, and
+    the advertised windows stayed closed — the peer cannot put more in flight than
+    the connection window, and h2lean returns credit only as the application
+    consumes, so the uncharged unread bytes are bounded by the windows the operator
+    advertises (see the operational note on `initialWindowSize`). node does not
+    refuse the same upload either: under the same pressure it silently enlarged its
+    stream receive window and released connection credit (~1 MiB beyond the
+    `setLocalWindowSize` grant) instead of erroring or bounding the queue, so its
+    `maxSessionMemory` manifests as unthrottling of the peer, not as a ceiling on
+    unread data.
+  * **The response block cache (`_blocks`)** is a `WeakMap` keyed by the identity
+    of the application's frozen headers objects: only an object the application
+    creates, freezes and reuses produces an entry, so a peer cannot grow it, and
+    entries are freed with the objects.
+  * **The inbound shape cache (`_shapes`)** is a `Map` bounded by `MAX_SHAPES = 128`
+    entries per session; each entry holds an owned copy of a request's header block
+    (bounded by the `MAX_CONTINUATIONS` cap: 8 × our advertised `maxFrameSize`
+    octets) plus the decoded field strings, which are themselves bounded by the same
+    header-list limits the receive path applies. A peer can fill it, but distinct
+    blocks alone cannot keep it: 128 distinct blocks trip the miss-ratio guard
+    (`_shapeMisses > 64` with fewer than a quarter of the lookups hitting) that
+    disables the cache and frees every entry. Measured
+    (`out/probe-shape-fill.js`, `maxSessionMemory: 1`, no refusal): 64 retained
+    entries of ~30 KiB blocks held 3.67 MiB of block copies plus decoded strings
+    before the guard disabled the cache; a peer that sustains the quarter-hit ratio
+    by repeating blocks keeps the cache alive at up to the 128-entry cap, 128 ×
+    (block copy + decoded strings) above `maxSessionMemory`.
 * **Guard coverage is measured, not assumed.** `tools/mutate-guards.js` rewrites each
   guard in place and runs the suite; four of its 87 anchors are reported as having no
   observable test, each with the reason written next to it — all four are live guards whose shape
