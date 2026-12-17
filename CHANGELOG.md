@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.37] - 2026-12-17
+### Fixed
+- DATA on a stream id the client has no stream for now follows node's per-class verdicts instead of crediting the connection window uniformly: sid 0, never-promised even ids and odd ids above the highest opened are connection errors (`GOAWAY(PROTOCOL_ERROR)` with id-specific debug text), a half-closed(remote) stream still in the table answers `GOAWAY(STREAM_CLOSED)` with the stream error before its close, and ids the client used and retired (closed, reset, skipped at or below the highest opened) are discarded with the connection window credited, keeping later requests alive. Measured on live node v26.15.0 (`tools/probe-client-data-idle.js`, a fresh h2c connection per class); pinned differentially in `test/client/client-data-unknown-id.test.js`.
+
 ## [0.24.36] - 2026-12-17
 ### Changed
 - Shape-cache block snapshots on both sessions now copy with `Buffer.allocUnsafe(len)` and `copyInto` instead of `Buffer.from(block)`, the item-18 idiom already wired into PING/GOAWAY payload copies. The cached octets stay owned copies and a header block split across reads still takes the `pieceConcat` branch. No wire, event-order or API change.
