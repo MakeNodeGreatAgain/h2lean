@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.38] - 2026-12-18
+### Fixed
+- Inbound DATA the applications have not read is now counted against `maxSessionMemory`, and a session over the budget refuses new streams with `RST_STREAM(ENHANCE_YOUR_CALM)` (escalating to the session error after `maxSessionRejectedStreams` refusals, as before). This is node's documented contract for the option; measured on live node v26.15.0, node delivers neither half of it under pressure: a raw peer uploading unread past the budget gets no refusal for later streams (h2lean answers the refusal on the wire), and node keeps reading the socket and accepts DATA beyond the flow-control windows it itself advertised (4 MiB taken whole past 1 MiB windows at `maxSessionMemory: 1`, 11 MiB over the window at a 12 MiB upload; the same peer without pressure is killed with `GOAWAY(FLOW_CONTROL_ERROR)`), contradicting RFC 9113 §5.2.1 and node's own "stops reading from the socket" text — recorded in `DIVERGENCES.md` entry 49. The charge is the exact wire-octet count of the unread queue (`session._unreadBytes`), returned at every consumption shape and at stream close; application `push()` bytes are not counted. Pinned in `test/session-memory-unread-request.test.js`.
+### Measured
+- Paired matrix (`GC=1 sh bench/matrix.sh unread-charge`, both arms in one session): h2lean/native `cpuPerReq` ratios 0.138–1.024 over the 8 cases against the recorded 0.135–0.998 band; `plain-down256k` 1.024 against the recorded 0.998 is inside that case's own 5.5% spread and the native arm's 8–13% drift — no regression visible.
+
 ## [0.24.37] - 2026-12-17
 ### Fixed
 - DATA on a stream id the client has no stream for now follows node's per-class verdicts instead of crediting the connection window uniformly: sid 0, never-promised even ids and odd ids above the highest opened are connection errors (`GOAWAY(PROTOCOL_ERROR)` with id-specific debug text), a half-closed(remote) stream still in the table answers `GOAWAY(STREAM_CLOSED)` with the stream error before its close, and ids the client used and retired (closed, reset, skipped at or below the highest opened) are discarded with the connection window credited, keeping later requests alive. Measured on live node v26.15.0 (`tools/probe-client-data-idle.js`, a fresh h2c connection per class); pinned differentially in `test/client/client-data-unknown-id.test.js`.

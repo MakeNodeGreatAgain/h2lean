@@ -872,7 +872,7 @@ stays strict. By maintainer decision, recorded as such.
 **Scenario.** A peer streams a response body to a client whose application
 never attaches a reader, or reads slower than the peer sends.
 
-**Node** (measured on v26.15.0, `out/probe-client-credit.js`, both arms in one
+**Node** (measured on v26.15.0, `tools/probe-client-credit.js`, both arms in one
 session). nghttp2 runs with `NO_AUTO_WINDOW_UPDATE`, so credit leaves only as
 the application consumes: five 16 KiB `DATA` frames answered by no read
 produce no `WINDOW_UPDATE` at all, the connection window runs dry and the
@@ -894,3 +894,59 @@ contract: bytes already held by the application are already re-credited, so
 application without limit until the reader catches up. Not a leak: the data
 sits in application memory, outside the session's accounting. Entry 32 records
 the cadence of the released frames; this entry records the trigger.
+
+### 49. Unread inbound DATA charges maxSessionMemory; over budget, new streams are refused on the wire
+
+**Scenario.** A raw peer uploads DATA on one stream to a server whose
+application never reads, past `maxSessionMemory` (both advertised windows big
+enough to carry the upload), and then opens more streams on the same
+connection. `tools/probe-unread-new-stream.js`, both stacks in one session:
+budget 1 decimal MB, windows 8 MiB, 3.5 MiB unread on sid 1, then HEADERS on
+sids 3 and 5.
+
+**Node** (measured on v26.15.0, `tools/probe-unread-new-stream.js` and
+`tools/probe-mem-matrix.js`). The documented contract
+(nodejs.org/api/http2.html, `maxSessionMemory`) says "inbound DATA frames
+retained by undrained streams … are all counted towards the current limit" and
+"new `Http2Stream` instances will be rejected while this limit is exceeded".
+Measured, neither happens observably: the upload is taken in full, and the two
+probe streams bring no answer and no refusal — the peer sees nothing on the
+wire, no `'stream'` event fires, no `RST_STREAM(ENHANCE_YOUR_CALM)` is sent,
+the session stays up. Worse, under the same pressure node keeps reading the
+socket and accepts DATA beyond the flow-control windows it advertised: with
+both windows at 1 MiB a 4 MiB unread upload is taken whole (3 MiB over the
+window) with no stream error and no GOAWAY, a 12 MiB upload takes 11 MiB over
+the window with no visible ceiling, while the same violating peer with no
+pressure (budget 10 MiB, 4 MiB upload) is killed with
+`GOAWAY(FLOW_CONTROL_ERROR)` — the window enforcement is dropped exactly when
+the budget should bind, at every tested budget (1, 2, 10; the trigger is unread
+bytes > maxSessionMemory, so the default 10 MB budget is affected too). RFC
+9113 §5.2.1 requires a receiver to either account an inbound flow-controlled
+frame against its window or treat it as a connection error; node does neither.
+See [issue](https://github.com/nodejs/node/issues/68395).
+
+**h2lean.** The wire octets the applications have not read are charged
+(`session._unreadBytes`, maintained at `_deliverData` and returned at every
+consumption shape and at stream close), `_memUsed` includes them, and the
+existing refusal point (after decode, before stream creation) answers an
+over-budget stream creation with `RST_STREAM(ENHANCE_YOUR_CALM)` and node's
+escalation to `ERR_HTTP2_ERROR` after `maxSessionRejectedStreams` refusals —
+the documented node contract, made visible on the wire. The charge is exact:
+`test/session-memory-unread-request.test.js` pins 3 670 016 octets queued, 0
+after the application reads, 0 after the stream is closed unread, and the
+refusal-then-recovery on the same connection. The unread bytes stay bounded by
+the advertised windows besides (the server returns credit only on consumption,
+see the operational note on `initialWindowSize`), so the budget only matters
+when the operator advertises windows larger than it.
+
+**Status.** By maintainer decision. h2lean implements node's documented
+contract where node's measured behaviour delivers neither half of it; refusing
+new streams while unread data is over the budget is the weaker interference
+(open streams and their frames keep flowing; only admission is gated). node's
+own documented answer for the over-budget session ("stops reading from the
+socket") is not implemented: a socket pause interacts with the batch read
+architecture (`out/` probes: two read backends — `socket.on('data')` and the
+`attachRead` handle pump under `ephemeralBuffers` — stop at batch boundaries,
+and a mid-batch stop would have to copy a view of the shared 64 KiB slab) and
+is left as a possible follow-up, recorded in SECURITY.md's known-gaps text.
+Recorded in SECURITY.md's limits table.

@@ -71,7 +71,7 @@ the client too and records the difference in DIVERGENCES.md §43.
 | `maxOutstandingPings` | 10 (node `initializeOptions`) | **outbound queue** of unanswered PING frames in `_pingQ`; when the queue is full `ping()` calls the callback synchronously with `ERR_HTTP2_PING_CANCEL` and returns `false`, and the refused ping is not sent (measured on v26.12.1) |
 | `MAX_OUTSTANDING_ACKS` | 1000 (nghttp2 `NGHTTP2_DEFAULT_MAX_OBQ_FLOOD_ITEM`) | **outbound ACK queue** of PING/SETTINGS ACKs queued but not yet handed to the socket, counted on both the server and the client sessions. A PING or SETTINGS that arrives with the queue full is fatal (PING flood CVE-2019-9512, SETTINGS flood CVE-2019-9514): all queued ACKs are dropped, `GOAWAY(INTERNAL_ERROR)` with empty debug data goes out and the session error is `ERR_HTTP2_ERROR` "Flooding was detected in this HTTP/2 session, and it must be closed" with errno -904 (`NGHTTP2_ERR_FLOODED`). Parity with node's nghttp2 `max_outbound_ack` guard (`lib/nghttp2_session.c`, `nghttp2_session_add_ping` / `_add_settings` / the early inbound check in `session_on_frame_received`), measured at the 999/1000 boundary on v26.15.0 in both roles; ACKs handed to the socket in earlier read batches still count, so paced traffic is answered in full |
 | `connectionWindowSize` | 1 to 2 147 483 647, default 65 535 (node `validateSessionOptions`, `validateInt32`) | connection-level **receive** window, separate from per-stream `initialWindowSize`: seeds `state.effectiveLocalWindowSize` and `state.localWindowSize`, and raises the live window with one `WINDOW_UPDATE(stream 0, option - 65535)` at session start when the option exceeds the default. Measured on v26.12.1: 1 048 576 gives eff/local 1 048 576 and a 983 041-octet increment; 1 gives eff=1, local=65 535 and no frame, because a live window cannot shrink. Values outside the range throw `ERR_OUT_OF_RANGE` and non-numbers `ERR_INVALID_ARG_TYPE` (including null); `_connSendWin` stays the peer's 65 535 |
-| `maxSessionMemory` | 10 decimal MB (node's `kDefaultMaxSessionMemory`, `Math.max(1, …)` in util.js) | the JS bytes this session actually holds: the HPACK decoder's scratch, `_fragHdr`, `_hdrPrefix`, the current `_stage`, the header-assembly `_hdr` and the bodies streams park without credit (`_heldBytes`). Each term is read from the buffer's own `byteLength`, so growth needs no counter update; views of a socket read are not counted because the session does not own that memory, and a stage already queued belongs to the socket queue bounded by `MAX_OUT_BATCH`. node instead charges `sizeof(Http2Stream)` (360 octets against the reference v26.12.1 headers), its own nghttp2 allocation, name + value + 32 per header and every queued buffer's full length (`node_http2.cc` `DoWrite` / `IncrementCurrentSessionMemory`). h2lean has none of those C++ objects and deliberately does not invent equivalents: a flood of tiny header-only streams is accepted in full where node refuses it, so the trip point is h2lean's real memory, not node's (DIVERGENCES.md §23). Parked bodies are separately bounded by `_heldCost()` against the same ceiling (`STREAM_HOLD_CHARGE` per blocked stream), so withholding credit cannot grow the held bytes without limit. When the byte total does cross the cap the stream is refused with `RST_STREAM(ENHANCE_YOUR_CALM)`, and after `maxSessionRejectedStreams` refusals the session dies with `ERR_HTTP2_ERROR` / "The user callback function failed" and GOAWAY(INTERNAL_ERROR) when one is sent |
+| `maxSessionMemory` | 10 decimal MB (node's `kDefaultMaxSessionMemory`, `Math.max(1, …)` in util.js) | the JS bytes this session actually holds: the HPACK decoder's scratch, `_fragHdr`, `_hdrPrefix`, the current `_stage`, the header-assembly `_hdr`, the bodies streams park without credit (`_heldBytes`) and the inbound DATA the applications have not read (`_unreadBytes`, DIVERGENCES.md 49). Each term is read from the buffer's own `byteLength`, so growth needs no counter update except `_unreadBytes`, which is maintained at `_deliverData` and returned at every consumption shape and at stream close; views of a socket read are not counted because the session does not own that memory — the queued unread octets are either stable node buffers or owned copies (`borrowBuffers`), and a stage already queued belongs to the socket queue bounded by `MAX_OUT_BATCH`. node instead charges `sizeof(Http2Stream)` (360 octets against the reference v26.12.1 headers), its own nghttp2 allocation, name + value + 32 per header and every queued buffer's full length (`node_http2.cc` `DoWrite` / `IncrementCurrentSessionMemory`), and its documented contract counts "inbound DATA frames retained by undrained streams" too — measured, it delivers neither the counting nor the refusal under pressure (DIVERGENCES.md 49). h2lean has none of those C++ objects and deliberately does not invent equivalents: a flood of tiny header-only streams is accepted in full where node refuses it, so the trip point is h2lean's real memory, not node's (DIVERGENCES.md §23). Parked bodies are separately bounded by `_heldCost()` against the same ceiling (`STREAM_HOLD_CHARGE` per blocked stream), so withholding credit cannot grow the held bytes without limit. When the byte total does cross the cap the stream is refused with `RST_STREAM(ENHANCE_YOUR_CALM)`, and after `maxSessionRejectedStreams` refusals the session dies with `ERR_HTTP2_ERROR` / "The user callback function failed" and GOAWAY(INTERNAL_ERROR) when one is sent |
 | `paddingStrategy` | 0 (none), 1 (8-octet aligned) or 2 (max, 255-octet pad); every other number is a no-op, as in node's C++ switch | not a limit on inbound work: outbound HEADERS and DATA frames are padded on request, which bounds nothing but is part of the accepted node option surface. An empty padded DATA is emitted on the compat end() path, matching node's wire |
 
 Inbound flow control is deliberately strict about who pays for an unread body: credit is
@@ -203,37 +203,46 @@ Stated plainly so that nobody assumes coverage that does not exist:
 * **The session memory budget does not charge views of socket reads or the inbound
   caches.** `_memUsed` counts the buffers h2lean owns: the HPACK decoder scratch,
   `_fragHdr`, `_hdrPrefix`, `_fragCtrl`, the current `_stage`, the header assembly
-  `_hdr` and the bodies parked without credit (`_heldBytes`). Three things live
-  outside it, each bounded by something other than `maxSessionMemory`:
+  `_hdr` and the bodies parked without credit (`_heldBytes`). The inbound DATA the
+  applications have not read used to be a third neighbour — it is charged now
+  (`session._unreadBytes`, DIVERGENCES.md 49), and the two caches remain outside
+  it, each bounded by something other than `maxSessionMemory`:
   * **Read-paused request views** (`stream._pending`): chunks the application has
-    not read are views of the socket reads, and the session does not own their
-    backing memory. Measured against a live v26.15.0 server and a raw peer that
-    uploads 1.5 MiB on one stream to a `maxSessionMemory: 1` (the option's floor)
-    server whose application never reads (`out/probe-mem-boundary.js`): h2lean's
-    `_memUsed` stayed at 15 octets while `_pending` held all 1572864 of them, and
-    the advertised windows stayed closed — the peer cannot put more in flight than
-    the connection window, and h2lean returns credit only as the application
-    consumes, so the uncharged unread bytes are bounded by the windows the operator
-    advertises (see the operational note on `initialWindowSize`). node does not
-    refuse the same upload either, and it does something worse than not bounding
-    the queue: when the unread bytes exceed the budget, node keeps reading the
-    socket and **accepts DATA beyond the flow-control windows it itself
-    advertised** — with both windows at 1 MiB and a 4 MiB unread upload at
-    `maxSessionMemory: 1` it took the whole 4 MiB (3 MiB over the window) with no
-    stream error, no GOAWAY and no credit release; at a 12 MiB upload it took 11 MiB
-    over the window without a visible ceiling. The same violating peer with no
-    pressure (budget 10 MiB, 4 MiB upload) is killed with a `Protocol error`
-    GOAWAY, so node enforces the window normally and drops the enforcement exactly
-    under budget pressure — measured at budgets 1, 2 and 10 (the trigger is unread
-    bytes > maxSessionMemory, not the value 1; `out/probe-mem-matrix.js`, live
+    not read are charged as `session._unreadBytes` and counted by `_memUsed` —
+    the octets leave the charge at every consumption shape and on stream close,
+    and a new stream is refused with `ENHANCE_YOUR_CALM` while the total is over
+    the budget, which is node's documented contract for the option, measured to
+    be undelivered by node itself under pressure (below). The windows keep the
+    same bound they always had here: measured against a live v26.15.0 server and
+    a raw peer that uploads 1.5 MiB on one stream to a `maxSessionMemory: 1`
+    (the option's floor) server whose application never reads
+    (`tools/probe-mem-boundary.js`), the advertised windows stay closed — the peer
+    cannot put more in flight than the connection window, and h2lean returns
+    credit only as the application consumes, so the unread bytes are
+    additionally bounded by the windows the operator advertises (see the
+    operational note on `initialWindowSize`). node does not refuse the same
+    upload either, and it does something worse than not bounding the queue: when
+    the unread bytes exceed the budget, node keeps reading the socket and
+    **accepts DATA beyond the flow-control windows it itself advertised** — with
+    both windows at 1 MiB and a 4 MiB unread upload at `maxSessionMemory: 1` it
+    took the whole 4 MiB (3 MiB over the window) with no stream error, no GOAWAY
+    and no credit release; at a 12 MiB upload it took 11 MiB over the window
+    without a visible ceiling. The same violating peer with no pressure (budget
+    10 MiB, 4 MiB upload) is killed with a `Protocol error` GOAWAY, so node
+    enforces the window normally and drops the enforcement exactly under budget
+    pressure — measured at budgets 1, 2 and 10 (the trigger is unread bytes >
+    maxSessionMemory, not the value 1; `tools/probe-mem-matrix.js`, live
     v26.15.0). RFC 9113 §5.2.1 requires a receiver to either account an inbound
     flow-controlled frame against its window or treat it as a connection error;
     node does neither. This contradicts node's own documented contract for the
     option ("inbound DATA frames retained by undrained streams … are all counted
-    towards the current limit. When the limit is exceeded the session stops reading
-    from the socket (applying backpressure)"): no backpressure was observable, and
-    the option's enforcement disappears precisely when it should bind. h2lean
-    answers the same violation with GOAWAY(FLOW_CONTROL_ERROR).
+    towards the current limit. When the limit is exceeded the session stops
+    reading from the socket (applying backpressure)"): no backpressure was
+    observable, and the option's enforcement disappears precisely when it should
+    bind. h2lean answers the same violation with GOAWAY(FLOW_CONTROL_ERROR) and,
+    since the `_unreadBytes` charge, refuses new streams while the budget is
+    crossed (`tools/probe-unread-new-stream.js`: node silently neither serves nor
+    refuses them, h2lean answers `RST_STREAM(ENHANCE_YOUR_CALM)`).
   * **The response block cache (`_blocks`)** is a `WeakMap` keyed by the identity
     of the application's frozen headers objects: only an object the application
     creates, freezes and reuses produces an entry, so a peer cannot grow it, and
