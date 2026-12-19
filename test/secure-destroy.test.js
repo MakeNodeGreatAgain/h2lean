@@ -1,7 +1,11 @@
 // An application that destroys the transport socket from its own
 // 'secureConnection' listener must not have its HTTP/2 requests served. node
 // v26.15.0 delivers none of them; h2lean used to attach a live session to the
-// destroyed socket and process every frame the peer had buffered on it.
+// destroyed socket and process every frame the peer had buffered on it. Host
+// node v22.23.5/v24.23.0 still deliver the buffered frames there (measured
+// live on both: n of n served), so the node arm's pinned value is per node
+// version while h2lean pins the v26.15.0 verdict on every version (entry 54
+// in DIVERGENCES.md).
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -65,12 +69,18 @@ async function refused(serverLib, n) {
   return served;
 }
 
+// node v26.15.0 refuses the buffered frames at the transport; node
+// v22.23.5/v24.23.0 serve every buffered request (measured live on both, one
+// probe, one session: n of n).
+const NODE_REFUSES = Number(process.versions.node.split('.')[0]) >= 26;
+
 test('a destroyed secureConnection socket serves no requests', async () => {
   for (const n of [2, 3]) {
-    assert.strictEqual(await refused(h2lean, n), await refused(http2, n));
+    // h2lean pins the v26.15.0 verdict on every node version; the host node's
+    // own value is pinned per version (22/24 serve n of n, 26+ serves 0).
+    assert.strictEqual(await refused(h2lean, n), 0);
+    assert.strictEqual(await refused(http2, n), NODE_REFUSES ? 0 : n);
   }
-  // Pinned off the live node v26.15.0 server: refusal at the transport wins.
-  assert.strictEqual(await refused(http2, 3), 0);
 });
 
 test('a live TLS client still reaches a secure server session', async () => {
