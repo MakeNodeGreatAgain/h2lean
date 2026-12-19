@@ -404,3 +404,21 @@ Proposal came with measured −16% (2.52 → 2.12 µs/req) on pre-pass tree, whe
 ### 97. Staging owned bodies rejected
 
 Reference path queues a body ≥ BODY_MIN as head+body, two iovecs per 16 kB frame, ~33 per 256 kB response; the question: does copying bodies into staging above some size pay — a handful of iovecs in the one writev against one memcpy. Temporary `H2LEAN_STAGE_BODIES=1` (removed once decided) routed owned bodies fitting MAX_OUT_BATCH through the staging copy: paired ABBA, 4 rounds/arm, `native:http2` drift meter, 64 clients x 8 threads x 8 s, xmrig stopped, v26.15.0 (`node bench/h2load.js --server=h2lean --api=stream --resp=N`). 16 kB: 4.68–4.77 against 4.28–4.37 µs/req (+8.9%), 253,263–254,684 against 275,728–280,604 req/s (−9%); 256 kB: 43.42–44.68 against 37.85–40.05 (+13.8%), 23,214–24,057 against 26,213–27,681 (−13%). Disjoint both, gaps 2–4× drift (3.4–4.3%). Memcpy costs more than the iovecs it removes → reference path for every body ≥ BODY_MIN; sizes below are item 15's. At 256 kB, 49% of profile samples sit in native writev: cost real, staging not the fix. Two-process loopback microbench (scratch): 262144 bytes, 1 iovec against ~36, 1.2–2.4 µs/block less (~6–9% of writev CPU, ~35–67 ns per extra iovec) — the ceiling for any contiguity design, a few percent against the ~20% req/s gap to HTTP/1 arms. Pool hypothesis: dedicated write-side pool (mode 1) still lost (+21.0% at 16 kB, +27.7% at 256 kB, disjoint); ring pre-sized for the whole response, one chunk per `s.write` (mode 2), still lost (+13.6% at 16 kB, +7.7% at 256 kB, disjoint). Zero-copy stays.
+
+### 98. Own end path deferred (Q7)
+
+Candidate: replace native `push(null)`/`endReadableNT` with an h2lean-owned end path that
+emits `'end'` and `'close'` from one tick, skipping native `autoDestroy` bookkeeping and the
+error branches. Ceiling probe: −0.382 µs on `process.nextTick` and
+−0.455 µs on the batched pump for a zero body — explicitly a ceiling, not a shippable result:
+it skips `autoDestroy` and error handling and fuses the two waves. Item 86's live-node
+measurements put `'end'` and `'close'` in separate `nextTick` waves for simple GET, abort and
+server-sent close after a partial body (same wave only for client `close(8)`, `destroy()` and
+POST reset), with h2lean matching all six; unconditional fusion breaks that parity.
+`test/event-order.test.js` (`simple`, `post`, `destroy`, `eof-*`) and
+`test/client/client-stream-surface.test.js:554–582` pin the waves. Deferred by maintainer
+decision; unmeasured beyond the ceiling probe — no paired case for a safe variant.
+Reopen only with an error/autoDestroy-safe variant that keeps native `push(null)`/`endReadableNT`
+for buffered or errored streams, keeps two tick waves, keeps `destroy()`/`pipeline()` waiting
+on `'close'`, keeps AsyncLocalStorage mode and the both-half close rule, and beats spread in a
+paired matrix. A single-tick `emit('end')+emit('close')` must not land.

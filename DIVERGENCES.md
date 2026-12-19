@@ -1029,3 +1029,33 @@ unwrapped: node has no isolation contour to match, so there is nothing to wire.
 **Status.** By maintainer decision. Recorded so the server-side throw contour is
 not mistaken for a missed isolation site; the client-side counterparts are isolated
 and wired (entry 50's mechanism, extended to the remaining session emits).
+
+### 53. Fast-tick mode loses the foreign-tick position
+
+**Scenario.** A server or client opts into `batchNextTick: true` (or `H2LEAN_BATCH_TICKS=1`).
+A deferred callback scheduled by node's own `Readable` — `endReadableNT` in
+`internal/streams/readable.js` — interleaves with h2lean's deferred end/close chain, which
+rides `this._tick` (the shared pump, `lib/fast-tick.js`). Fresh process per case, measured
+on v26.15.0.
+
+**Node** (measured on v26.15.0). One `process.nextTick` queue: every deferred callback is a
+separate entry, so a foreign tick keeps its position between two of the session's ticks.
+`test/client/client-rst.test.js` passes in this mode.
+
+**h2lean (default).** Same contour: `this._tick` is `process.nextTick`, so the native
+`endReadableNT` tick and h2lean's end/close ticks interleave as node does. The suite passes.
+
+**h2lean (fast mode).** The pump drains a whole generation as ONE real tick entry, so a
+foreign tick cannot land between two of ours. Measured: `H2LEAN_BATCH_TICKS=1` makes
+`test/client/client-rst.test.js`'s `code=8, es=false, end=false` case fail — `'end'` lands
+after `'close 8'` instead of before it (`response, aborted, finish, data 100, close 8,
+wEnded true, end` against node's `response, aborted, finish, end, data 100, close 8,
+wEnded true`). AsyncLocalStorage context is likewise lost in deferred callbacks: the pump
+runs them in its own context. Both are documented costs of the opt-in in `lib/fast-tick.js`
+and README; the default stays node's tick.
+
+**Status.** By maintainer decision. The pump is opt-in only and never patches global
+`process.nextTick`; applications that read AsyncLocalStorage in deferred callbacks or
+interleave their own ticks with the session's must leave the option off. The end/close
+chain already routes through `this._tick`, so it is batched with the rest of the generation
+when the option is on — no separate wiring.
