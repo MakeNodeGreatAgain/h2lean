@@ -3,6 +3,27 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.43] - 2026-12-19
+### Fixed
+- Application-listener throws at the remaining session emits are now isolated with the same
+  `isolateAppCallback` boundary as the `'stream'`/`'request'` dispatch: `'ping'`,
+  `'localSettings'`, `'remoteSettings'`, `'goaway'` and stream `'trailers'` on the server, and
+  `'ping'`, `'localSettings'`, `'remoteSettings'`, `'altsvc'`, `'origin'`, pushed `'stream'` and
+  `'goaway'` on the client. Before, a server listener throw killed the batch with
+  `GOAWAY(ERR_HTTP2_SESSION_ERROR)`; a client listener throw surfaced as `uncaughtException` but
+  aborted the read batch, losing the response frames that followed in the same write. After,
+  both arms match node's measured contour: one `uncaughtException`, session survives, no GOAWAY
+  from the throw, and later frames in the batch still deliver. Raw-socket probes, fresh process
+  per case, node v26.15.0: server `'ping'` before `uce=0, goaway=1, peerAlive=false` → after
+  `uce=1, goaway=0, peerAlive=true` (node `uce=1, goaway=0, peerAlive=true`); client `'ping'`
+  before `response=false, data=[]` → after `response=true, data=[payload], end=1` (node identical).
+  Server `'remoteSettings'` and client `'remoteSettings'` now emit once per SETTINGS like node
+  (`uce=2` for two frames). The `'frameError'` emits are on app-code/deferred paths already
+  covered by the `'stream'` wrapper or natural `uncaughtException`, so they are unchanged.
+- Recorded `DIVERGENCES.md` entry 52: node's server never emits `'altsvc'` (nghttp2 excludes the
+  server case) or `'origin'` from a raw peer; h2lean's server emits both and a listener throw
+  there still ends the session. Left unwrapped because node has no contour to match.
+
 ## [0.24.42] - 2026-12-19
 ### Fixed
 - Application-handler throws at the `'stream'`/`'request'` dispatch boundary are now isolated

@@ -1007,3 +1007,25 @@ matrix passes on both arms. Recorded so the count gap is not mistaken for a
 regression; matching node's per-chunk `'readable'` would mean routing the gate's
 fast path through native `addChunk`, which is the batching the gate exists to
 avoid (OPTIMIZATION.md).
+
+### 52. Server 'altsvc' and 'origin' events have no node counterpart
+
+**Scenario.** A raw peer sends an ALTSVC frame (type 10, stream 0, URL origin) or an
+ORIGIN frame (type 12, TLS connection) to a server whose session has a listener for
+that event which throws. Fresh process per case, measured on v26.15.0.
+
+**Node** (measured on v26.15.0). The server never emits either event. For ALTSVC,
+nghttp2 excludes the server case in `nghttp2_session_on_altsvc_received`
+(`nghttp2_session.c` v1.71), so `onAltSvc` is never called on a server session. For
+ORIGIN, a raw TLS peer's frame is parsed but no `'origin'` event reaches the
+application, with or without an active stream and whether sent in the preface write
+or later. No `uncaughtException`, no GOAWAY, session stays up.
+
+**h2lean.** The server emits both events when the frames arrive. A listener throw
+propagates out of frame dispatch to `_dispatchFrame`'s catch and ends the session
+with `GOAWAY(ERR_HTTP2_SESSION_ERROR)`. These two emits are deliberately left
+unwrapped: node has no isolation contour to match, so there is nothing to wire.
+
+**Status.** By maintainer decision. Recorded so the server-side throw contour is
+not mistaken for a missed isolation site; the client-side counterparts are isolated
+and wired (entry 50's mechanism, extended to the remaining session emits).
