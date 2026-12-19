@@ -18,7 +18,7 @@
 'use strict';
 
 const { Stream, Readable } = require('node:stream');
-const techniques = require('../../lib/Readable');
+const techniques = require('../../lib/Readable').techniques;
 
 const MODE = process.env.MODE || 'construct';
 const N = Number(process.env.N || (MODE === 'construct' ? 200000 : 100000));
@@ -93,6 +93,33 @@ const ARMS = {
     ['mixin', (n) => {
       for (let i = 0; i < n; i++) {
         attach(new MixinReadable());
+      }
+    }]
+  ],
+  // Delivery cost: native push() vs the gate's direct-emit path, both on a flowing
+  // stream with one 'data' listener and an empty buffer. The chunk is a fresh 2 KB
+  // view per operation so neither arm reuses a buffer the other could have cached.
+  gate: [
+    ['direct', (n) => {
+      const s = new DirectReadable();
+      s.on('data', (c) => {
+        sink += c.length;
+      });
+      const chunk = Buffer.alloc(2048, 1);
+      s.push(chunk); // clear kReading before the timed loop
+      for (let i = 0; i < n; i++) {
+        s.push(chunk);
+      }
+    }],
+    ['mixin', (n) => {
+      const s = new MixinReadable();
+      s.on('data', (c) => {
+        sink += c.length;
+      });
+      const chunk = Buffer.alloc(2048, 1);
+      s._emitData(chunk); // clear kReading before the timed loop
+      for (let i = 0; i < n; i++) {
+        s._emitData(chunk);
       }
     }]
   ]

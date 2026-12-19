@@ -3,6 +3,39 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.41] - 2026-12-19
+### Changed
+- Native `Readable` now drives the readable half on both stream roles. The hand-rolled pull
+  surface (`read()`/`push()`/`pause()`/`resume()`/`setEncoding()`/`unshift()` and the per-role
+  queue, getters and EOF pump) is removed; the inbound queue and all readable getters are the
+  native `_readableState`, and the `#74` inspect shim is retired. `lib/Readable.js` keeps the
+  session-delivery gate and the per-role credit hooks as a mixin on `Http2Stream.prototype`
+  (no intermediate class). Credit returns when the application takes bytes: the server releases
+  flow-control credit from the consumption hook and re-arms it on `resume()` so a paused compat
+  reader still earns a half-window grant; the client keeps its arrival-based contract
+  (`DIVERGENCES.md` 48). An app-handler throw is isolated at the emit boundary and rethrown on a
+  plain `process.nextTick`: same event set and per-stream order as node, but the
+  `uncaughtException` lands after the batch rather than interleaved between chunks — the timing
+  shift is recorded in `DIVERGENCES.md` entry 50.
+### Fixed
+- A stream torn down with `CANCEL` or `NO_ERROR` and no reader replays the owed EOF before
+  `close` on both roles (the read-side ownership contract in `AGENTS.md` §5): a premature socket
+  close now reports `end` before `close` instead of dropping the body, and `close(0)` on an open
+  POST body delivers the unread EOF. The client flushes a queued wire EOF synchronously before
+  `_onRst` emits `aborted`, and marks `state.errored` on an errored destroy so a helper started
+  after a short-circuit destroy rejects with the abort error instead of iterating a clean stream.
+### Measured
+- `bench/micro/readable-layer-cost.js` `MODE=gate`, one session, 5 ABBA rounds: mixin gate
+  `_emitData` 0.0433 µs/op vs native `push()` 0.0426 µs/op, delta +0.0007 µs/op (x1.017) against
+  a 0.10–0.13 µs/op spread — no measurable layer cost. `MODE=construct` mixin−direct +0.0091 µs
+  and `MODE=attach` +0.0151 µs, both inside their own spread.
+- Paired matrix `GC=1 sh bench/matrix.sh b-native-readable`, one round (not ABBA ≥3, so no
+  performance verdict): h2lean/native `cpuPerReq` ratios 0.17–1.01 over 8 cases; `plain-down256k`
+  1.012 (37.58 vs 37.14 µs) sits inside that case's own spread and the native arm's 8–13% drift.
+  No regression visible at this resolution; a verdict needs the full paired rounds.
+- Suites green: 1002 server + 166 client; lint clean; `node tools/mutate-guards.js --check`
+  anchors=91 bad=0 (two server EOF anchors re-recorded for the moved `_forceReadableEnd` lines).
+
 ## [0.24.40] - 2026-12-19
 ### Fixed
 - Server streams report `allowHalfOpen` as `true`, the value live node v26.15.0 reports on both

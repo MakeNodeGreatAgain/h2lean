@@ -15,12 +15,8 @@ function bufferedBytes(srv) {
   let n = 0;
   for (const session of srv._sessions) {
     for (const stream of session._streams.values()) {
-      const pending = stream._pending;
-      if (pending !== null) {
-        for (const chunk of pending) {
-          n += chunk.length;
-        }
-      }
+      // Native Readable owns the inbound byte queue now (lib/Readable.js).
+      n += stream.readableLength;
     }
   }
   return n;
@@ -159,8 +155,7 @@ test('pause() mid-body holds the sender; resume() delivers the rest intact', asy
     // sitting in our buffer, undelivered
     setTimeout(() => {
       seen.delivered = chunks.length;
-      const pending = stream._pending;
-      seen.buffered = pending === null ? 0 : pending.reduce((n, c) => n + c.length, 0);
+      seen.buffered = stream.readableLength;
       stream.resume();
     }, 150);
   });

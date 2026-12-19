@@ -950,3 +950,33 @@ architecture (`out/` probes: two read backends — `socket.on('data')` and the
 and a mid-batch stop would have to copy a view of the shared 64 KiB slab) and
 is left as a possible follow-up, recorded in SECURITY.md's known-gaps text.
 Recorded in SECURITY.md's limits table.
+
+### 50. App-handler throws surface as uncaughtException after the read batch
+
+**Scenario.** One raw-socket segment carries three DATA frames on one stream plus a
+control stream; the application's `'data'` handler (or the `'stream'`/`'request'`
+handler) throws on the first or last chunk. Fresh process per case, with
+`uncaughtException` observed rather than swallowed.
+
+**Node** (measured on v26.15.0). One `uncaughtException` (plain Error, code
+undefined); no stream `'error'`; the victim still receives the remaining chunks
+then `'end'` and `'close'`; no GOAWAY; other streams on the session deliver fully;
+the next stream's handler still runs. Without an `uncaughtException` handler the
+process crashes. The isolation is the per-callback C++ `MakeCallback` TryCatch
+boundary at each stream-handle read turn — `addChunk` in
+`internal/streams/readable.js` and `onStreamRead` in
+`internal/stream_base_commons.js` have no try/catch of their own. node
+interleaves the `uncaughtException` between chunks.
+
+**h2lean.** The delivery gate and the app-callback dispatch wrap the emit in
+try/catch, queue the error and schedule a real rethrow on `process.nextTick`
+(never the batched pumps). Same event set and per-stream order: one
+`uncaughtException`, remaining chunks, `'end'`/`'close'`, no GOAWAY, no stream
+`'error'`, other streams unaffected. The queued rethrows fire after the
+synchronous batch completes, so the `uncaughtException` lands after the last
+chunk rather than between chunks.
+
+**Status.** By maintainer decision. The timing shift is the unavoidable
+consequence of a JS-layer emit boundary; matching node's interleaving would
+require the C++ `MakeCallback` scope. Recorded so a transcript that pins the
+exact position of the `uncaughtException` is not mistaken for a regression.

@@ -25,16 +25,21 @@ const anchors = [
     file: 'lib/server/Http2ServerStream.js',
     what: 'the owed EOF is delivered before close when the local side finishes a stream '
         + 'nobody read',
-    from: '    if (this._endPending || this._eofSeen === true) {',
-    to: '    if (false && this._endPending) {'
+    from: '    this._forceReadableEnd();\n'
+        + '    this._closeNow();\n'
+        + '    this._tick(emitCloseDeliveredNT, this);',
+    to: '    this._closeNow();\n'
+      + '    this._tick(emitCloseDeliveredNT, this);'
   },
   {
     file: 'lib/server/Http2ServerStream.js',
     what: 'node\'s _destroy pushes null on the destroy path: an EOF owed to an '
         + 'attached reader is delivered before the close (event-order reset, pipe-parity)',
-    from: '    } else if (this._isConsuming() &&\n'
-        + '               (this._endPending || code === NO_ERROR || code === frames.CANCEL)) {',
-    to: '    } else if (false && this._isConsuming()) {'
+    from: '      this.push(null);\n'
+        + '      this._forceReadableEnd();\n'
+        + '      this._tick(emitCloseDeliveredNT, this);',
+    to: '      this.push(null);\n'
+      + '      this._tick(emitCloseDeliveredNT, this);'
   },
   {
     file: 'lib/server/server.js',
