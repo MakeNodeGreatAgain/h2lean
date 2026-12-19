@@ -3,6 +3,28 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.42] - 2026-12-19
+### Fixed
+- Application-handler throws at the `'stream'`/`'request'` dispatch boundary are now isolated
+  like the `'data'` delivery gate: the throw becomes one `uncaughtException` on a plain
+  `process.nextTick`, the frame batch and session survive, later streams' handlers still run,
+  and no GOAWAY is sent. Before, a throw in a `'stream'` handler killed the batch with
+  `GOAWAY(ERR_HTTP2_SESSION_ERROR)` and the next stream's handler never ran; after, both arms
+  match node's measured contour. Raw-socket probe, one segment with stream 1 throwing and
+  stream 3 served, fresh process per case: node `handlerRan=2, uce=["HB"], goaway=null`,
+  h2lean before `handlerRan=1, uce=[], goaway=ERR_HTTP2_SESSION_ERROR`, h2lean after
+  `handlerRan=2, uce=["HB"], goaway=null`. The compat `(req, res)` handler path matches too
+  (`handlerRan=2, uce=["CB"], goaway=null`, identical frame types `4,4,1,0,0` on both arms).
+  The `'data'`-throw gate is unchanged: first/last chunk, node and h2lean both
+  `uncaught=1, data=[one,two,three], end=2, close=2, goaway=0`. `DIVERGENCES.md` entry 50's
+  h2lean section is now true (the app-callback dispatch is wired, not just the gate).
+### Changed
+- Recorded the mixed-consumer `'readable'`-event count as `DIVERGENCES.md` entry 51: node emits
+  four times for three chunks (one per chunk plus EOF), h2lean twice (first park plus EOF),
+  stable across 10 fresh processes per arm in both attachment orders at gap 0 and 5 ms. The
+  chunks and their order are identical; the test pins the first event and the ordered chunks,
+  not the count, so the matrix passes on both arms.
+
 ## [0.24.41] - 2026-12-19
 ### Changed
 - Native `Readable` now drives the readable half on both stream roles. The hand-rolled pull

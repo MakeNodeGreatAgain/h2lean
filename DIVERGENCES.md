@@ -980,3 +980,30 @@ chunk rather than between chunks.
 consequence of a JS-layer emit boundary; matching node's interleaving would
 require the C++ `MakeCallback` scope. Recorded so a transcript that pins the
 exact position of the `uncaughtException` is not mistaken for a regression.
+
+### 51. Mixed readable+data consumers see fewer 'readable' emissions
+
+**Scenario.** A response stream fed three DATA chunks (one burst, and 5 ms apart —
+both measured) with both a `'readable'` listener that drains via `read()` and a
+`'data'` listener attached, in either attachment order. Fresh process per case;
+the `'readable'` emissions are counted without deduplication.
+`test/upstream/stream-readable-contract.test.js` runs this matrix.
+
+**Node** (measured on v26.15.0). Four `'readable'` emissions for three chunks:
+one before each chunk and one at EOF — `readable, data:alpha, readable,
+data:bravo, readable, data:charlie, readable`. Stable across 10 fresh processes
+per attachment order, at both gap 0 and gap 5 ms.
+
+**h2lean.** Two `'readable'` emissions: one when the first chunk is parked and
+one at EOF — `readable, data:alpha, data:bravo, data:charlie, readable`. The
+chunks and their order are identical to node's; only the count differs. Stable
+across 10 fresh processes per attachment order, at both gap 0 and gap 5 ms. The
+delivery gate emits `'data'` directly on its fast path (lib/Readable.js), so a
+burst of DATA frames skips native `addChunk`'s per-chunk `emitReadable` pump.
+
+**Status.** By maintainer decision. The test pins the first `'readable'` event
+and the ordered chunks both consumers observe, not the emission count, so the
+matrix passes on both arms. Recorded so the count gap is not mistaken for a
+regression; matching node's per-chunk `'readable'` would mean routing the gate's
+fast path through native `addChunk`, which is the batching the gate exists to
+avoid (OPTIMIZATION.md).
