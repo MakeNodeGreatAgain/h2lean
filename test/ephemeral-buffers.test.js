@@ -238,11 +238,17 @@ test('paused stream with stream-level false keeps the queued chunk', async () =>
     stream.borrowBuffers = false;
     // no reader: both chunks go through _pending
   }, { ephemeralBuffers: true }, (seen) => {
-    const first = seen.stream.read();
-    const second = seen.stream.read();
-    return [first && first.toString('latin1'), second && second.toString('latin1')];
+    // node's own read() boundaries differ by version: v22/24's howMuchToRead has no
+    // buffer fast path and concatenates every buffered chunk, v26 returns one chunk per
+    // call. Pin the total bytes, which is stable across versions, not the boundaries.
+    const parts = [];
+    let c;
+    while ((c = seen.stream.read()) !== null) {
+      parts.push(c.toString('latin1'));
+    }
+    return parts.join('');
   });
-  assert.deepStrictEqual(got, [A, B]);
+  assert.strictEqual(got, A + B);
 });
 
 test('split HEADERS block survives slab reuse', async () => {

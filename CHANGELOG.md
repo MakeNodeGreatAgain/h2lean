@@ -3,6 +3,23 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.44] - 2026-12-19
+### Fixed
+- A mixed `'readable'`+`'data'` consumer now sees the same `'data'` chunk boundaries on
+  node v22/24 as on v26. A burst of DATA frames delivered in one session batch used to reach
+  the consumer as one concatenated chunk on v22/24: native `read()` with no arguments has no
+  buffer fast path there (`howMuchToRead` in `internal/streams/readable.js`, v22/v24 vs v26),
+  so it returned every buffered chunk at once. `lib/Readable.js` now pins `n` to the first
+  buffered chunk before delegating to native `read()`, matching v26's contour on every version.
+  The gate/batching architecture and the accepted `'readable'`-count divergence
+  (`DIVERGENCES.md` 51) are unchanged; only the chunk boundaries of `'data'` deliveries, which
+  are not a licensed divergence, are corrected. Measured: the mixed matrix in
+  `test/upstream/stream-readable-contract.test.js` before v22/v24
+  `data:alphabravocharlie, alphabravocharlie` against node's chunk-by-chunk, after identical on
+  v22/v24/v26. `test/ephemeral-buffers.test.js`'s paused-stream case now pins the total bytes
+  because node's own `read()` boundaries differ by version (v22/24 concatenate, v26 does not);
+  it passes on all three.
+
 ## [0.24.43] - 2026-12-19
 ### Fixed
 - Application-listener throws at the remaining session emits are now isolated with the same
