@@ -20,9 +20,8 @@
 // "Protocol error" on the session and one on the stream, stream events ['close'] with no
 // 'end', zero delivered DATA chunks, and the private highWaterMark assignment accepted.
 // Measured 6/6 rounds. h2lean now reports the same flow-control verdict and GOAWAY.
-// The private readable highWaterMark is still absent on h2lean, so that one probe field
-// remains a KNOWN DIVERGENCE ('TypeError' instead of 'ok'); it does not change the
-// protocol verdict being tested.
+// The private readable highWaterMark arrives with the native Readable base: h2lean accepts
+// the assignment like node ('ok'), so no probe field differs from node's measured value.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -135,8 +134,8 @@ test('upstream: paused stream and a flow-control-violating client', async () => 
     goaway: { error: 3, last: 13 },
     knob: 'ok'
   }, 'the verdict was read off the running node v26.12.1 binary');
-  // KNOWN DIVERGENCE: h2lean has no private readable highWaterMark to set, which is
-  // the only field that differs from node here.
+  // Native Readable gives h2lean the same private readable highWaterMark to set, so
+  // every field here reads the node-measured value.
   assert.deepStrictEqual(ours, {
     streamEvents: ['close'],
     received: [],
@@ -147,6 +146,6 @@ test('upstream: paused stream and a flow-control-violating client', async () => 
       name: 'Error', code: 'ERR_HTTP2_ERROR', message: 'Protocol error'
     }],
     goaway: { error: 3, last: 13 },
-    knob: 'TypeError'
+    knob: 'ok'
   });
 });

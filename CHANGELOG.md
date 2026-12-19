@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.39] - 2026-12-19
+### Changed
+- `Http2Stream` now extends the native `Readable` instead of the legacy `Stream` base, so streams
+  are `instanceof Readable` and carry a real `_readableState` (private `readableState.highWaterMark`
+  assignment is accepted like node's, previously a recorded TypeError divergence). The pull surface
+  stays hand-rolled in this first stage of the native-Readable adoption; `lib/Readable.js` holds the
+  readable-side techniques as a mixin copied onto `Http2Stream.prototype` — measured against an
+  intermediate-class shape, which cost +0.0228 µs on construction (x1.485) for the extra constructor
+  frame; the mixin reads +0.0028 µs (inside the case's own spread) with an identical hidden class.
+  The price that remains is the native state itself: construction 0.0205 → ~0.054 µs, attach parity
+  with a direct native subclass (x1.001) — `bench/micro/readable-layer-cost.js`, paired in one session.
+
 ## [0.24.38] - 2026-12-18
 ### Fixed
 - Inbound DATA the applications have not read is now counted against `maxSessionMemory`, and a session over the budget refuses new streams with `RST_STREAM(ENHANCE_YOUR_CALM)` (escalating to the session error after `maxSessionRejectedStreams` refusals, as before). This is node's documented contract for the option; measured on live node v26.15.0, node delivers neither half of it under pressure: a raw peer uploading unread past the budget gets no refusal for later streams (h2lean answers the refusal on the wire), and node keeps reading the socket and accepts DATA beyond the flow-control windows it itself advertised (4 MiB taken whole past 1 MiB windows at `maxSessionMemory: 1`, 11 MiB over the window at a 12 MiB upload; the same peer without pressure is killed with `GOAWAY(FLOW_CONTROL_ERROR)`), contradicting RFC 9113 §5.2.1 and node's own "stops reading from the socket" text — recorded in `DIVERGENCES.md` entry 49. The charge is the exact wire-octet count of the unread queue (`session._unreadBytes`), returned at every consumption shape and at stream close; application `push()` bytes are not counted. Pinned in `test/session-memory-unread-request.test.js`.
