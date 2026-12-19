@@ -114,6 +114,14 @@ async function both(label, body, pin, respond, headers) {
   return node;
 }
 
+test('allowHalfOpen reads true, node\'s measured value on the client stream', async () => {
+  await both('client allowHalfOpen', async (stream) => ({ allowHalfOpen: stream.allowHalfOpen }),
+    (r) => {
+      assert.strictEqual(r.allowHalfOpen, true,
+        'live node v26.15.0 client streams report true');
+    });
+});
+
 test('for-await: a break destroys with CANCEL, a natural end rides the wire close', async () => {
   await both('for-await natural end', async (stream) => {
     const chunks = [];

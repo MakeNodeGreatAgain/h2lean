@@ -127,6 +127,14 @@ async function both(label, body, pin, upload) {
   return node;
 }
 
+test('allowHalfOpen reads true, node\'s measured value on the server stream', async () => {
+  await both('server allowHalfOpen', async (stream) => ({ allowHalfOpen: stream.allowHalfOpen }),
+    (r) => {
+      assert.strictEqual(r.allowHalfOpen, true,
+        'live node v26.15.0 server streams report true');
+    });
+});
+
 test('a break destroys with CANCEL, a natural end leaves the stream alive', async () => {
   const seen = [];
   const pin = (r) => {

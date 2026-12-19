@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.40] - 2026-12-19
+### Fixed
+- Server streams report `allowHalfOpen` as `true`, the value live node v26.15.0 reports on both
+  server and client Http2Stream objects; h2lean's server carried `false` since the hand-rolled
+  stream core. Surface-only in the current architecture: nothing in the library branches on the
+  stream's `allowHalfOpen` (the wire-side close order was already node's), pinned by getter tests
+  on both roles.
+
 ## [0.24.39] - 2026-12-19
 ### Changed
 - `Http2Stream` now extends the native `Readable` instead of the legacy `Stream` base, so streams
