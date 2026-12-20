@@ -6,7 +6,7 @@
 
 **Drop-in replacement for `node:http2` — without the nghttp2 C layer.**
 
-[![npm](https://img.shields.io/badge/npm-v0.24.47-cb3837)](https://www.npmjs.com/package/h2lean)
+[![npm](https://img.shields.io/badge/npm-v0.25.0-cb3837)](https://www.npmjs.com/package/h2lean)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-339933)](https://nodejs.org)
 [![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](package.json)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
@@ -165,6 +165,15 @@ nodeHttp2.connect = h2lean.connect;
   ```javascript
   const server = http2.createServer({ batchImmediates: true });
   const session = http2.connect('http://localhost:8080', { batchImmediates: true });
+  ```
+
+- 🌊 **Ceiling of the outbound staging batch — `maxOutBatch: 524288`**
+  - Server or client option; default 256 KiB, values below 16384 clamp to 16384 (one RFC 9113 max frame).
+  - **Use when:** very large response bodies where fewer wakeup/flush cycles are worth more than the worst-case retained bytes. The ceiling is h2lean's own staging bound (node has no equivalent knob), and it is what bounds outbound output a session keeps staged while a peer stops reading — a larger value trades more worst-case held bytes for fewer flush cycles; it does not change any wire-visible frame ([SECURITY.md](./SECURITY.md)).
+  - **Don't use when:** responses are small or the connection budget is tight — the default already caps what a stalled reader can make the session hold, and a larger ceiling only raises that worst case.
+  ```javascript
+  const server = http2.createServer({ maxOutBatch: 524288 });
+  const session = http2.connect('http://localhost:8080', { maxOutBatch: 524288 });
   ```
 
 - 🤝 **Share frozen request headers — `shareHeaders: true` (server)**

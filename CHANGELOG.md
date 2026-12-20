@@ -3,6 +3,17 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.25.0] - 2026-12-20
+### Added
+- `maxOutBatch` session option (server and client): the ceiling of the per-session outbound
+  staging batch, default `MAX_OUT_BATCH` (256 KiB) so behaviour is unchanged unless the
+  operator opts in. The ceiling bounds outbound staging retained while a peer stops reading;
+  a larger value trades more worst-case held bytes for fewer wakeup/flush cycles on very
+  large bodies. Values clamp to a floor of 16384 (one RFC 9113 max frame) so staging never
+  degenerates below a frame; a frame larger than the ceiling still gets its own buffer. This
+  turns the audit finding of a possible doubling of the staging cap from a hard-coded trade
+  into an operator knob. Default exported as `MAX_OUT_BATCH`.
+
 ## [0.24.47] - 2026-12-20
 ### Fixed
 - The client's unread response body is bounded by `maxSessionMemory`. The client credits
