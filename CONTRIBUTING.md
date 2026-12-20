@@ -306,6 +306,13 @@ The convention in one paragraph: the paired matrix is the unit of proof; every c
   `perf:`, `test:`, `docs:`, `chore:`), subject ≤ 72 chars. The body explains
   **why**, not what — the diff shows what. Include the measurement that justified a
   performance claim and the node source or probe that justified a parity claim.
+  * Do not restate the diff in the body: touched files, section names, version numbers,
+    badges, lock fields and release/version-bump bookkeeping are visible in the diff and
+    have no place in the message. Do not repeat what a cited document already says — a
+    citation to `OPTIMIZATION.md item 99`, `DIVERGENCES.md 54` or `CHANGELOG.md` replaces
+    the paragraph retelling it. Internal process notes ("the probe is committed", "no CI
+    change needed", "no behavior change") are not part of the justification either. Keep
+    the reason, the number that supports it and one verification line.
 * **Verified before a commit means the suite green on 22, 24 and 26, not only on the
   development major.** A single-version run cannot see the class of regression that lives
   in the gaps between majors — the broken http2 `server.close()` on 20/22 (#57611), the
