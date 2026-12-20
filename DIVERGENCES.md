@@ -1059,3 +1059,103 @@ and README; the default stays node's tick.
 interleave their own ticks with the session's must leave the option off. The end/close
 chain already routes through `this._tick`, so it is batched with the rest of the generation
 when the option is on — no separate wiring.
+
+### 54. A graceful close with a parked response finishes at once on the client's arrival credit
+
+**Scenario.** The server's `close()` lands while an in-flight response is parked on
+flow control because the client never reads. An audit sweep found the shape,
+recommended arming an unref'd timer in `close()`, and read it as the "kill switch"
+of node issue #66739 (fixed by PR #67114, which is about a queued request body
+blocking an early response, not about a parked answer). The sweep's first verdict
+here — "no self-close on either stack" — was wrong; the corrected measurement
+follows.
+
+**Node** (measured on live v26.15.0 pairs, both arms in one session,
+`tools/probe-parked-close.js` plus the timestamped and cross-paired runs it grew
+from). A 1 MiB compat response against a client that never reads; `close()` called
+300 ms after the response headers. Node's own pair: no `session-close` inside a
+12 s watch — no closing timer, the parked response holds the connection open.
+
+**h2lean.** Same server behavior: a node client against an h2lean server sees no
+close in 6 s — the server side matches node. But an h2lean client against a node
+server finishes the whole response without reading it, so `close()` completes about
+1 ms after it is called (`client-close` then `session-close`). The mechanism is
+documented, not new: the client credits flow control when DATA arrives, not when the
+application consumes — `lib/client/Http2ClientStream.js`'s header comment calls it
+the "no-partial-credit shape" (`state.localWindowSize` shrinks on arrival). With
+credit released at every read batch (`_endBatch` → `_creditRecv`), the server is
+never stalled, the response completes, and the graceful close has nothing left to
+wait for.
+
+**The corollary the shape buys, measured.** The same arrival crediting means an
+untrusted server can push unbounded DATA into an h2lean client whose application
+never reads: an 8 MiB response against a paused `request()` streams fully and lands
+in the readable's internal buffer (`readableLength` 8388608), while node's client —
+which credits only on consumption — holds the same body at 65535, its advertised
+window. `maxSessionMemory` is deliberately a server-side budget
+(`lib/Http2Session.js`, "nothing for the client to enforce"), written when the
+client's inbound work meant request records and headers; unread response bytes are
+a third inbound surface the comment does not cover.
+
+**Status.** Open — needs a maintainer decision. The timer from the audit
+recommendation stays rejected (node has none, and the h2lean server matches node),
+and the arrival credit itself is the pinned no-partial-credit divergence, not a
+bug to fix silently. The open question is the client-side ceiling for unread
+response DATA: bound it (charge parked bytes against a client-side budget like the
+server's `_holdLimit`, or stop crediting until the application reads, which costs
+the measured client bench), or leave it as a documented deployment note in
+SECURITY.md. Do not "fix" before that decision.
+
+## Checked non-bugs
+
+The audit sweeps also flagged shapes that measured as none. These are recorded so
+the same suspicion is not re-litigated; they are not divergences from node, and
+each names where the verdict comes from.
+
+**Inbound GOAWAY Last-Stream-ID parity (audit B5).** The server refuses an odd id
+and accepts every even one — re-measured on a live v26.15.0 pair in one session
+(`tools/probe-goaway-last-parity.js`): last=3 → session `ERR_HTTP2_ERROR` /
+"Protocol error" and close on both stacks; last=4 → accepted and graceful on both.
+The client deliberately has no parity check: a server's last-stream-id is odd or
+zero by role construction (the highest odd id it processed, pinned by
+`test/server-push.test.js`'s "names the highest inbound odd id, not push ids"), and
+node's own client sends last=0 because the C layer substitutes the last processed
+id, which for a client is the highest promised push id.
+
+**Late DATA on a fully closed stream (audit sweep's closed-`sid` candidate).** The
+sweep reported h2lean answering `GOAWAY(STREAM_CLOSED)` where node stays silent and
+credits the windows. Not reproducible on the current revision. Measured with
+`tools/probe-closed-sid-data.js`, four shapes, both arms, one session: late DATA on
+a fully closed and answered stream — silence plus connection-window credit on both
+(node two 32768 increments, h2lean one coalesced increment; the coalescing is the
+cadence class of entry 32); `DATA(END_STREAM)` plus one more `DATA` in one read, and
+`HEADERS` without END_STREAM plus `DATA(END_STREAM)` in one read —
+`GOAWAY(STREAM_CLOSED)` "DATA: stream in half-closed(remote)" on both; DATA after
+the client's `RST_STREAM` — silence plus credit on both. The server's branch table
+in `_accountData` (gone → discard + credit, `_ended` in-batch → STREAM_CLOSED,
+idle → PROTOCOL_ERROR, never-seen ≤ highest → discard + credit) matches node's
+measured answers branch for branch.
+
+**`_flush` inside a batch leaves `_inBatch` set (audit B3).** The interim `_flush`
+calls from `sendData` and `_windowUpdate` are exactly the intra-batch contour, and
+`_schedule` is gated on `_inBatch`; `_endBatch` clears the flag when the read ends.
+Verified by walking both call sites; do not "repair" the flag without a failing
+transcript.
+
+**`_wuStreams` survives an aborted read batch (audit B6).** The list holds strong
+references until the session dies as a whole; the destroy walk clears everything.
+Nothing leaks; walk-verified.
+
+**`__proto__`-named header fields (audit B7).** `request()` reads `Object.keys`, so
+an assignment-created `__proto__` key is invisible on both stacks and a
+`defineProperty` key is visible on both, handled alike. Parity by construction,
+measured against node's header-string builder during the sweep.
+
+**`maxHeaderListPairs` counts client trailers (audit B8).** `_refuseHeaders` counts
+every line of the block, trailers included.
+
+**Shape-cache hits re-check `maxHeaderListSize` (audit B10).** The byte-limit
+comparison runs on every request, hit path included.
+
+**`setLocalWindowSize` after SETTINGS ACK (audit B11).** Streams opened before the
+call keep the initial window they opened with; node does the same.

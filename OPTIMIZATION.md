@@ -442,3 +442,28 @@ paired matrix. A single-tick `emit('end')+emit('close')` must not land.
 ### 103. No per-call arrow closures at per-request dispatch boundaries
 
 An arrow that captures the call's locals allocates a JSFunction + context EVERY call. Measured at the granularity the effect acts on (`bench/micro/isolate-closure-cost.js`, N=200 000, ABBA ×5, three sessions, identical emitter/listener/handler work; the site's capture shape — receiver + four frame locals): bare `try/catch + emit` at the site 0.0086–0.0088 µs/op, `isolateAppCallback(() => emit)` 0.0161–0.0163 in the two cleaner sessions and 0.0120 in the noisiest (+0.003–0.0075 µs/op across sessions, always the slowest arm), a closure held outside the loop 0.0112–0.0114 — so ~+0.005 µs/op is the fresh allocation and ~+0.002 the helper frame + try/catch. The allocation is the only part the GC sees: 23–24 scavenges per 200 000 ops (~1 per 8 500, ~0.6–0.7 ms/sample) against 0 for every other arm, stable across all three sessions. The arity-shaped helper (`isolateEmit2`) measured 0.0090–0.0095 — parity with the allocation-free inline shape, because it drops both the allocation and the indirection frame. End-to-end anchor: the accept-path boundary (`isolateAppCallback(() => this.emit('stream', …))`, `Http2ServerSession.js`) read as ~0.03 µs/req head-only self time on the 0 B GET matrix profile against the pre-isolation tree; after swapping the hot sites to `isolateEmit2`/`isolateEmit4`/`isolateCall1` (`lib/Readable.js`) the server 0 B/compat cases sat inside host spread both ways — the win is micro-measured and structurally free, not an end-to-end claim. Rule: a boundary that runs per request or per chunk takes the arity-shaped isolate helper (or a hoisted closure over state that does not change per call); an arrow capturing per-call locals belongs only on cold paths (settings, ping, goaway, altsvc — everything not in the request hot path). The error contour is identical: try/catch → `queueAppError` (DIVERGENCES #50).
+
+## D. Closed by decision — located, not taken, nothing claimed
+
+The audit wave pointed at these reserves; each is closed without a measurement
+because the case for taking it fails before the bench would run: the cost is owned
+by an interface or a budget the library already chose. Re-opening one needs the
+paired proof of section C plus the decision it touches.
+
+- **S1 — decoder `byName` full-index linear scan on a miss.** Item 61's verdict
+  stands: today's measured tables hold ~6 live entries, the scan sits inside noise,
+  and the reserve only exists at 50+ names. Re-open with a materially larger
+  encoder table (item 61's open verdict), not on its own.
+- **S3 — the compat response never hits the block cache.** `writeHead` hands over
+  `res._headers`, a mutable map by node's contract, so identity-keyed caching
+  (item 6) cannot apply. The optional field-hash side cache was considered and not
+  built; a contract change is a product decision, not an optimization.
+- **S6 — the second copy of a shape-hit `flat`.** The copy is item 73's parity
+  decision (guarding it on listener counts measured slower), and merging `raw` and
+  `flat` into one array hands the same object to the application and to the
+  response fields at once. Re-open only together with the mutation-rights question
+  for `responseHeaders` (DIVERGENCES-adjacent, open question 3 of the audit §10).
+- **S7 — `walkStagedFrames` + `purgePlan` on every stream refusal.** The walk pays
+  per refusal and is bounded by the output batch, which the rapid-reset budget and
+  the refusal budget already cap; the dirty-batch shortcut answers a niche shape
+  with no measured load that reaches it.
