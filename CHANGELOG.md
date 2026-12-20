@@ -3,6 +3,30 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.46] - 2026-12-20
+### Fixed
+- The stream delivery gate added with the native `Readable` adoption fires again. Its guard
+  sat on states that are legal delivery states (a fresh stream carries `kSync` from its
+  constructor; a primed one keeps `kReading` set), so it never took its fast path in any real
+  regime and chunks rode the native push/buffer/flow ladder. Three latent bugs it masked are
+  fixed with it: a fresh stream no longer delivers with `kSync` left set (the flow-control
+  transcript is clean again), the compat-aborted shape no longer emits its first `'data'`
+  chunk twice, and `unshift()` inside the handler no longer loses bytes.
+- Server uploads no longer pay that ladder in the resume-without-listener regime: the drain
+  fast path drops the chunk and releases credit directly. Paired server matrix, one session,
+  ABBA, host noise ±5–10%: 32 KB upload 16–18 us/req against ~21 on the previous tree and
+  ~18 on the pre-adoption base; 0 B stream, compat, downloads and uploads sit at parity with
+  the base tree. No end-to-end claim on 0 B: the difference is inside the noise.
+- `_forceReadableEnd` delivers `'end'` directly (the `peerRstEndCloseNT` contour) instead of a
+  full `read(0)` cycle on the hot unread-body teardown — the largest single head-only block on
+  the 0 B GET matrix profile (~0.04 us/req).
+### Measured
+- Per-request dispatch boundaries take arity-shaped isolate helpers
+  (`isolateEmit2`/`isolateEmit4`/`isolateCall1`, OPTIMIZATION.md item 103) instead of a
+  capturing arrow, which allocated a JSFunction + context every call — 23–24 scavenges per
+  200000 ops against 0 for the allocation-free shapes at the microbench granularity; the
+  end-to-end server effect sits inside host noise.
+
 ## [0.24.45] - 2026-12-20
 ### Measured
 - `Http2Session` and `Http2ServerResponse` now preseed their `_events` maps through
