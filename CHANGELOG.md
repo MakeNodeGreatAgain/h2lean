@@ -3,6 +3,17 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.45] - 2026-12-20
+### Measured
+- `Http2Session` and `Http2ServerResponse` now preseed their `_events` maps through
+  `lib/utils.js` (OPTIMIZATION.md item 99), keeping the hot event map out of V8's
+  dictionary mode. Streams already inherit the preseed from native `Readable`.
+  Paired microbench, `MODE=eventshape`, N=200000, ABBA x5, `taskset -c 0-7`:
+  extends-plain 0.2155 against extends-preshaped 0.2060 us/op (−0.0095, 5 of 5
+  rounds same direction; one contaminated round makes the spread wider than the
+  delta). Standalone probe in the same session (`bench/micro/event-shape-probe.js`):
+  0.1394 → 0.1269 (−9%). Both sit below matrix resolution: no end-to-end claim.
+
 ## [0.24.44] - 2026-12-19
 ### Fixed
 - A mixed `'readable'`+`'data'` consumer now sees the same `'data'` chunk boundaries on

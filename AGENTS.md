@@ -162,6 +162,7 @@ lib/
                     and keep-alive timeouts.
   flat-list.js      preallocated field list filled through push; cursor writes with
                     overflow detection, used by hpack's decode path.
+  utils.js          universal helpers shared across the library.
 test/               node:test files, one area each; diff-harness.js is the shared tool;
                     test/client/ holds the client suite
 bench/              benchmarks; matrix.sh is the standard one; *.js arms for A/B;
