@@ -3,6 +3,21 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.24.47] - 2026-12-20
+### Fixed
+- The client's unread response body is bounded by `maxSessionMemory`. The client credits
+  flow control on arrival (the no-partial-credit shape), so an untrusted server could park
+  an unbounded flood in a readable the application never drains — measured, an 8 MiB
+  response settled as `readableLength` 8388608 on a paused h2lean client while node's
+  client holds the same body at 65535 (it keeps unread DATA in nghttp2's handle buffer and
+  credits on consumption, so its window caps the retention). h2lean now charges the parked
+  wire octets against the same `maxSessionMemory` budget the server enforces
+  (`DEFAULT_MAX_SESSION_MEMORY` moved to `lib/Http2Session.js`, shared by both roles) and
+  resets the flooded stream with `RST_STREAM(ENHANCE_YOUR_CALM)`, dropping its charge; the
+  session and every other stream continue. The graceful-close shape of DIVERGENCES.md 54
+  stays as documented — a consequence of the arrival credit, not a defect. Pinned on both
+  arms in `test/client/client-unread-budget.test.js`.
+
 ## [0.24.46] - 2026-12-20
 ### Fixed
 - The stream delivery gate added with the native `Readable` adoption fires again. Its guard

@@ -1092,19 +1092,29 @@ untrusted server can push unbounded DATA into an h2lean client whose application
 never reads: an 8 MiB response against a paused `request()` streams fully and lands
 in the readable's internal buffer (`readableLength` 8388608), while node's client —
 which credits only on consumption — holds the same body at 65535, its advertised
-window. `maxSessionMemory` is deliberately a server-side budget
-(`lib/Http2Session.js`, "nothing for the client to enforce"), written when the
-client's inbound work meant request records and headers; unread response bytes are
-a third inbound surface the comment does not cover.
+window. `maxSessionMemory` was deliberately a server-side budget when this entry
+was opened ("nothing for the client to enforce", written when the client's inbound
+work meant request records and headers); unread response bytes are a third inbound
+surface that comment did not cover.
 
-**Status.** Open — needs a maintainer decision. The timer from the audit
-recommendation stays rejected (node has none, and the h2lean server matches node),
-and the arrival credit itself is the pinned no-partial-credit divergence, not a
-bug to fix silently. The open question is the client-side ceiling for unread
-response DATA: bound it (charge parked bytes against a client-side budget like the
-server's `_holdLimit`, or stop crediting until the application reads, which costs
-the measured client bench), or leave it as a documented deployment note in
-SECURITY.md. Do not "fix" before that decision.
+**Status.** Decided — the close shape above stays as documented (a consequence of
+the arrival credit, not something to patch); what needed the maintainer was the
+client-side ceiling for unread response DATA. The timer from the audit
+recommendation stays rejected (node
+has none, and the h2lean server matches node), and the arrival credit itself is the
+pinned no-partial-credit divergence, not a bug to fix silently. The ceiling
+question is decided the first way: h2lean charges the wire octets parked unread
+against the same `maxSessionMemory` budget the server enforces —
+`DEFAULT_MAX_SESSION_MEMORY` moved to `lib/Http2Session.js`, shared by both roles,
+the client's charge `Http2ClientSession._unreadBytes` maintained by the delivery
+gate's `_onBytesParked`/`_onBytesConsumed` hooks on the client stream — and resets
+the flooded stream with `RST_STREAM(ENHANCE_YOUR_CALM)`, dropping its charge so one
+flooded stream cannot cascade resets into the rest; the session and every other
+stream continue. node's client has no such trip: it holds unread response DATA in
+nghttp2's handle buffer and credits on consumption, so its window caps the
+retention (the same flood holds it at readableLength 65535). The bound is
+h2lean's own, pinned on both arms in `test/client/client-unread-budget.test.js`;
+SECURITY.md's `maxSessionMemory` row records the client side.
 
 ## Checked non-bugs
 
