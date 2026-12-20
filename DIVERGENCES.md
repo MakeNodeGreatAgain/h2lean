@@ -1059,24 +1059,3 @@ and README; the default stays node's tick.
 interleave their own ticks with the session's must leave the option off. The end/close
 chain already routes through `this._tick`, so it is batched with the rest of the generation
 when the option is on — no separate wiring.
-
-### 54. A destroyed `secureConnection` socket serves its buffered frames on node 22/24
-
-**Scenario.** An application destroys the transport socket from its own
-`'secureConnection'` listener while the peer had already buffered complete
-request frames on it: a raw Duplex pushed as `secureConnection` with
-`alpnProtocol = 'h2'`, `encrypted = true` and `destroyed` forced true, then the
-preface, SETTINGS and n HEADERS frames (`test/secure-destroy.test.js`).
-
-**Node** (measured live on v26.15.0, v24.23.0 and v22.23.5, one probe, one
-session). v26.15.0 refuses at the transport and serves none: 0 of 2, 0 of 3.
-v24.23.0 and v22.23.5 attach the session to the destroyed socket and serve
-every buffered request: 2 of 2, 3 of 3.
-
-**h2lean.** The v26.15.0 verdict on every node version: 0 served on all three.
-`test/secure-destroy.test.js` pins the h2lean arm to 0 and the node arm per
-node version.
-
-**Status.** By design: the compatibility target is node v26.15.0 (AGENTS.md
-§1). Recorded so the 22/24 differential in that test is not mistaken for a
-missed refusal path — h2lean is the stricter arm there.
