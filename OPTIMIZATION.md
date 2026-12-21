@@ -451,6 +451,11 @@ Re-measured on the current tree: assembling each owned DATA frame's 9-octet head
 
 A generation stamp replacing `_wuStreams`' push-and-drain kept WINDOW_UPDATE emission byte-identical (WU/req 1.497/5.271, same conn/stream split and octets) and saved 40–250 ns per synthetic batch in `bench/micro/wu-debt.js`, but the paired ratio did not improve on UP 32K (0.541 → 0.551), UP 128K (0.641 → 0.674) or GET (0.139 → 0.150) over GC=1 ABBA ×3 with 10–15% same-arm spread, and the literal client-style `_debt` deferral is disqualified outright because it changes stream WINDOW_UPDATE sizes (32768 → 131072 at 128K), breaking item 32's cadence.
 
+### 108. Consolidating the `request()` pseudo passes is below the client noise floor
+
+The ten-field pass probe (`bench/micro/client-request-cost.js --isolate`) prices the method scan at 3.0–3.2 ns, three `list.includes` at 8.1–8.2 ns, the origin scan at 13.0–13.3 ns and a merged single pass at 46.0–46.5 ns (CONNECT adds two more scans of 8.0–8.8 and 8.5 ns), while the paired client gate (`bench/micro/client-request-cost.js`, one shared server, identical fresh ten-field calls, GC=1, ABBA ×3, cpuPerReq inside the client) put h2lean at 2.088x GET / 2.208x small-body against node with 5.8–10.7% same-arm spread, so the ~24 ns of scans a consolidation could remove is a fraction of a percent of the 5.4–5.7 us per request, below that spread, and no lib file was changed.
+
+
 ## D. Closed by decision — located, not taken, nothing claimed
 
 The audit wave pointed at these reserves; each is closed without a measurement
