@@ -447,6 +447,10 @@ An arrow that captures the call's locals allocates a JSFunction + context EVERY 
 
 Re-measured on the current tree: assembling each owned DATA frame's 9-octet head into one pooled, per-pass contiguous buffer dropped a 256 kB response from ~33 to ~2 iovecs per request but moved the paired DN 256K ratio from 1.009 to 1.08 (h2lean 40.67–42.26 µs against node 37.01–38.78 µs, disjoint, GC=1 ABBA x3), so item 15's by-reference path stays.
 
+### 105. Server stream WU queued-flag bookkeeping rejected
+
+A generation stamp replacing `_wuStreams`' push-and-drain kept WINDOW_UPDATE emission byte-identical (WU/req 1.497/5.271, same conn/stream split and octets) and saved 40–250 ns per synthetic batch in `bench/micro/wu-debt.js`, but the paired ratio did not improve on UP 32K (0.541 → 0.551), UP 128K (0.641 → 0.674) or GET (0.139 → 0.150) over GC=1 ABBA ×3 with 10–15% same-arm spread, and the literal client-style `_debt` deferral is disqualified outright because it changes stream WINDOW_UPDATE sizes (32768 → 131072 at 128K), breaking item 32's cadence.
+
 ## D. Closed by decision — located, not taken, nothing claimed
 
 The audit wave pointed at these reserves; each is closed without a measurement
