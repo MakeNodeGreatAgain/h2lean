@@ -3,6 +3,15 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.26.0] - 2026-12-20
+### Performance
+- The plain `'stream'` request headers are built on first use (OPTIMIZATION.md item 49's
+  continuation, audit M1). A `'stream'` handler that never reads a header pays no
+  `_toObject` build; a read builds the same object node builds eagerly, behind a forwarding
+  Proxy whose visible surface is pinned in `test/lazy-stream-headers.test.js`. Measured
+  paired: GET stream −11.4% cpuPerReq, ranges disjoint; compat and uploads unchanged.
+  `util.types.isProxy` on the lazy argument is the one observed gap (DIVERGENCES.md 55).
+
 ## [0.25.0] - 2026-12-20
 ### Added
 - `maxOutBatch` session option (server and client): the ceiling of the per-session outbound
