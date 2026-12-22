@@ -303,7 +303,7 @@ The convention in one paragraph: the paired matrix is the unit of proof; every c
 * The repository is on GitHub (`origin`, branch `main`). One commit per completed change,
   made as soon as the change is verified (see `AGENTS.md` §9 for what "verified" means);
   do not batch unrelated work. Message: `type: imperative summary` (`feat:`, `fix:`,
-  `perf:`, `test:`, `docs:`, `chore:`), subject ≤ 72 chars. The body explains
+  `perf:`, `test:`, `docs:`, `chore:`, `bench:`), subject ≤ 72 chars. The body explains
   **why**, not what — the diff shows what. Include the measurement that justified a
   performance claim and the node source or probe that justified a parity claim.
   * Do not restate the diff in the body: touched files, section names, version numbers,
