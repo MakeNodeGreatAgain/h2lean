@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.26.2] - 2026-12-22
+### Measured
+- The inbound client response block no longer walks its fields twice: `_refuseHeaders()` returns
+  the `:status` it already vouched for (0 on refusal and on trailer blocks), so the caller drops
+  its second scan (OPTIMIZATION.md item 109). Isolated: −4.0 ns per ten-field response,
+  −8.7 ns when `:status` is last (`bench/micro/m4-refuse-status-abba.js`, GC=1, ×5). Taken by
+  maintainer decision — the paired client gate moved inside the same-arm spread both ways.
+
 ## [0.26.1] - 2026-12-22
 ### Measured
 - The outbound response block no longer walks its fields twice: `writePrepared()` passes
