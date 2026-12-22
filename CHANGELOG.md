@@ -3,8 +3,17 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.26.1] - 2026-12-22
+### Measured
+- The outbound response block no longer walks its fields twice: `writePrepared()` passes
+  the cap and bound `prepare()` already computed into `encodeAt()`, and the direct encode
+  paths use one merged pass (OPTIMIZATION.md item 107). Isolated: −3.0 ns per 5-field
+  response block, −20.3 ns per 25-field block (`bench/micro/m7-capbound-abba.js`, GC=1,
+  ABBA ×5). Taken by maintainer decision — the paired nofreeze gate read 1.034/1.043
+  against a fully-overlapping 1.034 control, inside the harness noise.
+
 ## [0.26.0] - 2026-12-20
-### Performance
+### Measured
 - The plain `'stream'` request headers are built on first use (OPTIMIZATION.md item 49's
   continuation, audit M1). A `'stream'` handler that never reads a header pays no
   `_toObject` build; a read builds the same object node builds eagerly, behind a forwarding
