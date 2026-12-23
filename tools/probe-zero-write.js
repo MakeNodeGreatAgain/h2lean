@@ -16,6 +16,12 @@
 //                                 END_STREAM, because endCheckNT had not run yet
 //   respond(); setImmediate(destroy)  node: HEADERS RST(NO_ERROR) -- a turn later the
 //                                 headers are already out, and h2lean agrees
+//   write(''); write(70k); drain->   node: HEADERS DATA(70000 in five frames)
+//     write(x); destroy()           DATA(x) RST(NO_ERROR) -- with credit granted past
+//                                 the 64 KiB HWM, the drain-time write is still
+//                                 submitted and the destroy-side purge keeps it too;
+//                                 the raw client bumps the window for this case only
+//                                 (see the SETTINGS id 0x4 below) and h2lean agrees
 //
 // So the trigger is the TURN, not the empty write: node submits the HEADERS to nghttp2 and
 // nothing sends them before the destroy, and the session teardown discards what was queued.
@@ -89,6 +95,19 @@ const CASES = {
   'write("")+tick+destroy': (s) => {
     s.write(''); setTimeout(() => s.destroy(), 30);
   },
+  // the drain interleave: the deferred pass that would reset the empty-start bit is
+  // the same pass that emits 'drain' -- what a drain-time write sees decides the
+  // destroy-side purge (_submittedBody) for what the drain handler writes. The write
+  // must exceed the 64 KiB writable HWM yet fit the granted window, so the drain here
+  // is resetWritableLength's, not the credit path's.
+  'write("")+write(70k)+drain-destroy': (s) => {
+    s.write('');
+    s.write(Buffer.alloc(70000, 0x41));
+    s.once('drain', () => {
+      s.write('SENTINEL-BODY');
+      s.destroy();
+    });
+  },
   // the empty end() with no respond: the other rule, for comparison
   'end()': (s) => {
     s.end();
@@ -152,7 +171,10 @@ async function run(impl, name, label, app) {
         seen.push(`HEADERS${flags & f.F_END_HEADERS ? '/EH' : ''}`
           + `${flags & f.F_END_STREAM ? '/ES' : ''}{${fields.join(',')}}`);
       } else if (type === f.DATA) {
-        seen.push(`DATA(${body.toString('latin1')})${flags & f.F_END_STREAM ? '/ES' : ''}`);
+        const shown = body.length > 32
+          ? `${body.length}B:${body.subarray(0, 24).toString('latin1')}...`
+          : body.toString('latin1');
+        seen.push(`DATA(${shown})${flags & f.F_END_STREAM ? '/ES' : ''}`);
       } else if (type === f.RST_STREAM) {
         seen.push(`RST(${code(body.readUInt32BE(0))})`);
       } else if (type === f.GOAWAY) {
@@ -164,6 +186,21 @@ async function run(impl, name, label, app) {
   });
   await new Promise((r) => sock.on('connect', r));
   sock.write(Buffer.concat([f.PREFACE, frame(f.SETTINGS, 0, 0, Buffer.alloc(0))]));
+  // the drain-interleave case needs more credit than the 64 KiB defaults give: a stream
+  // window in SETTINGS and a connection-level WINDOW_UPDATE, both before the request
+  if (label === 'write("")+write(70k)+drain-destroy') {
+    // frames.js carries frame types, not SETTINGS ids: the id is the literal 0x4
+    // (SETTINGS_INITIAL_WINDOW_SIZE, RFC 9113 6.5.2)
+    const payload = Buffer.alloc(6);
+    payload.writeUInt16BE(0x4, 0);
+    payload.writeUInt32BE(131072, 2);
+    sock.write(frame(f.SETTINGS, 0, 0, payload));
+    sock.write(frame(f.WINDOW_UPDATE, 0, 0, (() => {
+      const p = Buffer.alloc(4);
+      p.writeUInt32BE(65537, 0);
+      return p;
+    })()));
+  }
   await sleep(120);
   sock.write(frame(f.HEADERS, f.F_END_HEADERS, 1, REQ)); // no END_STREAM: request half open
   await sleep(300);

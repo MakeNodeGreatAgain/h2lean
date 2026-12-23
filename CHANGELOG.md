@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.26.3] - 2026-12-23
+### Measured
+- The two turn-scoped resets the server response path kept on ticks of their own -- the stream's
+  empty-start bit and the compat `_writeBytes` turn window -- now reset at the top of the stream's
+  coalesced afterWrite pass, one schedule per burst instead of a closure per empty-start write
+  plus a tick per compat burst (OPTIMIZATION.md item 110). Isolated: −9.2% per empty-start
+  `write('')`, −14.2% per four-write compat burst (`bench/micro/tick-fold-ab.js`, fresh child per
+  arm, ABBA ×4, control-bracketed). Taken by maintainer decision: the paired end-to-end gates in
+  one session (server matrix 16 cases ABBA ×4, client matrix) moved no case beyond noise
+  adversely, and the drain-interleave wire shape the reordering could have moved is measured
+  unchanged against node and pinned (`tools/probe-zero-write.js`, `test/drain-write-purge.test.js`).
+
 ## [0.26.2] - 2026-12-22
 ### Measured
 - The inbound client response block no longer walks its fields twice: `_refuseHeaders()` returns
