@@ -484,6 +484,24 @@ outside the ~7% intra-arm drift. The hole check on a monomorphic read pass over 
 64-pair result measured ~0.1 ns/slot (30.4 against 36.7 ns). Verdict: the current
 shape stays; no lib edit.
 
+### 112. `getHeaders()` enumerates the null-proto map in place
+
+`Http2ServerResponse.getHeaders()` copied its null-prototype `this._headers` by walking
+`Object.keys(source)`, allocating a keys array per call. `for (const key in source)` on
+a null-proto object enumerates the same own enumerable string keys in the same order, so
+the array goes. Measured on the real getter source with only the enumeration replaced
+(`bench/micro/keys-forin-nullproto.js`, v26.15.0, CPU-pinned, 6 ABBA rounds in fresh
+child processes, results kept alive by a sink, outputs verified equal before timing):
+257.5 ns [225.0..276.5] against 396.6 [386.0..415.3] — −34.9%, disjoint in every round.
+Rejected on the same bench: `getHeaderNames()` must return an array, where for...in
+plus push loses 2.7× (39.0 against 104.6 ns) — `Object.keys` stays; `submissionValues`'s
+`values` map is consumed by direct reads, never enumerated, where
+`Object.setPrototypeOf({}, null)` read +5.8% with overlapping ranges — the literal
+stays; `headers.js`'s `hitPlan` is a module-level singleton with no per-call allocation
+to remove — below any resolution. `this._headers` on the response side is written once,
+through `nullProto()` (`lib/server/compat.js`), which is what makes the for...in swap
+own-key-only.
+
 ## D. Closed by decision — located, not taken, nothing claimed
 
 The audit wave pointed at these reserves; each is closed without a measurement

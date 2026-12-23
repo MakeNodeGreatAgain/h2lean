@@ -3,6 +3,15 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.26.4] - 2026-12-23
+### Measured
+- `Http2ServerResponse.getHeaders()` enumerates its null-prototype map with `for...in`
+  instead of `Object.keys()`, dropping the keys array per call (OPTIMIZATION.md item 112).
+  Isolated: −34.9% per call (396.6 → 257.5 ns, ranges disjoint over 6 ABBA rounds;
+  `bench/micro/keys-forin-nullproto.js`). `getHeaderNames()` keeps `Object.keys` —
+  measured 2.7× faster there. Enumeration order and the null prototype of the result are
+  unchanged and pinned by the upstream compat-headers tests.
+
 ## [0.26.3] - 2026-12-23
 ### Measured
 - The two turn-scoped resets the server response path kept on ticks of their own -- the stream's
