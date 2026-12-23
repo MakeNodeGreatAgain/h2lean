@@ -467,6 +467,23 @@ The ten-field pass probe (`bench/micro/client-request-cost.js --isolate`) prices
 
 The stream's deferred afterWrite pass (`resetWritableLength`, one schedule per write burst) already runs at the phase where two turn-scoped resets landed beside it on ticks of their own: `_emptyStart` through a closure per empty-start write (the refuse-purge work, tools/probe-zero-write.js) and compat's `_writeBytes` turn window through a `_writeBytes === 0` gate, one tick per burst. Both now reset at the top of the same pass, before the drain emit; turn-scoping holds because the very write that set the bit queues the pass, and the stream→response backref (`stream._response`) already existed. Isolated: a burst of empty-start `write('')` −9.2% per op (2247.8 → 2040.5 ns), a four-write compat burst −14.2% (3647.8 → 3128.5 ns) (`bench/micro/tick-fold-ab.js`, fresh child per arm, ABBA ×4, control-bracketed); removing the `_writeBytes` accounting outright measures the same as folding it, so the accounting stays. Paired end-to-end gates in one session: the server matrix (16 cases, ABBA ×4) moved no case beyond noise adversely (`plain-down256k` −2.9%, marginal), and the client matrix, which does not execute either file's request path, stayed inside noise with untouched arms moving in the same window. The drain-interleave wire shape the reordering could have moved -- what a write from the drain listener submits once the pass has cleared the empty-start bit, and what the destroy-side purge then keeps -- is identical on both trees and matches node's (tools/probe-zero-write.js, case `write("")+write(70k)+drain-destroy`; pinned in test/drain-write-purge.test.js).
 
+### 111. writableBuffer `Array.from` shape rejected
+
+A PACKED-elements shape for `get writableBuffer` (`lib/client/Http2ClientStream.js`,
+`Array.from({length: n}, …)` instead of the shipped `new Array(n)` plus indexed fill,
+which stays HOLEY_ELEMENTS) was measured and rejected. The getter is a probe surface
+beside `readableBuffer`, not a request hot path; the micro prices the getter alone at
+the granularity the shape acts on (`bench/micro/wq-buffer-shape.js`, v26.15.0,
+CPU-pinned, 5 ABBA rounds × 2, fill plus an identical read-back pass kept alive by a
+sink — without the sink the read pass is dead-code eliminated and the metric measures
+only the fill). `Array.from` pays ~20 ns/pair in its per-element callback and loses at
+every size; push and filter pay growth. Fill+read-back medians, n = 1/4/16/64 pairs:
+shipped arm 84.2 / 153.1 / 482.0 / 1802.0 ns/op against 420.1 / 637.1 / 1515.3 /
+5009.5 for `Array.from` and 111.3 / 188.3 / 502.5 / 2087.7 for a push loop — every gap
+outside the ~7% intra-arm drift. The hole check on a monomorphic read pass over the
+64-pair result measured ~0.1 ns/slot (30.4 against 36.7 ns). Verdict: the current
+shape stays; no lib edit.
+
 ## D. Closed by decision — located, not taken, nothing claimed
 
 The audit wave pointed at these reserves; each is closed without a measurement
