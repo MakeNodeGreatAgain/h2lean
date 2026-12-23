@@ -306,6 +306,9 @@ The convention in one paragraph: the paired matrix is the unit of proof; every c
   `perf:`, `test:`, `docs:`, `chore:`, `bench:`), subject ≤ 72 chars. The body explains
   **why**, not what — the diff shows what. Include the measurement that justified a
   performance claim and the node source or probe that justified a parity claim.
+  * A performance measurement lives in its `OPTIMIZATION.md` item, not in the
+    message: write the item in the same commit and cite it — the body carries no
+    measurement numbers of its own.
   * Do not restate the diff in the body: touched files, section names, version numbers,
     badges, lock fields and release/version-bump bookkeeping are visible in the diff and
     have no place in the message. Do not repeat what a cited document already says — a
