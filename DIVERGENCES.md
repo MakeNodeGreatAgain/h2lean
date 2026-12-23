@@ -1116,22 +1116,6 @@ retention (the same flood holds it at readableLength 65535). The bound is
 h2lean's own, pinned on both arms in `test/client/client-unread-budget.test.js`;
 SECURITY.md's `maxSessionMemory` row records the client side.
 
-### 55. The plain `'stream'` request headers are a Proxy, not a plain object
-**Scenario.** A plain `'stream'` listener receives its request headers as the event
-argument. OPTIMIZATION.md item 49 builds that object only when a reader is known;
-the M1 wave (item 104's session, measured paired: GET stream −11.4%, ranges
-disjoint, compat and uploads unchanged) made it lazy for the listener case that
-does not reuse a shared frozen object. The object is built on first use behind a
-forwarding Proxy (`lib/server/Http2ServerSession.js`); shareHeaders and the
-shape-cache's shared objects stay eager plain objects.
-**Node.** The `'stream'` argument is always an eagerly built plain object.
-**h2lean.** Every visible operation — own keys and their order, values, null
-prototype, the `sensitiveHeaders` symbol, descriptors, freeze/seal, mutation —
-is pinned identical in `test/lazy-stream-headers.test.js`. The one observed
-residual: `util.types.isProxy(headers)` answers `true` on the lazy argument
-against `false` on node's. Accepted with the maintainer's go-ahead for M1; any
-future report of a probe that sees the Proxy is a direct hit of this entry.
-
 ## Checked non-bugs
 
 The audit sweeps also flagged shapes that measured as none. These are recorded so

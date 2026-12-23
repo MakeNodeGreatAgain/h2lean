@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.26.5] - 2026-12-24
+### Changed
+- Request headers handed to a `'stream'` handler are built eagerly by the same field walk
+  every other request path uses, not through the lazy Proxy; the Proxy build is gone and
+  the `util.types.isProxy` divergence with it (OPTIMIZATION.md item 113).
+
+### Measured
+- Paired end-to-end server cpuPerReq (v26.15.0, ABBA in fresh children ×5 rounds, 6 client
+  workers, eager against the shipped lazy build): a handler reading 1 header 7.633 → 6.841
+  µs/req (−10.4%, ranges disjoint), reading 3 −10.0% (5/5 paired rounds), reading 8
+  −11.8% (7.860 → 6.934, disjoint); the unread control moved +2.3% inside its own overlap.
+  Micro background: lazy won unread 25 vs 119 ns and lost ~48 ns per read
+  (`bench/micro/lazy-toobject.js`).
+
 ## [0.26.4] - 2026-12-23
 ### Measured
 - `Http2ServerResponse.getHeaders()` enumerates its null-prototype map with `for...in`

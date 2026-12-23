@@ -502,6 +502,10 @@ to remove — below any resolution. `this._headers` on the response side is writ
 through `nullProto()` (`lib/server/compat.js`), which is what makes the for...in swap
 own-key-only.
 
+### 113. Eager `'stream'` request headers shipped
+
+The plain-`'stream'` request header object built on first use behind a forwarding Proxy (audit M1, item 49's continuation) is replaced by the eager `this._toObject(fields, fcount, sensitive)` at the accept call site (`lib/server/Http2ServerSession.js`); the Proxy support block goes with it, closing the `util.types.isProxy` divergence. Production-style handlers read headers; paired end-to-end server `cpuPerReq` (v26.15.0, ABBA in fresh children ×5 rounds, 6 client children, eager against shipped lazy): control read-0 lazy 6.654 (6.544..6.929) vs eager 6.809 (6.492..7.257) µs/req, +2.3% inside overlap; read-1 7.633 vs 6.841 (−10.4%, disjoint); read-3 7.628 vs 6.862 (−10.0%, 5/5 paired rounds); read-8 7.860 vs 6.934 (−11.8%, disjoint); direction re-confirmed at 4 and 8 client workers. Micro background in item 49 and `bench/micro/lazy-toobject.js` (lazy wins unread 25 vs 119 ns, loses ~48 ns per read). Eager is now shipped; the unread-path cost is inside saturation noise. `test/lazy-stream-headers.test.js` pins the eager object's surface against node.
+
 ## D. Closed by decision — located, not taken, nothing claimed
 
 The audit wave pointed at these reserves; each is closed without a measurement

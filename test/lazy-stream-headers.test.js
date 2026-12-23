@@ -1,8 +1,8 @@
-// M1 / item 49 continuation: a plain 'stream' listener gets the request header
-// object lazily, so a handler that never reads a header pays no _toObject build.
-// Once read, the object must be indistinguishable from node's eager one: same
-// keys and order, values, null prototype, sensitiveHeaders symbol, descriptors
-// and mutation semantics. shareHeaders keeps its eager frozen shared object.
+// Item 49: a plain 'stream' listener gets the eagerly built request header
+// object, as on node -- a plain object, not a Proxy. Its visible surface is
+// pinned against node: keys and order, values, null prototype,
+// sensitiveHeaders symbol, descriptors and mutation/freeze semantics.
+// shareHeaders keeps its eager frozen shared object.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -28,7 +28,7 @@ async function exchange(server, requests = 1) {
   await closeServer(server);
 }
 
-test('plain stream listener that never reads headers builds no object', async () => {
+test('plain stream listener gets an eagerly built header object', async () => {
   const original = Http2Session.prototype._toObject;
   let builds = 0;
   Http2Session.prototype._toObject = function (...args) {
@@ -46,15 +46,16 @@ test('plain stream listener that never reads headers builds no object', async ()
   } finally {
     Http2Session.prototype._toObject = original;
   }
-  assert.strictEqual(builds, 0, 'no eager build on the no-read path');
+  assert.strictEqual(builds, 3, 'one eager build per plain stream request');
   assert.deepStrictEqual(seen, ['GET', '/a?q=1', 'GET', '/a?q=1', 'GET', '/a?q=1']);
 });
 
-test('first read materializes the eager surface, identity and writes survive', async () => {
+test('plain stream headers have the eager surface, identity and writes survive', async () => {
   const seen = [];
   const srv = h2lean.createServer();
   srv.on('stream', (stream, headers) => {
     const before = {
+      proxy: require('node:util').types.isProxy(headers),
       keys: Object.keys(headers),
       proto: Object.getPrototypeOf(headers),
       path: headers[':path'],
@@ -80,6 +81,7 @@ test('first read materializes the eager surface, identity and writes survive', a
   });
   await exchange(srv);
   const s = seen[0];
+  assert.strictEqual(s.before.proxy, false);
   assert.deepStrictEqual(s.before.keys,
     [':method', ':path', ':scheme', ':authority', 'accept', 'user-agent']);
   assert.strictEqual(s.before.proto, null);
@@ -100,7 +102,7 @@ test('first read materializes the eager surface, identity and writes survive', a
   assert.strictEqual(s.deleted, undefined);
 });
 
-test('freezing a lazy object pins its keys without a proxy invariant failure', async () => {
+test('freezing plain stream headers pins their keys', async () => {
   const seen = [];
   const srv = h2lean.createServer();
   srv.on('stream', (stream, headers) => {
@@ -124,7 +126,7 @@ test('freezing a lazy object pins its keys without a proxy invariant failure', a
   });
 });
 
-test('shareHeaders stays eager, frozen and shared, never proxied', async () => {
+test('shareHeaders stays eager, frozen and shared', async () => {
   const seen = [];
   const srv = h2lean.createServer({ shareHeaders: true });
   srv.on('stream', (stream, headers) => {
@@ -152,4 +154,26 @@ test('compat and a stream listener share the same header object', async () => {
   await exchange(srv);
   assert.strictEqual(requestHeaders, eventHeaders);
   assert.strictEqual(requestHeaders[':path'], '/a?q=1');
+});
+
+test('plain stream header objects match node on both stacks', async () => {
+  const snapshot = async (impl) => {
+    const seen = [];
+    const srv = impl.createServer();
+    srv.on('stream', (stream, headers) => {
+      seen.push({
+        isProxy: require('node:util').types.isProxy(headers),
+        proto: Object.getPrototypeOf(headers),
+        keys: Object.keys(headers),
+        symbols: Object.getOwnPropertySymbols(headers).map(String),
+        values: Object.keys(headers).map((k) => headers[k]),
+        descriptor: Object.getOwnPropertyDescriptor(headers, 'accept'),
+        sensitive: headers[KS]
+      });
+      stream.respond(ANSWER, { endStream: true });
+    });
+    await exchange(srv);
+    return seen;
+  };
+  assert.deepStrictEqual(await snapshot(h2lean), await snapshot(http2));
 });
