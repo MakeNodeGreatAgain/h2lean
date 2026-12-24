@@ -3,6 +3,19 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.26.6] - 2026-12-24
+### Changed
+- The server session's per-request `listenerCount('stream')` check is a maintained
+  `_streamEmit` boolean now, kept by `newListener`/`removeListener` hooks and re-armed
+  by a `removeAllListeners` override; server sessions also seed their emit event names
+  in the pre-shaped event map (OPTIMIZATION.md item 114).
+
+### Measured
+- Call-site ABBA in fresh children ×5 rounds (`bench/micro/stream-listener-flag.js`):
+  `listenerCount('stream') > 0` 2.05 (2.03..2.22) against the boolean read 0.84
+  (0.82..0.87) ns/op, ranges disjoint — ~1 ns per request, below end-to-end resolution;
+  recorded without a speed claim.
+
 ## [0.26.5] - 2026-12-24
 ### Changed
 - Request headers handed to a `'stream'` handler are built eagerly by the same field walk
