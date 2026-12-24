@@ -927,7 +927,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.17.2] - 2026-11-29
 ### Measured
-- **Eight-bit Huffman decode table, kept after a corrected workload.** Item 59 rejected it because h2load's byte-identical request blocks hit the session's whole-block cache (`lib/session.js:3170`), so the decoder ran 128 times over millions of requests; `--uniq` varies responses, not requests. With `shapeCache: false` and the client encoder table capped at 1 (`--shape=0 --enc-table=1`), the decoder runs 2–10 times per request. Paired ABBA ×4, `GC=1`, one session, pre-change worktree against the table tree (only `lib/hpack.js` differs): heavy 6-field workload **7.70–7.83 → 5.33–5.39 µs/req**, light **1.68–1.79 → 1.54–1.64**, ranges disjoint, zero failed requests. Decode-granularity ABBA ×4: ratios 0.382 / 0.413 / 0.363; 1 497 046 differential fuzz cases, zero mismatches. `OPTIMIZATION.md` item 66; item 59 corrected.
+- **Eight-bit Huffman decode table, kept after a corrected workload.** An earlier rejection came because h2load's byte-identical request blocks hit the session's whole-block cache (`lib/session.js:3170`), so the decoder ran 128 times over millions of requests; `--uniq` varies responses, not requests. With `shapeCache: false` and the client encoder table capped at 1 (`--shape=0 --enc-table=1`), the decoder runs 2–10 times per request. Paired ABBA ×4, `GC=1`, one session, pre-change worktree against the table tree (only `lib/hpack.js` differs): heavy 6-field workload **7.70–7.83 → 5.33–5.39 µs/req**, light **1.68–1.79 → 1.54–1.64**, ranges disjoint, zero failed requests. Decode-granularity ABBA ×4: ratios 0.382 / 0.413 / 0.363; 1 497 046 differential fuzz cases, zero mismatches. `OPTIMIZATION.md` item 66.
 
 ## [0.17.1] - 2026-11-29
 ### Measured
@@ -1124,7 +1124,7 @@ All notable changes to this project are documented here. The format follows
   (`sendData()` and `_release()` in `lib/session.js`; OPTIMIZATION.md item 57). Each frame went
   out as `buf.subarray(off, off + take)`, and when the first frame takes all of `buf` that view
   is the same pointer, the same length and the same backing store as the buffer the application
-  handed over -- it buys nothing and costs the ~31 ns a view costs (item 55). `take === total`
+  handed over -- it buys nothing and costs the ~31 ns a view costs (item 56). `take === total`
   implies `off === 0`, so one integer compare decides it, and the skip is what
   `lib/client-session.js`, `lib/stream.js` and `lib/client-stream.js` already did at their own
   slice sites. Per frame (`bench/micro/data-full-view.js`, the loop's own shape, 5 ABBA rounds,
@@ -1394,7 +1394,7 @@ All notable changes to this project are documented here. The format follows
 ### Measured
 
 - **The inbound validation walk is cached behind bounded Sets of already-validated
-  strings** (OPTIMIZATION.md item 50; the security bounds are in AGENTS.md §8 and
+  strings** (OPTIMIZATION.md item 7; the security bounds are in AGENTS.md §8 and
   SECURITY.md). A repeated request shape pays `Set.has` instead of the regexes: the
   14-line walk 377-384 ns → 69-74 ns (`bench/micro/inbound-validate.js`, identical
   call shapes, 2M calls/arm, run-to-run spread ≤1.2 ns). The sets remember only

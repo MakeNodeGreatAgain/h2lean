@@ -10,7 +10,7 @@
 // This prices the copy operation itself, wherever it is needed. Where a destination is a
 // fresh allocUnsafe the application keeps (the PING payload, the GOAWAY debug data), a
 // subarray would be cheaper still but it aliases the source, which is a different
-// operation and an illegal one there — see item 55 for the ownership side and
+// operation and an illegal one there — see item 56 for the ownership side and
 // bench/micro/own-slice-idioms.js for that comparison.
 //
 // Arms, identical call shape (one fixed 64 KiB src, one fixed 64 KiB dst, src offset 17,

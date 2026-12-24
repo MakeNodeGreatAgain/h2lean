@@ -10,7 +10,7 @@
 // The builder below mirrors _toObject (lib/server/Http2ServerSession.js) line for line except
 // for the pre-pass and that marker; the incumbent arm calls the real
 // Http2ClientSession.prototype._toObject. Field lists: the 6-field static
-// response (ties to hdr-object-cost.js / OPTIMIZATION.md item 50), a typical
+// response (ties to hdr-object-cost.js / OPTIMIZATION.md item 53), a typical
 // 8-field GET request, and a 10-field POST with a repeated cookie line to
 // exercise the merge branches.
 //

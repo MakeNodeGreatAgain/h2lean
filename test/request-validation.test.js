@@ -565,7 +565,7 @@ test('an inbound refusal reports no frameError on the stream or the session', as
 });
 
 // The accept-time validator caches of lib/server/Http2ServerSession.js (VALID_METHODS, VALID_SCHEMES,
-// VALID_AUTHORITIES, VALID_INBOUND_NAMES, OPTIMIZATION.md item 50). The verdict must
+// VALID_AUTHORITIES, VALID_INBOUND_NAMES, OPTIMIZATION.md item 7). The verdict must
 // not depend on whether the string was seen before: a cached string is a shortcut over
 // the same predicate, and only strings that PASSED are ever remembered, so a refused or
 // a dropped shape must stay refused and dropped on the second sighting, past the bound
