@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.26.8] - 2026-12-24
+
+### Fixed
+
+- Compat `res.writeHead()` now throws `TypeError: Cannot convert undefined or null to
+  object` for a `null` headers argument, matching node's
+  `} else if (typeof headers === 'object') {` guard with no null exemption
+  (internal/http2/compat.js:787-788, measured against live node v26.15.0 with
+  `tools/probe-writehead-null.js`). `undefined`, a number and an omitted
+  argument still fall through. Pinned on both stacks in
+  `test/upstream/compat-serverresponse-writehead-null.test.js`.
+
 ## [0.26.7] - 2026-12-24
 ### Changed
 - The server session's three gone-sid memories (refused, dropped, ended) are fixed
