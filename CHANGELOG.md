@@ -3,6 +3,26 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.26.7] - 2026-12-24
+### Changed
+- The server session's three gone-sid memories (refused, dropped, ended) are fixed
+  `Uint32Array` rings read through cursor counters instead of `Set`s; insert is slot
+  arithmetic, the per-read-batch ended clear is a cursor reset instead of a fresh `Set`
+  per batch, and ring overwrite at the cap keeps the same oldest-first retention the
+  `Set` trim gave. Cap values (32/256) and all membership verdicts are unchanged
+  (OPTIMIZATION.md item 115).
+
+### Measured
+- Isolated microbench of the ring representation (`bench/micro/set-vs-u32.js`, ABBA,
+  medians over 4 rounds per arm, three runs; cursor-append-and-scan against the
+  `new Set()` per-batch reset it replaces): append k=8 36.1 (36.10..36.17) vs 345.0
+  (341.71..345.99) ns/op, k=256 960.6 vs 7068 ns/op; full read-turn reset+append+check
+  add=8/check=8 92.3 vs 413.5 ns/op, add=32/check=32 307.1 vs 1252, add=256/check=64
+  1296..1320 vs 7274..7294 ns/op. The recorded trade is lookup once a ring is full: a
+  miss scans its slots — pure lookup k=256 m=16 1255 vs 124.5 ns/op (10x), and the
+  adversarial deep-hit batch case 10.2 vs 7.4 µs/op. Recorded without a speed claim:
+  ns/op microbench only, no end-to-end paired matrix yet (OPTIMIZATION.md item 115).
+
 ## [0.26.6] - 2026-12-24
 ### Changed
 - The server session's per-request `listenerCount('stream')` check is a maintained

@@ -225,18 +225,21 @@ const anchors = [
   },
   {
     file: 'lib/server/Http2ServerSession.js',
-    what: 'the refused-stream history stays bounded',
-    from: '    if (this._refused.size > MAX_REFUSED_HISTORY) {\n'
-      + '      this._refused.delete(this._refused.values().next().value);\n'
-      + '    }',
+    // The u32 ring cannot outgrow its fixed allocation, so the cap has no trim branch to
+    // mutate away; what the bounded-history test still needs pinned is the record itself
+    // -- without the write the refused history stays empty and in-flight DATA for a
+    // refused id reads as the 5.1.1 idle-stream error the record exists to prevent.
+    what: 'a refused id is written into the refused history ring',
+    from: '    refused[this._refusedLen & (MAX_REFUSED_HISTORY - 1)] = sid;\n'
+      + '    this._refusedLen++;',
     to: ''
   },
   {
     file: 'lib/server/Http2ServerSession.js',
-    what: 'the dropped-stream history stays bounded',
-    from: '    if (this._dropped.size > MAX_DROPPED_HISTORY) {\n'
-      + '      this._dropped.delete(this._dropped.values().next().value);\n'
-      + '    }',
+    // As for the refused ring above: the cap is structural, the test pins the record.
+    what: 'a reset-ended id is written into the dropped history ring',
+    from: '    dropped[this._droppedLen & (MAX_DROPPED_HISTORY - 1)] = sid;\n'
+      + '    this._droppedLen++;',
     to: ''
   },
   {
@@ -409,7 +412,7 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'the same, once the stream has left the table: the id ended in this read is still remembered',
-    from: '      if (sid <= this._maxGoneSid && this._ended.has(sid)) {\n'
+    from: '      if (sid <= this._maxGoneSid && this._endedHas(sid)) {\n'
       + '        this._fatalDataAfterEos(sid);',
     to: '      if (false) {\n'
       + '        this._fatalDataAfterEos(sid);'
@@ -418,7 +421,7 @@ const anchors = [
     file: 'lib/server/Http2ServerSession.js',
     what: 'HEADERS after the peer\'s END_STREAM, whichever fields the block holds',
     from: '    if (existing !== undefined ? existing._state.remoteClose === 1\n'
-      + '      : (!this._isGone(sid) && sid <= this._maxGoneSid && this._ended.has(sid))) {',
+      + '      : (!this._isGone(sid) && sid <= this._maxGoneSid && this._endedHas(sid))) {',
     to: '    if (false) {'
   },
   {
@@ -537,16 +540,16 @@ const anchors = [
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'the ended-in-this-batch memory reaches only as far as the read that made it',
-    from: '    this._ended = new Set(); // the last batch\'s finished streams are no longer here',
-    to: '    if (false) this._ended = new Set(); // the last batch\'s finished streams are no longer here'
+    from: '    this._endedLen = 0; // the last batch\'s finished streams are no longer here',
+    to: '    if (false) this._endedLen = 0; // the last batch\'s finished streams are no longer here'
   },
   {
     file: 'lib/server/Http2ServerSession.js',
     what: 'the ended-stream history stays bounded',
-    from: '    if (this._ended.size < MAX_DROPPED_HISTORY) {\n      this._ended.add(sid);\n'
+    from: '    if (this._endedLen < MAX_DROPPED_HISTORY) {\n      this._ended[this._endedLen++] = sid;\n'
       + '      if (sid > this._maxGoneSid) {\n        this._maxGoneSid = sid;\n      }\n'
       + '    }',
-    to: '    this._ended.add(sid);'
+    to: '    this._ended[this._endedLen++] = sid;'
   },
   {
     file: 'lib/client/Http2ClientSession.js',

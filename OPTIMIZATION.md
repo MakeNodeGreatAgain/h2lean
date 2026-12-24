@@ -430,6 +430,10 @@ Plain-stream request headers, previously built on first use behind a forwarding 
 
 The accept path calls `listenerCount('stream')` per request; a maintained boolean flag updated on listener changes and resynced across `removeAllListeners` replaces it. Server only: the client keeps its per-pushed-stream check because per-request `once('connect')` registration would pay the hook tax. Micro (`bench/micro/stream-listener-flag.js`): 2.05 vs 0.84 ns/op (disjoint), ~1 ns/req saved, below end-to-end resolution, no request-level claim. Extra seeded emit keys keep keyed loads monomorphic (shape reason, no number). `test/stream-listener-flag.test.js` pins delivery order, server bridge, once/removeListener re-disable and removeAllListeners.
 
+### 115. A `Uint*Array` is cheaper than a `Set` for integer histories
+
+Numbers skip the hash: a typed slot write is plain index arithmetic, and an append-mostly bounded history needs no per-insert allocation and no resize, while a `Set` pays hashing and an entries object per insert and holds nothing but the numbers anyway. The price is membership: `Set.has` is O(1), an array scan is O(n), so the shape that wins is insert-dominated, with lookups rare or already guarded by a cheap prefilter (`bench/micro/set-vs-u32.js`, ABBA ×4 rounds per arm, three runs: append k=8 36.1 vs 345.0 ns/op, k=256 960.6 vs 7068; against a full array, lookup k=256 loses 1255 vs 124.5 ns/op). If duplicates must not consume history, scan before the write. Item 10's `Set`-wins verdict stands for lookup-heavy shapes. ns/op microbench only, no request-level claim.
+
 ## D. Closed without measurement — located, not taken, nothing claimed
 
 Each reserve is closed without a measurement because its case fails before the bench would run: the cost is owned by an interface or a budget the library already chose. Re-opening one needs the paired proof of section C plus the design change it touches.
