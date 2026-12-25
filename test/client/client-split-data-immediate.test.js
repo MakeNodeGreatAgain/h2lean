@@ -233,13 +233,15 @@ test('split and whole padded DATA account for the same flow-control octets', asy
   const whole = await exchange([{ at: 40, bytes: data }]);
 
   const fields = (seen) => ({
-    recv: seen.req._recvUsed,
+    unannounced: seen.req._unannounced,
     connUsed: seen.sess._connRecvUsed,
     debtMarked: seen.req._debtMarked
   });
   assert.deepStrictEqual(fields(split), fields(whole));
-  assert.strictEqual(fields(split).recv, 30);
-  assert.strictEqual(fields(split).connUsed, 30);
+  assert.strictEqual(fields(split).unannounced, 0,
+    'END_STREAM drains the debt without crediting a closed stream');
+  assert.strictEqual(fields(split).connUsed, 30,
+    'the connection debit is below the half-window step and carried');
 });
 
 test('the session retains no payload bytes once a split DATA frame completes', async () => {

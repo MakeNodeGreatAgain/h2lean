@@ -3,6 +3,30 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.26.9] - 2026-12-25
+
+### Changed
+- The client now returns inbound stream flow-control credit on consumption,
+  matching node v26.15.0: unread response DATA no longer earns a stream
+  `WINDOW_UPDATE`, so an unread body stalls the peer at the advertised window
+  instead of buffering without limit. `maxSessionMemory` stays as the
+  raised-window backstop that resets a flooded stream with
+  `RST_STREAM(ENHANCE_YOUR_CALM)` (DIVERGENCES.md 48, 54; pinned in
+  `test/client/client-credit.test.js`,
+  `test/client/client-credit-backpressure.test.js` and
+  `test/client/client-unread-budget.test.js`).
+- The `WINDOW_UPDATE` increments are coarser than node's: one update with the
+  full unannounced amount at a half-window crossing instead of node's
+  alternating 32768/32767 pairs (34 vs 64 updates per MiB at the default
+  window, connection credit preceding stream credit) — the accepted divergence
+  in DIVERGENCES.md 48.
+
+### Measured
+- Formal paired ABBA against the HEAD baseline arm, one session, 3 rounds
+  (µs/req cpuPerReq, tree over HEAD): 16 kB 10.768 → 10.841 (1.007),
+  256 kB 109.359 → 111.322 (1.018), 1 MB 392.003 → 409.712 (1.045);
+  spread 1.007–1.045, all inside noise.
+
 ## [0.26.8] - 2026-12-24
 
 ### Fixed

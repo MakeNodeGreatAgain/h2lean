@@ -1,16 +1,14 @@
-// The client's unread response body is bounded by maxSessionMemory (decision recorded in
-// DIVERGENCES.md 54). h2lean's client credits flow control on arrival (no-partial-credit,
-// header of lib/client/Http2ClientStream.js), so without a ceiling an untrusted server
-// could park an unbounded flood in a readable nobody drains: measured, 8 MiB of DATA
-// settled as readableLength 8388608 on a paused h2lean client while live node v26.15.0
-// held readableLength at 65535 -- node keeps unread response DATA in nghttp2's handle
-// buffer and credits only on consume, so its window caps the retention. h2lean instead
-// charges parked octets against the same maxSessionMemory budget the server enforces
-// (node's decimal-MB unit) and resets the stream with ENHANCE_YOUR_CALM on crossing it,
-// dropping the stream's charge so one flooded stream cannot cascade resets into the rest;
-// the session and other streams continue. node's client has no such trip -- it stalls its
-// window instead -- so the two arms below assert their own measured verdicts from the
-// same script.
+// The client's unread response body is bounded by the stream flow-control window, with
+// maxSessionMemory as a backstop (decision recorded in DIVERGENCES.md 54). h2lean now
+// credits stream flow control only on consumption, like live node v26.15.0: a peer that
+// respects the advertised window stalls once the window is full, so at default settings
+// unread retention is capped at 65535 on both arms. The maxSessionMemory charge stays as
+// a backstop for a peer that ignores the window or an operator that advertises windows
+// larger than the budget: parked octets are charged against the same decimal-MB budget
+// the server enforces, and crossing it resets the stream with ENHANCE_YOUR_CALM,
+// dropping the charge so one flooded stream cannot cascade resets into the rest; the
+// session and other streams continue. node's client has no such trip -- its window caps
+// retention -- so the trip tests below assert h2lean's own measured verdict.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -30,7 +28,14 @@ function frame(type, flags, sid, payload) {
 }
 
 // maxSessionMemory 1 (MB) trips past 61 frames of 16384; 80 overshoots the crossing
-// frame with room to prove the excess is discarded rather than parked.
+// frame with room to prove the excess is discarded rather than parked. A raised window
+// keeps such a flood legal flow-control-wise, so only the budget backstop bounds it.
+const RAISED_WINDOW = {
+  settings: { initialWindowSize: 2 ** 20 },
+  connectionWindowSize: 2 ** 20,
+  maxSessionMemory: 1
+};
+
 function dataBurst(sid, n) {
   const out = [];
   for (let i = 0; i < n; i++) {
@@ -155,8 +160,8 @@ async function runSetup(ctx) {
   ctx.later();
 }
 
-test('h2lean: unread response DATA crossing maxSessionMemory trips ENHANCE_YOUR_CALM on the stream', async () => {
-  const { transcript, events } = await withPeer(h2lean, { maxSessionMemory: 1 }, {
+test('h2lean: raised window + unread DATA crossing maxSessionMemory trips ENHANCE_YOUR_CALM', async () => {
+  const { transcript, events } = await withPeer(h2lean, RAISED_WINDOW, {
     answer: (sid, send) => send(frame(f.HEADERS, f.F_END_HEADERS, sid, STATUS200)),
     setup: runSetup
   });
@@ -183,7 +188,7 @@ test('h2lean: unread response DATA crossing maxSessionMemory trips ENHANCE_YOUR_
 });
 
 test('h2lean: the charge is released after the trip', async () => {
-  const { events, transcript } = await withPeer(h2lean, { maxSessionMemory: 1 }, {
+  const { events, transcript } = await withPeer(h2lean, RAISED_WINDOW, {
     answer: (sid, send) => send(frame(f.HEADERS, f.F_END_HEADERS, sid, STATUS200)),
     setup: async (ctx) => {
       const req = ctx.sess.request({ ':path': '/' });
@@ -203,6 +208,46 @@ test('h2lean: the charge is released after the trip', async () => {
   assert.ok(events.includes('later end'), `session still serves (${joined})`);
 });
 
+// At default settings the stream window itself caps unread retention on both arms:
+// a peer that fills exactly 65535 octets and then waits cannot park more until the
+// application consumes, so maxSessionMemory is never reached and no RST is sent.
+function windowFill(sid) {
+  return Buffer.concat([
+    frame(f.DATA, 0, sid, Buffer.alloc(16384, 0x78)),
+    frame(f.DATA, 0, sid, Buffer.alloc(16384, 0x78)),
+    frame(f.DATA, 0, sid, Buffer.alloc(16384, 0x78)),
+    frame(f.DATA, 0, sid, Buffer.alloc(16383, 0x78))
+  ]);
+}
+
+test('h2lean matches node at default settings: window stalls the peer, no trip', async () => {
+  for (const impl of [http2, h2lean]) {
+    const { transcript, events } = await withPeer(impl, {}, {
+      answer: (sid, send) => send(frame(f.HEADERS, f.F_END_HEADERS, sid, STATUS200)),
+      setup: async (ctx) => {
+        const req = ctx.sess.request({ ':path': '/' });
+        ctx.watch(req, 'req', false);
+        req.end();
+        await sleep(120);
+        ctx.send(windowFill(1));
+        await sleep(200);
+        ctx.events.push(`req parked ${req.readableLength}`);
+        ctx.later();
+      }
+    });
+    const joined = events.join(' | ');
+    assert.ok(!transcript.some((x) => x.type === 'rst'),
+      `${impl === h2lean ? 'h2lean' : 'node'} reset the stream (${joined})`);
+    assert.ok(!transcript.some((x) => x.type === 'goaway'),
+      `${impl === h2lean ? 'h2lean' : 'node'} went away (${joined})`);
+    const parked = events.find((e) => e.startsWith('req parked '));
+    assert.ok(parked !== undefined, `no parked sample (${joined})`);
+    assert.strictEqual(Number(parked.split(' ')[2]), 65535,
+      `window not full: ${parked}`);
+    assert.ok(events.includes('later end'), `session still serves (${joined})`);
+  }
+});
+
 test('node: the same flood stalls the window instead of tripping (measured shape)', async () => {
   const { transcript, events } = await withPeer(http2, { maxSessionMemory: 1 }, {
     answer: (sid, send) => send(frame(f.HEADERS, f.F_END_HEADERS, sid, STATUS200)),
@@ -211,9 +256,10 @@ test('node: the same flood stalls the window instead of tripping (measured shape
       ctx.watch(req, 'req');
       req.end();
       await sleep(120);
-      // node does not credit on arrival, so a flooding peer breaks flow control rather
-      // than stalling: three frames of 16384 stay inside its 65535 window, and node's
-      // JS-readable retention is capped by that window.
+      // node returns connection credit on arrival but stream credit only on
+      // consumption, so a flooding peer that ignores the stream window breaks flow
+      // control rather than stalling: three frames of 16384 stay inside its 65535
+      // window, and node's readable retention is capped by that window.
       ctx.send(dataBurst(1, 3));
       await sleep(200);
       ctx.events.push(`node parked ${req.readableLength}`);

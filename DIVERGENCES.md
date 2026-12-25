@@ -671,8 +671,8 @@ deliberately not kept here.
 ### 42. Window tickling: node sends one DATA octet per `WINDOW_UPDATE(+1)`, h2lean waits for a wake step
 
 **Scenario.** A client advertises `SETTINGS_INITIAL_WINDOW_SIZE=1`, requests a
-200 000-octet resource and returns one octet of credit per DATA frame it receives
-(`out/probe-window-tickle.js`). The same guard applies to a client's request body
+200 000-octet resource and returns one octet of credit per DATA frame it receives.
+The same guard applies to a client's request body
 when a server credits it one octet at a time.
 
 **Node** (measured on a live v26.15.0 server and client stack). 100 `+1` credits
@@ -827,8 +827,7 @@ limits table. By maintainer decision.
 **Scenario.** A raw TCP peer sends an HTTP/1.1 request (`GET / HTTP/1.1`, headers,
 blank line) to an h2c server of either stack.
 
-**Node** (measured on v26.15.0, `out/probe-doc19-21.js`, and 3/3 rounds in
-`out/probe-fb-h2c.js`). Its `SETTINGS` is followed by one
+**Node** (measured on v26.15.0, 3/3 rounds in two probes). Its `SETTINGS` is followed by one
 `GOAWAY(last=0, code=2 INTERNAL_ERROR)` with empty debug data, and the server error is
 `ERR_HTTP2_ERROR "Received bad client magic byte string"`.
 
@@ -848,7 +847,7 @@ that sent garbage, so no differential pin exists; recorded here as the decision.
 body: compat `writeHead(304|204, { 'content-length': '5' })` + `write`/`end('hello')`, or
 the stream-API `respond()` equivalent.
 
-**Node** (measured on v26.15.0, `out/probe-304-server-send.js`, both stacks in one
+**Node** (measured on v26.15.0, both stacks in one
 session). The compat API silently drops the body and puts `HEADERS(END_STREAM)` with
 `content-length: 5` on the wire — a frame whose promise and payload disagree, which
 node's own receiver (nghttp2 `nghttp2_http.c`) refuses with a session error (see entry
@@ -867,33 +866,60 @@ receivers that are *looser* than node — exactly the request-smuggling surface 
 receive-side rule closes. The receive path is node parity (commit 4082a9c); the send path
 stays strict. By maintainer decision, recorded as such.
 
-### 48. Client credit is paid when the frames arrive, not when the application reads
+### 48. Client `WINDOW_UPDATE` increments are coarser than node's (conversion to consumption credit)
 
 **Scenario.** A peer streams a response body to a client whose application
 never attaches a reader, or reads slower than the peer sends.
 
-**Node** (measured on v26.15.0, `tools/probe-client-credit.js`, both arms in one
-session). nghttp2 runs with `NO_AUTO_WINDOW_UPDATE`, so credit leaves only as
-the application consumes: five 16 KiB `DATA` frames answered by no read
-produce no `WINDOW_UPDATE` at all, the connection window runs dry and the
-stream errors `ERR_HTTP2_ERROR`. With a `data` listener attached, the
-`WINDOW_UPDATE`s for both windows follow the consumption.
+**History.** The client used to credit both receive windows on frame arrival
+(`_accountData`/`_creditRecv`, reading or not), so five 16 KiB `DATA` frames
+answered by no read released credit and the response ended normally; a slow
+reader never throttled the peer. Differential probes against live v26.15.0
+(`tools/probe-client-credit.js`, `tools/probe-flow-client-shapes.js`) showed
+nghttp2 running with `NO_AUTO_WINDOW_UPDATE`: the same five frames produce no
+stream `WINDOW_UPDATE` at all (the over-window fifth frame errors
+`ERR_HTTP2_ERROR`), and a well-behaved peer stalls with the unread bytes held
+at the advertised 65535 window. By
+maintainer decision the client was converted to consumption-based stream
+credit, matching node: `_consume` debits `stream._recvUsed` and accrues
+`stream._unannounced`, and `_creditRecv` releases only consumed octets once
+they cross half the advertised stream window. Entry 54 originally grew out of
+the former arrival credit; its server-side close shape is unchanged, but its
+8 MiB unread corollary no longer holds.
 
-**h2lean.** Credits both windows as the frames are accounted
-(`_accountData`/`_creditRecv`), reading or not: the same five frames release
-credit on arrival with no reader attached, and the response ends normally. A
-slow reader never throttles the peer.
+**Node** (measured on v26.15.0, `tools/probe-client-credit.js`,
+`tools/probe-flow-cadence.js`, `tools/probe-flow-client-shapes.js`, both arms
+in one session). Credit at 32768/32767 alternating pairs on each window:
+1 MiB at 16 KiB frames produces 64 `WINDOW_UPDATE`s (32 on stream 0, 32 on
+stream 1), with connection credit before stream credit in each pair.
+After 81920 bytes (65535 + 16385) read back-to-back,
+`state.localWindowSize` ends at 49150; after a parked 65535 and one bulk
+resume (`tools/probe-flow-resume.js`), six updates leave: 32768/32767 on
+stream 0, 65535 on stream 1, then 32768 on stream 0, 32768 on stream 1 and
+32767 on stream 0.
 
-**Status.** Keep. Deliberate, stated in the client file header: read-side
-backpressure is a behaviour change needing its own differential tests, not a
-perf tweak, and arrival credit is what keeps one slow application from
-stalling the connection's other streams. The price is the backpressure
-contract: bytes already held by the application are already re-credited, so
-`pause()` or not reading cannot bound the peer — a consumer of large responses
-(a proxy, the undici-Dispatcher embedding in README) buffers at the
-application without limit until the reader catches up. Not a leak: the data
-sits in application memory, outside the session's accounting. Entry 32 records
-the cadence of the released frames; this entry records the trigger.
+**h2lean.** Stream credit now follows consumption like node: no reader means
+no stream `WINDOW_UPDATE`, so the peer stalls at the advertised window, and
+unread response bytes cannot exceed it. The increment cadence is deliberately
+coarser: one `WINDOW_UPDATE` with the full unannounced amount at a half-window
+crossing (up to 65535) instead of node's alternating 32768/32767 pairs. The
+same 1 MiB fast reader produces 34 updates with deltas
+`[32768, 32767, 65535×14, 65500]` on each window (34 vs 64 per MiB),
+connection credit preceding stream credit. The consequences are visible in
+`state.localWindowSize`: 65535 at `req.end` after the 81920-byte back-to-back
+read (node 49150), and five updates on the bulk-resume probe (the initial
+32768/32767 connection pair, then 65535 stream, 65535 connection, 65500
+stream) where node sends six.
+
+**Status.** Keep the coarser increments as an accepted divergence. Halving
+the number of update frames and socket writes pays for the state difference;
+crediting on every DATA frame measured far slower (#32 in OPTIMIZATION.md).
+The consumption conversion itself is pinned on both arms in
+`test/client/client-credit.test.js`,
+`test/client/client-credit-backpressure.test.js` and
+`test/client/client-unread-budget.test.js`. The connection-level
+`WINDOW_UPDATE` trigger still differs in the big-window slow-consumer shape
+(entry 55).
 
 ### 49. Unread inbound DATA charges maxSessionMemory; over budget, new streams are refused on the wire
 
@@ -935,9 +961,9 @@ the documented node contract, made visible on the wire. The charge is exact:
 `test/session-memory-unread-request.test.js` pins 3 670 016 octets queued, 0
 after the application reads, 0 after the stream is closed unread, and the
 refusal-then-recovery on the same connection. The unread bytes stay bounded by
-the advertised windows besides (the server returns credit only on consumption,
-see the operational note on `initialWindowSize`), so the budget only matters
-when the operator advertises windows larger than it.
+the advertised windows besides (both roles return stream credit only on
+consumption, see the operational note on `initialWindowSize`), so the budget
+only matters when the operator advertises windows larger than it.
 
 **Status.** By maintainer decision. h2lean implements node's documented
 contract where node's measured behaviour delivers neither half of it; refusing
@@ -1060,7 +1086,7 @@ interleave their own ticks with the session's must leave the option off. The end
 chain already routes through `this._tick`, so it is batched with the rest of the generation
 when the option is on — no separate wiring.
 
-### 54. A graceful close with a parked response finishes at once on the client's arrival credit
+### 54. A graceful close with a parked response (client arrival-credit shape, now historical)
 
 **Scenario.** The server's `close()` lands while an in-flight response is parked on
 flow control because the client never reads. An audit sweep found the shape,
@@ -1087,23 +1113,29 @@ credit released at every read batch (`_endBatch` → `_creditRecv`), the server 
 never stalled, the response completes, and the graceful close has nothing left to
 wait for.
 
-**The corollary the shape buys, measured.** The same arrival crediting means an
-untrusted server can push unbounded DATA into an h2lean client whose application
-never reads: an 8 MiB response against a paused `request()` streams fully and lands
-in the readable's internal buffer (`readableLength` 8388608), while node's client —
-which credits only on consumption — holds the same body at 65535, its advertised
-window. `maxSessionMemory` was deliberately a server-side budget when this entry
-was opened ("nothing for the client to enforce", written when the client's inbound
-work meant request records and headers); unread response bytes are a third inbound
-surface that comment did not cover.
+**The corollary the shape once bought — no longer holds at default settings.**
+With arrival crediting, an untrusted server could push unbounded DATA into an
+h2lean client whose application never reads: an 8 MiB response against a paused
+`request()` streamed fully and landed in the readable's internal buffer
+(`readableLength` 8388608), while node's client — which credits only on
+consumption — held the same body at 65535, its advertised window. After the
+conversion to consumption credit (entry 48), h2lean's client stalls the peer at
+the advertised window like node: `readableLength` is capped by the window and the
+8 MiB push no longer completes. `maxSessionMemory` was deliberately a server-side
+budget when this entry was opened ("nothing for the client to enforce", written
+when the client's inbound work meant request records and headers); unread
+response bytes are a third inbound surface that comment did not cover, and the
+client-side charge is now a backstop that binds only when the operator raises the
+windows above the budget. The consumption-credit behaviour is pinned in
+`test/client/client-unread-budget.test.js` and
+`test/client/client-credit-backpressure.test.js`.
 
-**Status.** Decided — the close shape above stays as documented (a consequence of
-the arrival credit, not something to patch); what needed the maintainer was the
-client-side ceiling for unread response DATA. The timer from the audit
-recommendation stays rejected (node
-has none, and the h2lean server matches node), and the arrival credit itself is the
-pinned no-partial-credit divergence, not a bug to fix silently. The ceiling
-question is decided the first way: h2lean charges the wire octets parked unread
+**Status.** Decided — the server-side close shape above stays as documented; the
+client's former early completion is historical and disappeared with the
+consumption conversion (`tools/probe-parked-close.js` now shows both arms holding
+through the watch). The timer from the audit recommendation stays rejected (node
+has none, and the h2lean server matches node). The ceiling question is decided
+the first way: h2lean charges the wire octets parked unread
 against the same `maxSessionMemory` budget the server enforces —
 `DEFAULT_MAX_SESSION_MEMORY` moved to `lib/Http2Session.js`, shared by both roles,
 the client's charge `Http2ClientSession._unreadBytes` maintained by the delivery
@@ -1115,6 +1147,34 @@ nghttp2's handle buffer and credits on consumption, so its window caps the
 retention (the same flood holds it at readableLength 65535). The bound is
 h2lean's own, pinned on both arms in `test/client/client-unread-budget.test.js`;
 SECURITY.md's `maxSessionMemory` row records the client side.
+
+### 55. Client connection `WINDOW_UPDATE` trigger in a big-window slow-consumer shape
+
+**Scenario.** A client calls `setLocalWindowSize(262144)` (sending the initial
+`WINDOW_UPDATE(0, 196609)`), then receives a 262144-octet response in 16 KiB
+frames while pausing 150 ms after each consumed chunk. Measured on live
+v26.15.0 in one session with `tools/probe-flow-slow-bigwin.js`.
+
+**Node.** Stream credit leaves on consumption turns: 32768 + 32767 at 47 ms,
+then 65535 at 648, 1250 and 1999 ms. Connection credit leaves once, 147454 at
+648 ms with 196605 octets sent, on the consumption turn that completes 65535
+of stream credit (total connection credit 196609 + 147454 = 344063).
+
+**h2lean.** Stream credit also leaves on consumption turns, 65535 at 199, 349,
+499 and 649 ms (entry 48's coarse increment). Connection credit leaves once,
+196605 at 350 ms with 196605 octets sent, one turn after the third stream
+update (total connection credit 196609 + 196605 = 393214). The trigger is
+`_creditConnection`'s arrival-side guard on `_connRecvUsed` and the remaining
+`_connRecvWin - _connRecvUsed` share against half the effective connection
+window, not the consumption turn that released the stream credit.
+
+**Status.** Keep. Both stacks credit the connection window without an
+application read in the default-window shape, so the difference is which
+threshold and which amount the release uses, not arrival versus consumption
+credit on the connection. h2lean's step is the documented connection-window
+credit step in SECURITY.md; matching nghttp2's smaller, consumption-aligned
+release would mean modelling its handle-buffer accounting. Pinned by
+`tools/probe-flow-slow-bigwin.js` alongside entry 48's probes.
 
 ## Checked non-bugs
 

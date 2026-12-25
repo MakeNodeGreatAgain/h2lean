@@ -2,9 +2,9 @@
 // response. A client that never reads parks the server's response on flow
 // control; the server then calls session.close(). Question: does either stack
 // arm a timer that finishes the close on its own, or does the session stay
-// open until the socket is broken? Measured: node's pair holds; an h2lean
-// client finishes the unread response through its arrival credit, so lean's
-// close completes at once -- the mechanism, not a closing timer.
+// open until the socket is broken? Both arms now hold through the watch. With
+// the former client arrival credit (entry 48), the h2lean pair finished the
+// unread response and closed at once -- the mechanism, not a closing timer.
 'use strict';
 const http2 = require('node:http2');
 const lean = require('../index');

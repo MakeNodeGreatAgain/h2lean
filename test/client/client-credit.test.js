@@ -1,8 +1,12 @@
-// The client's receive-credit pass, driven through a stub socket so the three rules the
+// The client's receive-credit pass, driven through a stub socket so the rules the
 // credit path has to hold at once can be pinned without a scheduler in the loop:
 //
-//   1. credit owed but not yet due is CARRIED to a later pass, not forgotten (a lost
-//      carry is a stalled download: the peer waits for a WINDOW_UPDATE that never comes);
+//   1. connection credit returns when DATA reaches the readable; stream credit returns
+//      ONLY when the application consumes. One pass per read batch releases the FULL
+//      unannounced amount once it crosses half the window (up to 65535 per update,
+//      connection update before stream update at a crossing) -- coarser than node v26.15.0's
+//      alternating 32768/32767 half-window pairs, an accepted divergence. Credit below a
+//      step is CARRIED to a later pass, not forgotten (a lost carry is a stalled download);
 //   2. the updates due from one pass leave as ONE write, in wire order, correctly framed
 //      (RFC 9113 6.9: the increment is what the window gained, and a malformed control
 //      frame is a connection error the peer reports for the whole session);
@@ -23,9 +27,9 @@
 // buffer would show the first write's octets changing under it.
 //
 // Not a differential: node's client releases credit inside nghttp2's C, so there is no
-// JS surface to compare against here. The increments are pinned against the rule the
-// library states (half of the 65 535 a peer runs on until it has read our SETTINGS),
-// and the cadence a live server sees is covered by the round-trip file.
+// JS surface to compare against here. The increments pin the accepted coarser cadence
+// (tools/probe-flow-cadence.js, tools/probe-flow-client-shapes.js); the live
+// transcript is covered by the flow-control differential tests.
 //
 // Every DATA payload here is <= 16 384 because that is the SETTINGS_MAX_FRAME_SIZE the
 // client advertises, and _allowFrame() refuses anything longer -- as well it should: a
@@ -50,7 +54,7 @@ function frame(type, flags, sid, payload) {
 }
 
 // One socket read carrying DATA frames of the given sizes on `sid`. Each size stays under
-// MAX_FRAME; the point of batching them into one chunk is that one read is one credit
+// MAX_FRAME; the point of batching them into one chunk is that one read is one arrival
 // period, whatever number of frames it happened to contain.
 function data(sid, sizes, fill) {
   const out = [];
@@ -136,8 +140,9 @@ const wire = (list) => list.map((e) => `${NAMES[e.type] || e.type}/${e.sid}`).jo
 // out of the concurrency gate in _enqueue(). With no options both sides run the 65 535
 // default, which is what every real arm here does too; opts can raise our advertised
 // stream window. Everything the handshake produced is already on the wire and
-// acknowledged, so the session starts from a quiet socket.
-async function connected(opts = {}) {
+// acknowledged, so the session starts from a quiet socket. `reading` attaches the
+// application's 'data' listener (consumption-driving credit); leave it off to park DATA.
+async function connected(opts = {}, reading = false) {
   const { sock, written } = stubSocket();
   const sess = new Http2ClientSession(sock, opts, 'http', 'localhost');
   sock.emit('data', frame(f.SETTINGS, 0, 0, null));
@@ -147,45 +152,54 @@ async function connected(opts = {}) {
   assert.strictEqual(sess._writing, false, 'the handshake should be fully written by now');
   assert.strictEqual(sess._outLen, 0, 'the handshake should have left the queue by now');
   assert.deepStrictEqual(updates(transcript(written)), [], 'handshake must not emit credit');
+  if (reading) {
+    stream.on('data', () => {});
+  }
   return { sock, sess, stream, written };
 }
 
-test('credit below the half-window step is carried, and the release leaves as one write',
+test('unread DATA earns connection credit only; stream credit waits for consumption',
   async () => {
     const { sock, sess, stream, written } = await connected();
     const before = written.length;
 
-    // 16 000 and then 32 000 octets: both under the 32 767 step, so nothing is owed yet
-    // -- and nothing may go out either. An update per read batch is the cadence that was
-    // measured worse than node's half-window steps.
-    sock.emit('data', data(1, [16000], 0x61));
-    sock.emit('data', data(1, [16000], 0x61));
+    // Three 16 000-octet frames park in the readable: the connection's share crosses its
+    // 32 767 half-window step on arrival, while the stream window shrinks with the debit
+    // and returns NO credit (node shape b/e: peer stalls at the stream window).
+    sock.emit('data', data(1, [16000, 16000], 0x61));
     assert.deepStrictEqual(updates(transcript(written)), []);
-    assert.strictEqual(written.length, before, 'a sub-threshold batch must not write at all');
-    assert.strictEqual(stream._recvUsed, 32000, 'the owed credit must accumulate');
-    assert.strictEqual(sess._debt.length, 1, 'the stream must still be in the debt list');
+    assert.strictEqual(stream._recvUsed, 32000, 'the unread window debit accumulates');
+    assert.strictEqual(stream._unannounced, 0, 'unread bytes are not owed as stream credit');
+    assert.strictEqual(sess._debt.length, 0, 'no stream entered the credit list');
 
-    // 16 000 more crosses the step: the stream and the connection each now owe the whole
-    // 48 000, and the two frames leave in the SAME write -- that is the coalescing.
     sock.emit('data', data(1, [16000], 0x62));
-    const due = updates(transcript(written));
-    assert.deepStrictEqual(due, ['1/48000', '0/48000'],
-      `expected the stream update then the connection update, got ${due}`);
-    assert.strictEqual(written.length, before + 1,
-      'the two updates due from one pass must cost one write');
-    assert.strictEqual(stream._recvUsed, 0, 'released credit must not be paid twice');
-    assert.strictEqual(sess._debt.length, 0, 'a released stream must leave the debt list');
+    assert.deepStrictEqual(updates(transcript(written)), ['0/48000'],
+      'connection credit returns on arrival, before any read');
+    assert.strictEqual(stream._recvUsed, 48000, 'the window is still debited');
+    assert.strictEqual(written.length, before + 1, 'one connection update = one write');
 
-    // carried again (32 000), and the connection window -- restored once already -- must
-    // not be released early either
+    // Now the application takes all 48 000 bytes: stream credit crosses its own step
+    // and leaves AFTER the connection's update (node's pair order).
+    stream._onBytesConsumed(48000);
+    assert.deepStrictEqual(updates(transcript(written)), ['0/48000', '1/48000']);
+    assert.strictEqual(stream._recvUsed, 0, 'consumption restores the window debit');
+    assert.strictEqual(stream._unannounced, 0, 'released credit must not be paid twice');
+    assert.strictEqual(sess._debt.length, 0, 'a released stream leaves the debt list');
+
+    // Sub-step consumption is carried in _unannounced, not forgotten.
     const before2 = written.length;
     sock.emit('data', data(1, [16000, 16000], 0x63));
-    assert.strictEqual(written.length, before2, 'a carried batch must not write either');
+    stream._onBytesConsumed(32000);
+    assert.strictEqual(written.length, before2, 'a sub-threshold batch must not write');
+    assert.strictEqual(stream._unannounced, 32000, 'the owed credit must accumulate');
+    assert.strictEqual(sess._debt.length, 1, 'the stream must stay in the credit list');
 
-    // and the carried 32 000 is paid by the pass that pushes it past the step: 17 000 new
-    // octets settle 49 000. A different amount from the first release on purpose (above).
+    // 17 000 more settles 49 000: a different increment from the first release on purpose.
     sock.emit('data', data(1, [16000, 1000], 0x64));
-    assert.deepStrictEqual(updates(transcript(written)).slice(-2), ['1/49000', '0/49000']);
+    stream._onBytesConsumed(17000);
+    assert.deepStrictEqual(updates(transcript(written)).slice(-2), ['0/49000', '1/49000']);
+    assert.strictEqual(stream._unannounced, 0, 'the carried credit was released once');
+    assert.strictEqual(sess._debt.length, 0);
 
     // nothing the socket was given was rewritten after it was handed over
     for (const w of written) {
@@ -196,7 +210,7 @@ test('credit below the half-window step is carried, and the release leaves as on
 
 test('a WINDOW_UPDATE does not overtake a queued HEADERS, and does not wait for one',
   async () => {
-    const { sock, sess, written } = await connected();
+    const { sock, sess, written } = await connected({}, true);
     const pending = () => written.filter((w) => w.cb && !w.done).length;
 
     // A second request, so that a HEADERS is in flight when the credit comes due. Nothing
@@ -213,18 +227,18 @@ test('a WINDOW_UPDATE does not overtake a queued HEADERS, and does not wait for 
     // credit for stream 1 while that write is still in flight
     sock.emit('data', data(1, [16000, 16000, 16000], 0x61));
     assert.strictEqual(written.length, before + 1,
-      'the release must not sit in the queue until the in-flight write completes');
+      'the whole read batch of credit leaves as one write behind the in-flight HEADERS');
 
-    // a second release, still with the first write unacknowledged and a different
-    // increment: the buffer the pass coalesces into is reused, so an issued VIEW would
-    // now read 49 000 where the socket was given 48 000
+    // a second release, still with the first write unacknowledged and different
+    // increments: the buffer the pass coalesces into is reused, so an issued VIEW would
+    // now read different octets where the socket was given the first ones
     sock.emit('data', data(1, [16000, 16000], 0x62));
     sock.emit('data', data(1, [16000, 1000], 0x63));
 
     const list = transcript(written);
     assert.ok(list.every((e, i) => e.type !== f.WINDOW_UPDATE || i > headersAt),
       'a WINDOW_UPDATE went out ahead of the HEADERS that opened its own stream');
-    assert.deepStrictEqual(updates(list), ['1/48000', '0/48000', '1/49000', '0/49000']);
+    assert.deepStrictEqual(updates(list), ['0/48000', '1/48000', '0/49000', '1/49000']);
     for (const w of written) {
       assert.deepStrictEqual(Buffer.from(w.buf), w.snap, 'an issued chunk changed under the socket');
     }
@@ -242,8 +256,9 @@ test('credit that comes due while frames are queued goes behind them', async () 
   const { sock, written } = stubSocket();
   const sess = new Http2ClientSession(sock, {}, 'http', 'localhost');
   sock.emit('data', frame(f.SETTINGS, 0, 0, null));
-  sess.request({ ':method': 'GET', ':path': '/' });
+  const stream = sess.request({ ':method': 'GET', ':path': '/' });
   await new Promise((r) => setImmediate(r));
+  stream.on('data', () => {});
   // one write on the wire (preface + SETTINGS), everything else held behind it
   assert.strictEqual(written.length, 1, 'the handshake write must still be outstanding');
   assert.ok(sess._outLen > 0, 'the SETTINGS ACK and the HEADERS must still be queued');
@@ -257,9 +272,9 @@ test('credit that comes due while frames are queued goes behind them', async () 
   drain(written);
   const list = transcript(written);
   assert.strictEqual(wire(list),
-    'SETTINGS/0 SETTINGS/0 HEADERS/1 WU/1 WU/0', // ours, then the ACK of the peer's
-    'the queued frames must still leave first, the stream update before the connection one');
-  assert.deepStrictEqual(updates(list), ['1/48000', '0/48000']);
+    'SETTINGS/0 SETTINGS/0 HEADERS/1 WU/0 WU/1', // ours, then the ACK of the peer's
+    'the queued frames must still leave first, the connection update before the stream one');
+  assert.deepStrictEqual(updates(list), ['0/48000', '1/48000']);
   for (const w of written) {
     assert.deepStrictEqual(Buffer.from(w.buf), w.snap, 'an issued chunk changed under the socket');
   }
@@ -270,7 +285,7 @@ test('a large stream window scales only the stream step, not the connection step
   async () => {
     const { sock, sess, stream, written } = await connected({
       settings: { initialWindowSize: 1048576 }
-    });
+    }, true);
     assert.strictEqual(sess.state.effectiveLocalWindowSize, 65535,
       'node reports the connection window, not the stream window');
 
@@ -288,7 +303,7 @@ test('a large stream window scales only the stream step, not the connection step
       `expected one connection release per read, got ${due.length}: ${due}`);
     assert.ok(due.every((u) => u === '0/32768'),
       `a stream update or a wrong connection increment appeared: ${due}`);
-    assert.strictEqual(stream._recvUsed, 262144,
+    assert.strictEqual(stream._unannounced, 262144,
       'with a 1 MiB stream window none of the consumed stream credit is released');
     assert.strictEqual(sess._debt.length, 1, 'the stream must stay owed its credit');
     assert.strictEqual(sess._connRecvWin, 65535,
@@ -304,17 +319,20 @@ test('a large stream window scales only the stream step, not the connection step
 // with. The release threshold stays at half of 65535, and credit below it is carried to
 // a later pass instead of leaving as a small update every batch.
 test('a stream window below the default does not shrink the connection step', async () => {
-  const { sock, sess, written } = await connected({
+  const { sock, sess, stream, written } = await connected({
     settings: { initialWindowSize: 1024 }
-  });
+  }, true);
   sock.emit('data', data(1, [16000], 0x61));
   assert.deepStrictEqual(updates(transcript(written)), ['1/16000'],
     'the stream step follows the 1024 window; 16000 octets are below the 32767 '
     + 'connection threshold and stay owed');
   sock.emit('data', data(1, [16384, 384], 0x61));
   assert.deepStrictEqual(updates(transcript(written)),
-    ['1/16000', '1/16768', '0/32768'],
-    'the carried connection credit leaves when the pass crosses the threshold');
+    ['1/16000', '0/32768', '1/16768'],
+    'the carried connection credit leaves when the pass crosses the threshold, '
+    + 'connection update before the stream update');
+  assert.strictEqual(stream._unannounced, 0,
+    'the whole consumed amount left in the pass that crossed the small stream step');
   assert.strictEqual(sess._connRecvWin, 65535,
     'the connection window keeps the default size the peer actually runs with');
   assert.strictEqual(sess.state.localWindowSize, 65535,
@@ -373,14 +391,12 @@ test('late DATA on a completed stream credits the connection window only', async
   assert.strictEqual(sess._streams.has(1), false,
     'the stream must be retired before the late octets arrive');
   assert.deepStrictEqual(updates(transcript(written)), [], 'the response carries no credit');
-
   // Two 32768-octet reads, the cadence node's half-window release uses on the wire.
   sock.emit('data', data(1, [16384, 16384], 0x61));
   assert.deepStrictEqual(updates(transcript(written)), ['0/32768']);
   sock.emit('data', data(1, [16384, 16384], 0x62));
   assert.deepStrictEqual(updates(transcript(written)), ['0/32768', '0/32768'],
     'both updates name the connection, never the dead stream');
-
   // The sub-step remainder is carried, as it is for live DATA; the peer still has credit.
   sock.emit('data', data(1, [4464], 0x63));
   assert.deepStrictEqual(updates(transcript(written)), ['0/32768', '0/32768']);

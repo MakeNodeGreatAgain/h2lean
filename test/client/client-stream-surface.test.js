@@ -721,9 +721,8 @@ test('close() closes with the code, defers the teardown, validates like node', a
   // turn later, and the same-tick reads still see the full stream -- node's native
   // close destroys a tick behind closeStream, which is the shape the deferral keeps.
   // The response-moment state is read inside the handler: an await between the event
-  // and the read lets the alpha DATA frame of the same batch arrive first, and the
-  // unread octets already sit in h2lean's window counter where node consumes only on
-  // delivery (the divergence documented at the state getter).
+  // and the read lets the alpha DATA frame of the same batch arrive first, and on both
+  // stacks unread octets debit the stream window while credit waits for consumption.
   await both('close(8) after response', async (stream) => {
     const events = [];
     const before = await new Promise((res) => stream.once('response', () => {
