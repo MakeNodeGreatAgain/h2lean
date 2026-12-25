@@ -375,10 +375,10 @@ const anchors = [
     to: '      if (false) {\n        this._fatal(PROTOCOL_ERROR, \'RST_STREAM on an idle stream\');'
   },
   {
-    file: 'lib/server/Http2ServerSession.js',
+    file: 'lib/Http2Session.js',
     what: 'the connection window is credited in half-window steps, not per read batch',
-    from: '    if (this._connRecvUsed < this.state.effectiveLocalWindowSize >> 1) {\n      return;\n    }',
-    to: '    if (this._connRecvUsed === 0) {\n      return;\n    }'
+    from: '    if (this._creditGrant(used, half) === 0 && !this._creditConnectionDue(used, half)) {\n      return;\n    }',
+    to: '    if (used === 0) {\n      return;\n    }'
   },
   {
     file: 'lib/server/Http2ServerStream.js',

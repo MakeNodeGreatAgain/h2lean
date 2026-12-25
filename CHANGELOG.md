@@ -3,6 +3,22 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.26.10] - 2026-12-25
+
+### Changed
+- The inbound flow-control credit machinery is shared between the server and the
+  client sessions in `lib/Http2Session.js`: the consumption point
+  (`_consume`), the connection-level release and the half-window cadence hook
+  (`_creditGrant`) live on the base class, with the role differences kept as
+  small hooks. No behavior change: wire, event order and state getters are
+  pinned by the existing suite.
+
+### Measured
+- Paired ABBA against the pre-refactor commit, one session, 3 rounds per case
+  (µs/req cpuPerReq, refactor over parent): client 16 kB −0.9%, 256 kB −4.1%,
+  1 MB +1.2% (median paired ratio 0.99); server matrix 8 cases −3.7%…+0.9%.
+  All inside noise.
+
 ## [0.26.9] - 2026-12-25
 
 ### Changed
