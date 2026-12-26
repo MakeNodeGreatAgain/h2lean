@@ -3,6 +3,37 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.0] - 2026-12-26
+
+### Changed
+- New session option `creditUpdateThreshold` (server and client, all four front
+  doors): a multiplier of each live receive window in the range (0, 1]. The
+  default `0.5` makes the inbound `WINDOW_UPDATE` cadence byte-identical to
+  node v26.15.0 on both roles — alternating half-window pairs (32768/32767 at
+  the default window, 64 updates per MiB), restoring the differential
+  transcripts that share shapes with node. `1` opts into the coarser
+  full-window cadence (one update per window, 34 per MiB) that was h2lean's
+  default through 0.26.10; intermediate values emit at the matching fraction.
+  The thresholds and increment caps are cached per window and recomputed only
+  where a window changes (options start, settings ACK, `setLocalWindowSize`),
+  so the emission path reads plain numbers. Validation: a non-number throws
+  `ERR_INVALID_ARG_TYPE`, and 0, negative, > 1, NaN or Infinity throws
+  `ERR_OUT_OF_RANGE` — node ignores unknown options, so this is a documented
+  divergence (DIVERGENCES.md 48).
+
+### Measured
+- Paired ABBA against 0.26.10, one session, 3 rounds per case (µs/req
+  cpuPerReq): client downloads at the new default 94–99% of 0.26.10 (inside
+  noise — the node cadence costs nothing measurable here); with
+  `creditUpdateThreshold: 1`, 91–97% (6–9% less CPU on 256 kB and 1 MB).
+  Server matrix at the default: 7 of 8 cases inside noise; `plain-up128k`
+  +16.6% outside noise, attributed to the doubled connection-level
+  `WINDOW_UPDATE`s that node's cadence itself emits on uploads — node pays the
+  same rule; `creditUpdateThreshold: 1` returns that case to the 0.26.10
+  level (60.57 µs/req). Operators on low-RTT paths (reverse proxy, gRPC,
+  microservices) can take `creditUpdateThreshold: 1` for both the CPU and the
+  frame count (README, Advanced Tuning).
+
 ## [0.26.10] - 2026-12-25
 
 ### Changed

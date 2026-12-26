@@ -6,7 +6,7 @@
 
 **Drop-in replacement for `node:http2` — without the nghttp2 C layer.**
 
-[![npm](https://img.shields.io/badge/npm-v0.26.10-cb3837)](https://www.npmjs.com/package/h2lean)
+[![npm](https://img.shields.io/badge/npm-v0.27.0-cb3837)](https://www.npmjs.com/package/h2lean)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-339933)](https://nodejs.org)
 [![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](package.json)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
@@ -230,6 +230,30 @@ nodeHttp2.connect = h2lean.connect;
   ```javascript
   const session = http2.connect('http://localhost:8080');
   session.on('connect', () => session.setLocalWindowSize(1 << 20));
+  ```
+
+- 🌊 **Widen the inbound credit cadence — `creditUpdateThreshold`**
+  - Server and client option; a multiplier of each live receive window, in the range
+    (0, 1]; the default `0.5` reproduces `node:http2`'s half-window cadence exactly
+    (alternating `WINDOW_UPDATE` pairs, e.g. 32768/32767 at the default window).
+    `1` releases the full window in one update. Accepted by `createServer`,
+    `createSecureServer`, `connect` and `performServerHandshake`; a non-number throws
+    `ERR_INVALID_ARG_TYPE`, values outside (0, 1] throw `ERR_OUT_OF_RANGE`
+    ([test/credit-update-threshold.test.js](./test/credit-update-threshold.test.js)).
+  - **Use when:** peers sit in one network — behind a reverse proxy, gRPC or
+    microservice calls, any low-RTT path. Fewer, larger `WINDOW_UPDATE` frames cost
+    nothing there: the round trip that waits on credit is short. Measured on 1 MB
+    client downloads: `creditUpdateThreshold: 1` is 6–9% less CPU than the default
+    ([CHANGELOG.md](./CHANGELOG.md)). The default `0.5` stays the drop-in value: it is
+    what `node:http2` does on the wire.
+  - **Don't use when:** the peer is across the internet — the half-window buffer is
+    what keeps a slow round trip from stalling the sender; a larger threshold credits
+    later and stalls earlier. Note the threshold rides each live window: with
+    `settings.initialWindowSize` or `connectionWindowSize` raised, the release still
+    happens at `threshold × window` of the grown window.
+  ```javascript
+  const server = http2.createServer({ creditUpdateThreshold: 1 });
+  const session = http2.connect('http://localhost:8080', { creditUpdateThreshold: 1 });
   ```
 
 - 🌊 **Prefer more streams per connection over more connections**

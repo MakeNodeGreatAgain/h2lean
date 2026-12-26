@@ -377,8 +377,8 @@ const anchors = [
   {
     file: 'lib/Http2Session.js',
     what: 'the connection window is credited in half-window steps, not per read batch',
-    from: '    if (this._creditGrant(used, half) === 0 && !this._creditConnectionDue(used, half)) {\n      return;\n    }',
-    to: '    if (used === 0) {\n      return;\n    }'
+    from: '        if (!this._creditConnectionDue(used, half)) {\n          return;\n        }',
+    to: '        if (true) {\n          return;\n        }'
   },
   {
     file: 'lib/server/Http2ServerStream.js',
@@ -554,14 +554,14 @@ const anchors = [
   {
     file: 'lib/client/Http2ClientSession.js',
     what: 'credit not yet due stays in the debt list instead of being forgotten',
-    from: '      } else {\n        debt[k++] = stream;\n      }\n    }\n    debt.length = k;',
-    to: '      }\n    }\n    debt.length = k;'
+    from: '    if (!stream._debtMarked) {\n      stream._debtMarked = true;\n      this._debt.push(stream);\n    }',
+    to: '    if (false) {\n      stream._debtMarked = true;\n      this._debt.push(stream);\n    }'
   },
   {
     file: 'lib/client/Http2ClientSession.js',
-    what: 'the mark is cleared only by the pass that actually released the credit',
-    from: '    let k = 0;\n    for (let i = 0; i < debt.length; i++) {\n      const stream = debt[i];',
-    to: '    let k = 0;\n    for (let i = 0; i < debt.length; i++) {\n      const stream = debt[i];\n      stream._debtMarked = false;'
+    what: 'a stream leaves the debt list only once its carried credit is released',
+    from: '    if (stream._unannounced === 0) {\n      this._removeDebt(stream);\n    }',
+    to: '    this._removeDebt(stream);'
   },
   {
     file: 'lib/client/Http2ClientSession.js',

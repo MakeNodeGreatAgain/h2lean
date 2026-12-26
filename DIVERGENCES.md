@@ -866,7 +866,7 @@ receivers that are *looser* than node — exactly the request-smuggling surface 
 receive-side rule closes. The receive path is node parity (commit 4082a9c); the send path
 stays strict. By maintainer decision, recorded as such.
 
-### 48. Client `WINDOW_UPDATE` increments are coarser than node's (conversion to consumption credit)
+### 48. Client `WINDOW_UPDATE` cadence (consumption credit; the default now matches node's pairs)
 
 **Scenario.** A peer streams a response body to a client whose application
 never attaches a reader, or reads slower than the peer sends.
@@ -898,28 +898,53 @@ resume (`tools/probe-flow-resume.js`), six updates leave: 32768/32767 on
 stream 0, 65535 on stream 1, then 32768 on stream 0, 32768 on stream 1 and
 32767 on stream 0.
 
-**h2lean.** Stream credit now follows consumption like node: no reader means
-no stream `WINDOW_UPDATE`, so the peer stalls at the advertised window, and
-unread response bytes cannot exceed it. The increment cadence is deliberately
-coarser: one `WINDOW_UPDATE` with the full unannounced amount at a half-window
-crossing (up to 65535) instead of node's alternating 32768/32767 pairs. The
-same 1 MiB fast reader produces 34 updates with deltas
-`[32768, 32767, 65535×14, 65500]` on each window (34 vs 64 per MiB),
-connection credit preceding stream credit. The consequences are visible in
-`state.localWindowSize`: 65535 at `req.end` after the 81920-byte back-to-back
-read (node 49150), and five updates on the bulk-resume probe (the initial
-32768/32767 connection pair, then 65535 stream, 65535 connection, 65500
-stream) where node sends six.
+**h2lean.** Stream credit follows consumption like node: no reader means no
+stream `WINDOW_UPDATE`, so the peer stalls at the advertised window, and
+unread response bytes cannot exceed it. With the `creditUpdateThreshold`
+option (default `0.5`), the increment cadence is node's: thresholds and caps
+are cached per window (`Math.floor(window × m)` / `Math.ceil(window × m)`) and
+the default multiplier reproduces node's alternating 32768/32767 pairs —
+`tools/probe-flow-cadence.js` prints byte-identical deltas and counts on both
+arms (16×32768 + 16×32767 per level per MiB, 1048560 total), and shapes a, b,
+d and e of `tools/probe-flow-client-shapes.js` show node's delta shapes. Three
+residuals remain, each visible in the committed probes:
 
-**Status.** Keep the coarser increments as an accepted divergence. Halving
-the number of update frames and socket writes pays for the state difference;
-crediting on every DATA frame measured far slower (#32 in OPTIMIZATION.md).
-The consumption conversion itself is pinned on both arms in
+1. **Wire order inside one read batch.** h2lean emits a stream's update during
+   frame dispatch and the connection's coalesced after the batch; node
+   interleaves connection-before-stream per pair. Shape a, both arms in one
+   session: h2lean `[s1 32768, s0 32768, s1 32767, s0 32767]`, node
+   `[s0 32768, s1 32768, s0 32767, s1 32767]` — same deltas, different order.
+2. **Credit-visibility timing.** `state.localWindowSize` reflects credit
+   synchronously in h2lean and lags a turn in node: shape a ends `req.end` at
+   65535 on h2lean against node's 49150, and the slow-reader shape c shows
+   h2lean coalescing the stream credit to one 65535 update at the resume turn
+   where node has already split 32768/32767 during the pause (3 updates against
+   4, `tools/probe-flow-client-shapes.js`; the bulk-resume probe shows the same
+   class — 7 updates against 6, `tools/probe-flow-resume.js`).
+3. **The coarser cadence is now an operator choice.** Through 0.26.10 the
+   one-update-per-crossing cadence (up to 65535, 34 per MiB) was h2lean's
+   default; it remains available as `creditUpdateThreshold: 1` (measured 8
+   updates per 4×65535 upload on both levels; `t = 0.75` gives 49151/49152
+   pairs). A non-default threshold is not a divergence from node — node has no
+   equivalent option, and node ignores unknown options entirely, so the option
+   itself plus its validation (non-number → `ERR_INVALID_ARG_TYPE`, values
+   outside (0, 1] → `ERR_OUT_OF_RANGE` on `createServer`, `createSecureServer`,
+   `connect` and `performServerHandshake`) is h2lean-only surface, accepted by
+   maintainer decision.
+
+**Status.** The node cadence is the default and pinned on both arms in
 `test/client/client-credit.test.js`,
 `test/client/client-credit-backpressure.test.js` and
-`test/client/client-unread-budget.test.js`. The connection-level
-`WINDOW_UPDATE` trigger still differs in the big-window slow-consumer shape
-(entry 55).
+`test/client/client-unread-budget.test.js`; the option's pins and validation
+live in `test/credit-update-threshold.test.js`. The three residuals above stay
+as documented: the batched wire order and the credit-visibility timing are
+properties of h2lean's one-staging-buffer-per-batch output path (#15 in
+OPTIMIZATION.md) — matching node's interleaved order would mean emitting the
+connection update mid-dispatch between stream updates, and the state timing
+follows from crediting synchronously at consumption. The consumption
+conversion itself is the maintainer decision recorded above. The
+connection-level `WINDOW_UPDATE` trigger in the big-window slow-consumer shape
+matched node at the default cadence and is recorded under entry 55.
 
 ### 49. Unread inbound DATA charges maxSessionMemory; over budget, new streams are refused on the wire
 
@@ -1160,20 +1185,26 @@ then 65535 at 648, 1250 and 1999 ms. Connection credit leaves once, 147454 at
 648 ms with 196605 octets sent, on the consumption turn that completes 65535
 of stream credit (total connection credit 196609 + 147454 = 344063).
 
-**h2lean.** Stream credit also leaves on consumption turns, 65535 at 199, 349,
-499 and 649 ms (entry 48's coarse increment). Connection credit leaves once,
-196605 at 350 ms with 196605 octets sent, one turn after the third stream
-update (total connection credit 196609 + 196605 = 393214). The trigger is
-`_creditConnection`'s arrival-side guard on `_connRecvUsed` and the remaining
-`_connRecvWin - _connRecvUsed` share against half the effective connection
-window, not the consumption turn that released the stream credit.
+**h2lean (through 0.26.10).** Stream credit left on consumption turns as
+65535 increments at 199, 349, 499 and 649 ms (entry 48's coarse cadence), and
+connection credit left once, 196605 at 350 ms — one turn after the third
+stream update, against half the effective connection window rather than on
+the consumption turn that released stream credit (total connection credit
+196609 + 196605 = 393214).
 
-**Status.** Keep. Both stacks credit the connection window without an
-application read in the default-window shape, so the difference is which
-threshold and which amount the release uses, not arrival versus consumption
-credit on the connection. h2lean's step is the documented connection-window
-credit step in SECURITY.md; matching nghttp2's smaller, consumption-aligned
-release would mean modelling its handle-buffer accounting. Pinned by
+**Resolution.** The default `creditUpdateThreshold: 0.5` cadence (entry 48)
+removed the divergence. Re-measured with `tools/probe-flow-slow-bigwin.js`
+against a live v26.15.0, both arms in one session: h2lean now emits stream
+32768 + 32767 on the first consumption turn, then 65535 per later turn, and
+connection 147454 on the same turn as the first 65535 stream release — the
+same shape, deltas and turn alignment as node (the wall-clock offsets differ
+by the reader's scheduling, as they do between node runs). The remaining
+cross-arm differences are entry 48's residuals: the wire order inside one
+batch and the synchronous credit visibility in `state.localWindowSize`.
+
+**Status.** Resolved at the default multiplier. The measured node numbers
+above stay as the record of what the coarse cadence (now
+`creditUpdateThreshold: 1`) did differently; pinned by
 `tools/probe-flow-slow-bigwin.js` alongside entry 48's probes.
 
 ## Checked non-bugs
