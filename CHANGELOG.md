@@ -3,6 +3,22 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.2] - 2026-12-27
+
+### Changed
+- A client request's HEAD handling is decided from the method resolved at
+  `request()` time and stored on the stream, not from the `sentHeaders`
+  view. Mutating an unfrozen headers object after `request()` no longer
+  changes HEAD semantics on the wire — node v26.15.0 behaves this way
+  (measured), so this removes a divergence rather than adding one
+  (test/client/client-head-method-snapshot.test.js). The `sentHeaders`
+  getter still builds the request view for applications that read it.
+
+### Measured
+- Paired ABBA, one session, 3 rounds per case (µs/req cpuPerReq, client
+  arm): 0 B 3.754 → 3.398 (−9.5%), 16 kB 10.584 → 10.055 (−5.0%); both
+  inside the intra-arm spread (24.5% / 6.3%) (OPTIMIZATION.md item 117).
+
 ## [0.27.1] - 2026-12-27
 
 ### Changed
