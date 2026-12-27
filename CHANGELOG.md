@@ -3,6 +3,24 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.4] - 2026-12-27
+
+### Changed
+- A frozen `ServerResponse.writeHead(status, headers)` object now sends the
+  response through a frozen view of the normalized header map, so the
+  per-connection block cache hits on repeat responses instead of re-parsing
+  and re-encoding the same block every time. The public map and every
+  observable (`getHeader`, `getHeaders`, `getHeaderNames`, validation
+  verdicts, wire bytes) are unchanged and pinned against live node v26.15.0
+  (test/compat-frozen-writehead.test.js); unfrozen objects keep the old path.
+
+### Measured
+- Paired ABBA, one session, 3 rounds per case (µs/req cpuPerReq, compat arm
+  with a frozen `writeHead` object): 0 B 4.67 → 4.49 (−3.9%), 16 kB
+  8.525 → 8.17 (−4.2%); both inside the intra-arm spread (12.3% / 10.0% and
+  5.0% / 6.4%), the 16 kB case with 6/6 ordered pairs favouring the change
+  (OPTIMIZATION.md item 119).
+
 ## [0.27.3] - 2026-12-27
 
 ### Measured
