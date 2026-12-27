@@ -156,6 +156,8 @@ Per-session scratch grew for the largest Huffman literal and stayed pinned; rele
 
 Opt-in (`batchNextTick: true` / `H2LEAN_BATCH_TICKS=1`) routes deferred callbacks through one process-wide nextTick pump with a flat cursor store, preserving node's tail-of-queue order and exception handling. Cannot reproduce foreign tick interleaving or AsyncLocalStorage context; default stays node's tick. Schedule micro: 27 vs 12 ns/schedule, scheduler ~7 vs ~5 ns/call (`bench/micro/tick-queue-shape.js`).
 
+Compat-arm addendum, measured later: the option pays on the `(req, res)` layer too, where the compat handlers schedule more deferred work per request than the stream layer. Env-only ABBA (`H2LEAN_BATCH_TICKS`, same code both arms, `bench/h2load.js --api=compat`, one session, 3 rounds × 4 runs, `taskset` pinned): 0 B 5.17 → 4.67 µs/req (−9.6%, spreads disjoint, off min 5.01 > on max 4.82, 6/6 pairs), 16 kB 9.57 → 9.15 (−4.4%, 5/6 pairs, tails overlap). The opt-in status is unchanged — flipping the default is a product decision the interleaving caveats above gate, not a measurement.
+
 ### 93. Flatten a write queue into plain array entries to avoid per-write closures and pair arrays
 
 Per-write closures and `[buf, cb]` pair arrays are replaced by flat entries: closure removal alone is inside noise; pair-array removal cut GC time 216–305 to 67–104 ms per 6 s and GC count 145–217 to 110–158, 20/20 runs. No CPU claim; the win is garbage not produced at many-writes-per-request shapes (`test/client/client-backpressure-callbacks.test.js`).
