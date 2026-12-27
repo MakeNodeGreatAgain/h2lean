@@ -3,6 +3,24 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.1] - 2026-12-27
+
+### Changed
+- A compat response's `stream.sentHeaders` no longer pre-builds its view on
+  every send: the compat header map cannot change after send (every public
+  mutator refuses with `ERR_HTTP2_HEADERS_SENT`), so the view is folded
+  lazily on first read from the same source. Observable only by writing the
+  private `res._headers` after send; public behaviour, wire bytes and event
+  order are unchanged, and stream API snapshots keep node parity
+  (test/compat-sent-headers.test.js).
+
+### Measured
+- Paired ABBA, one session, 3 rounds per case (µs/req cpuPerReq, compat arm
+  with a frozen `writeHead` object): 0 B 5.530 → 4.815 (−12.9%), 16 kB
+  9.255 → 8.720 (−5.8%); both inside the intra-arm spread (13.0% / 9.1%),
+  the 0 B case borderline with 11/12 ordered pairs favouring the change
+  (OPTIMIZATION.md item 116).
+
 ## [0.27.0] - 2026-12-26
 
 ### Changed
