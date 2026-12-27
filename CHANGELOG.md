@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.3] - 2026-12-27
+
+### Measured
+- Paired ABBA, one session, 3 rounds per case (µs/req cpuPerReq, stream
+  arm with unfrozen response headers): 0 B 2.125 → 1.940 (−8.7%), 16 kB
+  5.085 → 5.085 (0.0%); both inside the intra-arm spread (12.2% / 10.6%).
+  No observable surface change: the views keep the null prototype,
+  insertion order and freeze semantics (bench/micro/nullproto-semantics.js,
+  OPTIMIZATION.md item 118).
+
 ## [0.27.2] - 2026-12-27
 
 ### Changed
