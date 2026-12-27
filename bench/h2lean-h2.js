@@ -47,16 +47,23 @@ const RESP_HEADERS = {
 if (BODY > 0) {
   RESP_HEADERS['content-length'] = String(BODY);
 }
+// UNFROZEN=1 sends the same reusable map without freezing it: the case of an
+// application that keeps one mutable headers map per response, which a content
+// memo (unlike an identity cache) can serve.
+const UNFROZEN = process.env.UNFROZEN === '1';
 const FROZEN = Object.freeze(RESP_HEADERS);
+const RESP_MAP = UNFROZEN ? RESP_HEADERS : FROZEN;
 const RESP_BODY = BODY > 0 ? Buffer.alloc(BODY, 0x61) : null;
 // The same answer through the compat API, which is what most applications use.
 const API = process.env.API || 'stream';
-const COMPAT_HEADERS = Object.freeze({
+const COMPAT_HEADERS_OBJ = {
   'content-type': 'text/plain',
   server: 'prof',
   'x-trace': '0123456789abcdef0123456789abcdef',
   ...(BODY > 0 ? { 'content-length': String(BODY) } : null)
-});
+};
+const COMPAT_HEADERS = Object.freeze(COMPAT_HEADERS_OBJ);
+const COMPAT_MAP = UNFROZEN ? COMPAT_HEADERS_OBJ : COMPAT_HEADERS;
 
 const cpu0 = process.cpuUsage();
 const t0 = Number(process.hrtime.bigint());
@@ -89,7 +96,7 @@ const compatHandler = (req, res) => {
   req.on('error', () => {});
   req.resume();
   handled++;
-  res.writeHead(200, UNIQ ? { ...COMPAT_HEADERS, 'x-req': uniqueValue() } : COMPAT_HEADERS);
+  res.writeHead(200, UNIQ ? { ...COMPAT_HEADERS, 'x-req': uniqueValue() } : COMPAT_MAP);
   res.end(RESP_BODY);
 };
 
@@ -108,7 +115,7 @@ if (API !== 'compat') {
       stream.resume();
     }
     handled++;
-    const headers = UNIQ ? { ...RESP_HEADERS, 'x-req': uniqueValue() } : FROZEN;
+    const headers = UNIQ ? { ...RESP_HEADERS, 'x-req': uniqueValue() } : RESP_MAP;
     if (RESP_BODY) {
       stream.respond(headers);
       stream.end(RESP_BODY);

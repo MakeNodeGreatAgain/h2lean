@@ -20,15 +20,22 @@ const RESP_HEADERS = {
 if (RESP_BODY) {
   RESP_HEADERS['content-length'] = String(BODY);
 }
+// UNFROZEN=1 sends the same reusable map without freezing it: the case of an
+// application that keeps one mutable headers map per response. Same knob in
+// bench/h2lean-h2.js, so the two arms are measured on the same work.
+const UNFROZEN = process.env.UNFROZEN === '1';
 const FROZEN = Object.freeze(RESP_HEADERS);
+const RESP_MAP = UNFROZEN ? RESP_HEADERS : FROZEN;
 // The same answer through the compat API, which is what most applications use.
 const API = process.env.API || 'stream';
-const COMPAT_HEADERS = Object.freeze({
+const COMPAT_HEADERS_OBJ = {
   'content-type': 'text/plain',
   server: 'prof',
   'x-trace': '0123456789abcdef0123456789abcdef',
   ...(BODY > 0 ? { 'content-length': String(BODY) } : null)
-});
+};
+const COMPAT_HEADERS = Object.freeze(COMPAT_HEADERS_OBJ);
+const COMPAT_MAP = UNFROZEN ? COMPAT_HEADERS_OBJ : COMPAT_HEADERS;
 
 const REQ_HEADERS = {
   ':method': 'GET',
@@ -74,7 +81,7 @@ if (ROLE === 'server') {
     req.on('error', () => {});
     req.resume();
     handled++;
-    res.writeHead(200, UNIQ ? { ...COMPAT_HEADERS, 'x-req': String(++seq) } : COMPAT_HEADERS);
+    res.writeHead(200, UNIQ ? { ...COMPAT_HEADERS, 'x-req': String(++seq) } : COMPAT_MAP);
     res.end(RESP_BODY);
   };
   const server = TLS
@@ -89,7 +96,7 @@ if (ROLE === 'server') {
         stream.resume();
       }
       handled++;
-      const headers = UNIQ ? { ...RESP_HEADERS, 'x-req': String(++seq) } : FROZEN;
+      const headers = UNIQ ? { ...RESP_HEADERS, 'x-req': String(++seq) } : RESP_MAP;
       if (RESP_BODY) {
         stream.respond(headers);
         stream.end(RESP_BODY);
