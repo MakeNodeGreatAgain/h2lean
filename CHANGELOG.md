@@ -3,6 +3,26 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.9] - 2026-12-28
+
+### Changed
+- The compat request's `trailers` object and `rawTrailers` list are built on
+  first read or first inbound trailer instead of per request. One plain-object
+  identity across reads, case variants merging into it and the flat
+  wire-order raw pair list are unchanged and pinned
+  (test/compat-lazy-trailers.test.js,
+  test/upstream/compat-serverrequest-trailers.test.js).
+
+### Measured
+- Microbench (CPU-pinned, paired arms, calibration identical): trailers pair
+  25.2 → 11.4 ns per request (bench/micro/micro-p7-compat.js,
+  OPTIMIZATION.md item 124).
+- Paired ABBA over this and the previous release's changes combined, one
+  session, 3 rounds per case (µs/req cpuPerReq, compat arm): 0 B 5.15 → 5.09
+  (−1.2%, 3/6 pairs), resp 16 kB 9.68 → 9.71 (+0.35%, 1/6) — both inside
+  spread, as expected for a ~100 ns combined saving against a ~5 µs hand;
+  the microbenches carry the effect.
+
 ## [0.27.8] - 2026-12-28
 
 ### Changed
