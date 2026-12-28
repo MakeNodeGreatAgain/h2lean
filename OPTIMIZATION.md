@@ -457,6 +457,26 @@ The compat fold into `res._headers` cannot be skipped: public `getHeader`/`getHe
 
 Re-measure of the block-cache lookup line at the exact call shape (`bench/micro/weakmap-vs-map-blocks.js`, CPU-pinned, 6 ABBA rounds in fresh children, WeakMap arm against a plain identity-keyed Map, built-in noise calibration case where both arms run identical code). The per-op deltas are single nanoseconds: `get` hit 4.22 vs 2.63 ns, `get` miss 3.86 vs 2.95, `delete` miss 3.32 vs 3.49, `delete` hit 26.07 vs 27.94; the composed miss line (get + `Object.isFrozen` + delete) 15.15 vs 14.90 ns (−1.7%), the hit line 13.74 vs 12.42 (−9.6%, ~1.3 ns); the calibration case reads +0.3%. An earlier ~100 ns WeakMap figure belongs to a different question — the staging pool, where weakness could not do the eviction job because the pool must hold its buffers — and does not transfer here. The line runs once per response among several microseconds of work, and a Map would need explicit eviction machinery (a purge sweep on the hot path or a leak of header maps); WeakMap keeps.
 
+### 123. Compat request reads: skip the dead 'data' subscription after EOF
+
+The compat request's `_read()` attached the 'data' listener unconditionally,
+but on a GET the stream is already `_readableState.ended === true` with an
+empty buffer by the time the handler's first read lands (measured), so no
+'data' can ever fire there and the owed end rides the queued dispatch, not a
+listener — 88 → 1.8 ns per `_read` (6 ABBA rounds). Ended WITH queued chunks
+keeps the attach, because that listener is what drains them: the first,
+unrefined guard (`!ended` alone) broke
+test/upstream/createwritereq.test.js exactly there, and the refined
+`ended && length === 0` gate holds the whole suite.
+
+Direct pause()/resume() forwarding was located and not taken: node's
+`Readable.pause()` emits 'pause' only on the transition into paused, and its
+state bits live behind module-private symbols, so the faithful order —
+readStop before the application's 'pause' listener, inside the transition
+emit — needs the subscription; a hand-rolled flip diverges from node's
+machinery or inverts the order for a ~15 ns emit-only saving (flow arms in
+`bench/micro/micro-p7-compat.js`: 15.5 → 0.9 ns).
+
 ### 122. Fuse the client request() normalization walks — one pass, microbench real, matrix blind
 
 The shipped tail ran five linear passes over the caller's field list: the

@@ -3,6 +3,23 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.8] - 2026-12-28
+
+### Changed
+- The compat request's `_read()` no longer attaches the `'data'` listener
+  once the stream has seen EOF with an empty buffer — no `'data'` can fire
+  there, and the owed end rides the queued dispatch; a stream ended with
+  queued chunks keeps the subscription, which is what drains them
+  (test/compat-read-eof-nosubscribe.test.js).
+
+### Measured
+- Microbench (CPU-pinned, paired arms, calibration identical): dead
+  'data' subscription 88 → 1.8 ns per `_read`
+  (bench/micro/micro-p7-compat.js, OPTIMIZATION.md item 123). Direct
+  `pause()`/`resume()` forwarding was located and not taken (item 123).
+- The paired ABBA campaign over the compat arm covers this and the next
+  release's change together; its numbers are recorded under 0.27.9.
+
 ## [0.27.7] - 2026-12-27
 
 ### Changed
