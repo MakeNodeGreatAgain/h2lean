@@ -3,6 +3,21 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.6] - 2026-12-27
+
+### Fixed
+- The client's object-form `request()` no longer fills `:authority` when the
+  application supplied a `host` header: node's object path gates the fill on
+  the caller supplying neither `:authority` nor `host`
+  (internal/http2/util.js:731, getAuthority at :978), so a request shaped
+  `{ ':path': '/', host: 'app.example:1' }` carries only `host` on the wire
+  and its recorded origin is `http://app.example:1`. h2lean used to send a
+  session-filled `:authority` alongside host — a wire-visible divergence,
+  found by probe and pinned by differential tests against a live node server
+  (test/client/client-authority-host-fill.test.js). The array form is
+  unchanged: node's array path scans only pseudo names, so a host entry does
+  not affect the fill there either.
+
 ## [0.27.5] - 2026-12-27
 
 ### Changed
