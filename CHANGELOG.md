@@ -3,6 +3,32 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.5] - 2026-12-27
+
+### Changed
+- A compat response or client request built from the same reusable unfrozen
+  headers object re-uses the previous response's parse result and, while the
+  HPACK epoch and the date second still match, its encoded block: one memo
+  cell per session remembers the last eligible unfrozen map by strict ordered
+  key/value equality. Frozen maps keep the identity-keyed cache; four
+  consecutive eligible misses disable the comparison for the session's life,
+  so unique-per-response traffic keeps the old cost. Validation is unchanged
+  and no caller object is cloned, frozen or wrapped
+  (test/content-memo-headers.test.js, test/client/client-content-memo.test.js).
+
+### Measured
+- Microbench (CPU-pinned, 3 ABBA rounds in one session): memo-hit path
+  122 ns/op against the full path's 224 ns/op over the same 3-field unfrozen
+  map — a ~100 ns/op ceiling, ~2.3% of the compat 0 B hand, under the
+  per-session spread (OPTIMIZATION.md item 121).
+- Paired ABBA, one session, 3 rounds × 4 runs (µs/req cpuPerReq): compat
+  0 B unfrozen 4.44 → 4.37 (+1.6%), compat 16 kB unfrozen 8.14 → 8.06
+  (+1.0%), stream 0 B unfrozen 1.23 → 1.20 (+2.5%) — all inside spread;
+  guards held (UNIQ +1.5%, FROZEN +4.5%, session drift). Client headers-only
+  3.59 → 3.31 (+8.3%, 5/6 pairs) did not reproduce under a client-file-only
+  attribution run (overlapping spreads) — no hand showed a win; the
+  microbench carries the effect.
+
 ## [0.27.4] - 2026-12-27
 
 ### Changed

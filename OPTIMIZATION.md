@@ -455,6 +455,49 @@ The compat fold into `res._headers` cannot be skipped: public `getHeader`/`getHe
 
 Re-measure of the block-cache lookup line at the exact call shape (`bench/micro/weakmap-vs-map-blocks.js`, CPU-pinned, 6 ABBA rounds in fresh children, WeakMap arm against a plain identity-keyed Map, built-in noise calibration case where both arms run identical code). The per-op deltas are single nanoseconds: `get` hit 4.22 vs 2.63 ns, `get` miss 3.86 vs 2.95, `delete` miss 3.32 vs 3.49, `delete` hit 26.07 vs 27.94; the composed miss line (get + `Object.isFrozen` + delete) 15.15 vs 14.90 ns (−1.7%), the hit line 13.74 vs 12.42 (−9.6%, ~1.3 ns); the calibration case reads +0.3%. An earlier ~100 ns WeakMap figure belongs to a different question — the staging pool, where weakness could not do the eviction job because the pool must hold its buffers — and does not transfer here. The line runs once per response among several microseconds of work, and a Map would need explicit eviction machinery (a purge sweep on the hot path or a leak of header maps); WeakMap keeps.
 
+### 121. Content memo for unfrozen header maps — one cell per session, microbench real, hands blind
+
+Built and measured inside the standing reserves: no Proxy (item 113), no content hash,
+no clone or freeze of the caller's map (item 25). The mechanism is a one-cell per-session
+memo keyed by strict ordered key/value equality
+over primitive values, for the application that keeps one reusable unfrozen map — the case
+the identity-keyed `_blocks` cache (item 6) cannot serve because `Object.isFrozen` fails,
+and item 119's frozen writeHead view does not cover. Two defects the campaign probes caught
+in the first version, both fixed before measurement: `memoLookup` returned null on a miss
+while the commit was gated on the lookup result, so the cell never committed and the tests
+passed vacuously (everything re-encoded every response; the disable path was the only
+observable state); and `memoRefreshDate` wrote `fields[len-2]`, the field NAME slot, where
+the generated date is the 2-slot tail of the triple-stride fields array — the replay died
+with PROTOCOL_ERROR.
+
+A hit requires an unfrozen source map with no sensitiveHeaders symbol, no pending size
+update, identical trailer/sendDate/info/request/strict flags, equal key count and strict
+equality of every key and value in order; any non-primitive value makes the call
+ineligible. A hit skips parse() and skips encoding while epoch/stamp (and onceCount on the
+client) still match; a date-second or epoch move re-encodes from the cached parse result,
+refreshing the generated date without re-running validation. Four consecutive eligible
+misses disable the comparison for the session's life, so unique-per-response traffic keeps
+the old cost.
+
+The measurement: on a real session, `prepare()` over the same 3-field unfrozen map,
+CPU-pinned, 3 ABBA rounds in one process — the memo-hit path runs 122 ns/op against the
+full path's 224 ns/op; the ceiling is ~100 ns/op, ~2.3% of the compat 0B hand's 4.4 µs/req,
+under the ±10% per-session spread, so no A/B hand can show it. Paired ABBA at the hand
+granularity (saved file copies, one session, 3 rounds × 4 runs, `taskset` pinned): compat
+0B UNFROZEN 4.44 vs 4.37 µs/req (+1.6%), compat 16 kB UNFROZEN 8.14 vs 8.06 (+1.0%),
+stream 0B UNFROZEN 1.23 vs 1.20 (+2.5%) — all inside spread, direction negative; no hand
+showed a win. Guards held: compat 0B UNIQ 5.31 vs 5.23 (+1.5%, the adaptive disable
+works), compat 0B FROZEN 4.49 vs 4.30 (+4.5%, session drift, path untouched). The client
+headers-only hand read 3.59 vs 3.31 µs/req (+8.3%), 5/6 ordered pairs worse with nearly
+disjoint spreads; a 4-round attribution swapping only the client file did not reproduce it
+(overlapping spreads), so the client file alone is not the cause.
+
+Shipped on the same standard as items 122–124: the microbench carries the effect, the
+hands are inside noise, and the mechanism is additive infrastructure for the unfrozen case
+the identity cache cannot serve, with the adaptive disable bounding what unique traffic
+pays. The UNFROZEN bench hand (472b837) in `bench/h2lean-h2.js` and `bench/prof-h2.js` is
+the reusable-unfrozen-map case both arms serve.
+
 ## D. Closed without measurement — located, not taken, nothing claimed
 
 Each reserve is closed without a measurement because its case fails before the bench would run: the cost is owned by an interface or a budget the library already chose. Re-opening one needs the paired proof of section C plus the design change it touches.
