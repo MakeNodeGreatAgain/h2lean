@@ -457,6 +457,38 @@ The compat fold into `res._headers` cannot be skipped: public `getHeader`/`getHe
 
 Re-measure of the block-cache lookup line at the exact call shape (`bench/micro/weakmap-vs-map-blocks.js`, CPU-pinned, 6 ABBA rounds in fresh children, WeakMap arm against a plain identity-keyed Map, built-in noise calibration case where both arms run identical code). The per-op deltas are single nanoseconds: `get` hit 4.22 vs 2.63 ns, `get` miss 3.86 vs 2.95, `delete` miss 3.32 vs 3.49, `delete` hit 26.07 vs 27.94; the composed miss line (get + `Object.isFrozen` + delete) 15.15 vs 14.90 ns (−1.7%), the hit line 13.74 vs 12.42 (−9.6%, ~1.3 ns); the calibration case reads +0.3%. An earlier ~100 ns WeakMap figure belongs to a different question — the staging pool, where weakness could not do the eviction job because the pool must hold its buffers — and does not transfer here. The line runs once per response among several microseconds of work, and a Map would need explicit eviction machinery (a purge sweep on the hot path or a leak of header maps); WeakMap keeps.
 
+### 122. Fuse the client request() normalization walks — one pass, microbench real, matrix blind
+
+The shipped tail ran five linear passes over the caller's field list: the
+`:method` scan, three `list.includes` scans (`:authority`/`:scheme`/`:path`)
+and the origin walk over the completed list, plus a fresh `missing` array and
+a spread push/unshift. One walk now captures sawMethod/method, pseudo
+presence and the first `:scheme`/`:authority`/`host` values; the completion
+pushes fixed-argument triples in node's order, and the array form prepends
+its block with backwards unshifts (path, scheme, authority, method order) so
+it lands `[method, authority, scheme, path]` with no scratch array — the
+unshift shape measured faster than a built-up array (78.0 vs 99.6 ns).
+Plain CONNECT validation rides the same captures; the `:protocol` scan stays
+CONNECT-only.
+
+Microbench `bench/micro/micro-p6-normalize.js` (CPU-pinned, 6 ABBA rounds in
+fresh children, calibration case +0.1%): object `{':method',':path'}` 81.0 →
+36.4 ns (−55%), object no-pseudos 94.7 → 37.4 (−60.6%), object `{':path'}`
+77.3 → 32.2 (−58.3%), array 99.6 → 78.0 (−21.6%). Paired ABBA campaigns at
+the hand granularity (client arm, saved file copies, 3 rounds × 4): 0 B
+unfrozen 3.75 → 3.98 µs/req (+6.2%, inside spread), 16 kB 12.24 → 11.71
+(−4.3%, 5/6 pairs), freeze 0 B 3.55 → 3.25 (−8.5%, 5/6), freeze 16 kB
+11.03 → 11.81 (+7.1%, inside spread) — the hands disagree, so the matrix
+verdict is inside noise; a second 10-pair campaign on headers-only 0 B read
++0.2%. Expected effect is ~50 ns of a ~3.7 µs/req hand (~1%), under the
+campaign resolution; the microbench carries the proof, and the change rides
+also because it removes an allocation and a spread from every request.
+
+The change shipped together with the `:authority`-host fill gate (see
+DIVERGENCES entry 24's class): the origin ternary derives from the same
+captures, object form `:authority ?? host ?? session`, array form
+`:authority ?? session` — equal on all four shapes.
+
 ### 121. Content memo for unfrozen header maps — one cell per session, microbench real, hands blind
 
 Built and measured inside the standing reserves: no Proxy (item 113), no content hash,

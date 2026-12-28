@@ -3,6 +3,31 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.7] - 2026-12-27
+
+### Changed
+- The client `request()` normalization runs one fused walk over the caller's
+  field list instead of five linear passes (the method scan, three
+  `list.includes` scans, the completed-list origin walk), and the missing
+  pseudo-headers are pushed with fixed arguments; the array form prepends its
+  completion block with backwards unshifts, without a scratch array. Origin
+  semantics are unchanged and equal the fix above's
+  (`:authority` ?? `host` ?? session, object form).
+
+### Measured
+- Microbench (CPU-pinned, 6 ABBA rounds, calibration +0.1%):
+  object method+path 81.0 → 36.4 ns (−55%), object no-pseudos 94.7 → 37.4
+  (−60.6%), object path-only 77.3 → 32.2 (−58.3%), array 99.6 → 78.0
+  (−21.6%) (bench/micro/micro-p6-normalize.js, OPTIMIZATION.md item 122).
+- Paired ABBA, one session, 3 rounds per case (µs/req cpuPerReq, client arm,
+  unfrozen headers): 0 B 3.75 → 3.98 (+6.2%, inside spread), 16 kB
+  12.24 → 11.71 (−4.3%, 5/6 pairs); freeze arm 0 B 3.55 → 3.25 (−8.5%,
+  5/6), 16 kB 11.03 → 11.81 (+7.1%, inside spread) — the four hands
+  disagree, so the whole-matrix verdict is inside noise; a second 10-pair
+  campaign on the headers-only 0 B hand read 3.75 vs 3.76 (+0.2%). The
+  normalize tail is ~50 ns of a ~3.7 µs/req hand (~1%), under the campaign
+  resolution; the microbench carries the effect.
+
 ## [0.27.6] - 2026-12-27
 
 ### Fixed
