@@ -34,7 +34,8 @@ function sendOnce(impl, port, headers) {
     });
     req.on('close', () => {
       const origin = impl === h2lean ? req._origin : req[originSym];
-      client.close(() => resolve({ origin }));
+      const defaultOrigin = impl === h2lean ? client._defaultOrigin : undefined;
+      client.close(() => resolve({ origin, defaultOrigin }));
     });
   });
 }
@@ -68,7 +69,8 @@ async function runShape(name, headers) {
   } finally {
     await closeServer(srv);
   }
-  return { wire: seen, nodeOrigin: nodeRes.origin, leanOrigin: leanRes.origin };
+  return { wire: seen, nodeOrigin: nodeRes.origin, leanOrigin: leanRes.origin,
+    leanDefaultOrigin: leanRes.defaultOrigin };
 }
 
 test('object form: host alone suppresses the :authority fill on both stacks', async () => {
@@ -101,7 +103,8 @@ test('object form: app :authority and host both ride the wire, unchanged', async
 });
 
 test('object form: neither :authority nor host fills from the session, unchanged', async () => {
-  const { wire, nodeOrigin, leanOrigin } = await runShape('object empty', {});
+  const { wire, nodeOrigin, leanOrigin, leanDefaultOrigin } = await runShape(
+    'object empty', {});
   // The filled :authority is the session authority, port included: pin the
   // shape and take the port from the node arm rather than duplicating it.
   assert.deepStrictEqual(wire[1], wire[0], 'h2lean wire equals node wire');
@@ -113,10 +116,11 @@ test('object form: neither :authority nor host fills from the session, unchanged
   assert.match(authority, /^127\.0\.0\.1:\d+$/, ':authority filled from the session');
   assert.strictEqual(nodeOrigin, `http://${authority}`, 'node stream origin');
   assert.strictEqual(leanOrigin, `http://${authority}`, 'h2lean stream origin');
+  assert.strictEqual(leanDefaultOrigin, `http://${authority}`, 'h2lean default origin');
 });
 
 test('array form: host entry is ignored, :authority still filled from the session', async () => {
-  const { wire, nodeOrigin, leanOrigin } = await runShape(
+  const { wire, nodeOrigin, leanOrigin, leanDefaultOrigin } = await runShape(
     'array host only', [':path', '/', 'host', 'app.example:1']);
   // node's array path (util.js:672) never sees the host entry: the fill
   // happens and the origin is the session authority (:711 -- headers['host']
@@ -130,4 +134,14 @@ test('array form: host entry is ignored, :authority still filled from the sessio
   assert.match(authority, /^127\.0\.0\.1:\d+$/, ':authority filled from the session');
   assert.strictEqual(nodeOrigin, `http://${authority}`, 'node stream origin');
   assert.strictEqual(leanOrigin, `http://${authority}`, 'h2lean stream origin');
+  assert.strictEqual(leanDefaultOrigin, `http://${authority}`, 'h2lean default origin');
+});
+
+test('object form: app :scheme and :authority override the session origin', async () => {
+  const { wire, nodeOrigin, leanOrigin } = await runShape(
+    'object scheme+authority',
+    { ':scheme': 'https', ':authority': 'app.example:1', ':path': '/' });
+  assert.deepStrictEqual(wire[1], wire[0], 'h2lean wire equals node wire');
+  assert.strictEqual(nodeOrigin, 'https://app.example:1', 'node stream origin');
+  assert.strictEqual(leanOrigin, 'https://app.example:1', 'h2lean stream origin');
 });

@@ -3,6 +3,31 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.11] - 2026-12-29
+
+### Changed
+- The client session precomputes its default origin string once in the
+  constructor (`_defaultOrigin`), and a request that supplies no `:scheme`,
+  `:authority` or `host` returns it as-is instead of concatenating a fresh
+  template per request. Overridden requests build the same string as before
+  and stay on the old path. `_scheme` and `_authority` are assigned only in
+  the constructor, so no invalidation is needed; RFC 8336 421 pruning from
+  `originSet` is unchanged. Wire bytes and observable values are identical
+  (test/client/client-authority-host-fill.test.js extended to pin the
+  no-override origin).
+
+### Measured
+- Microbench (CPU-pinned, 6 ABBA rounds, fresh forked children,
+  control-bracketed, calibration +0.0%): no-override origin 13.26 → 3.98
+  ns/op (−70.0%), bytes/op 65.7 → 1.8; `:authority` override +1.3% and
+  host-only +1.7%, both inside noise (bench/micro/
+  client-origin.js, OPTIMIZATION.md item 125).
+- Paired ABBA, one session, 3 rounds per body, same harness process, only
+  the tree swapped (µs/req cpuPerReq, client arm): 0 B 2.7017 → 2.7031
+  (+0.05%), 16 kB upload 9.3949 → 9.4014 (+0.07%) — inside spread, as
+  expected for a ~9 ns saving against a ~2.7 µs hand; the microbench
+  carries the effect.
+
 ## [0.27.10] - 2026-12-29
 
 ### Fixed
