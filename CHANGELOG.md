@@ -3,6 +3,29 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.10] - 2026-12-29
+
+### Fixed
+- The client's content memo keys and commits the request()-time snapshot of
+  the headers map instead of the live caller map at send time. node
+  v26.15.0 normalises request headers once in request()
+  (internal/http2/core.js), so a mutation inside a deferred-send window —
+  the pre-connect queue, or parking behind
+  SETTINGS_MAX_CONCURRENT_STREAMS — cannot change what goes on the wire;
+  h2lean keyed the memo against the caller's live map and could replay
+  mutated content. The lookup runs at request() time against the snapshot
+  list; the verdict travels to the send on the stream, so the send never
+  reads the live map for memo purposes. A hit reuses the cached list and
+  skips re-normalisation; frozen maps keep the identity-keyed path;
+  MEMO_MISS_LIMIT auto-disable is unchanged. Found by a differential request-mutation probe and
+  pinned by differential tests against a live node server for both
+  deferred windows (test/client/client-request-memo-snapshot.test.js).
+  The send also records the block bound on every memo commit and
+  re-encode, not only on a miss: a replayed block carries the refusal
+  bound instead of the commit's 0, so an oversized block still refuses at
+  maxSendHeaderBlockLength when the committing request was abandoned
+  before it ever sent.
+
 ## [0.27.9] - 2026-12-28
 
 ### Changed
