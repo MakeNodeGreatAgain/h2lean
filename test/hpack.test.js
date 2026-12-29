@@ -5,6 +5,7 @@ const {
   Decoder, Encoder, huffEncode, huffEncodeStr, huffDecode, huffBitLen, HPackError, STATIC,
   nameBytesSize
 } = require('../lib/hpack');
+const { HUFF_BITS, HUFF_CODES } = require('../lib/hpack-data');
 
 // The encoder writes the announcement straight into the caller's buffer now; keep a
 // local capture so the peer decoder can be fed exactly the octets that went on the wire.
@@ -626,3 +627,190 @@ function headerBlocks() {
     dst2.subarray(0, off2)])));
   return blocks;
 }
+
+// Independent bit-by-bit walk over the generated Huffman code table: no FAST
+// table, no flush bound. Returns the decoded byte count (and fills dst), or -1
+// for EOS or a padding tail that is not at most seven ones.
+function referenceHuffDecode(src, n, dst) {
+  const codes = new Map();
+  for (let s = 0; s <= 256; s++) {
+    codes.set(`${HUFF_BITS[s]}:${HUFF_CODES[s]}`, s);
+  }
+  const bits = [];
+  for (let i = 0; i < n; i++) {
+    for (let k = 7; k >= 0; k--) {
+      bits.push((src[i] >>> k) & 1);
+    }
+  }
+  let pos = 0;
+  let out = 0;
+  while (pos < bits.length) {
+    let val = 0;
+    let sym = -1;
+    let len = 0;
+    for (let k = 1; k <= 30 && pos + k <= bits.length; k++) {
+      val = (val << 1) | bits[pos + k - 1];
+      const hit = codes.get(`${k}:${val}`);
+      if (hit !== undefined) {
+        sym = hit;
+        len = k;
+        break;
+      }
+    }
+    if (sym === -1) {
+      const left = bits.length - pos;
+      if (left > 7) {
+        return -1;
+      }
+      for (let k = pos; k < bits.length; k++) {
+        if (bits[k] !== 1) {
+          return -1;
+        }
+      }
+      return out;
+    }
+    if (sym === 256) {
+      return -1;
+    }
+    dst[out++] = sym;
+    pos += len;
+  }
+  return out;
+}
+
+function randomOctets(seedInit, len) {
+  let seed = seedInit;
+  const buf = Buffer.allocUnsafe(len);
+  for (let i = 0; i < len; i++) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    buf[i] = seed >>> 24;
+  }
+  return buf;
+}
+
+// HPACK integer with the 0x80 Huffman bit set, for a string length prefix.
+function huffLenPrefix(len) {
+  if (len < 127) {
+    return Buffer.from([0x80 | len]);
+  }
+  const out = [0xff];
+  let rem = len - 127;
+  while (rem >= 128) {
+    out.push((rem & 0x7f) | 0x80);
+    rem >>>= 7;
+  }
+  out.push(rem);
+  return Buffer.from(out);
+}
+
+test('huffman: mask tables and FAST flush agree with the bit walk on fuzz', () => {
+  const encBuf = Buffer.allocUnsafe(16384);
+  const strBuf = Buffer.allocUnsafe(16384);
+  const decBuf = Buffer.allocUnsafe(16384);
+  const refBuf = Buffer.allocUnsafe(16384);
+  const strings = [];
+  // Every octet alone hits all code lengths, including the split path, and
+  // every tail width 1..7; the long cases cross many FAST flush boundaries.
+  for (let i = 0; i < 256; i++) {
+    strings.push(String.fromCharCode(i));
+  }
+  strings.push(Array.from({ length: 256 }, (_, i) => String.fromCharCode(i)).join(''));
+  strings.push('0123456789abcdef'.repeat(300));
+  strings.push('\u00ff\u00fe\u00fd'.repeat(1000));
+  for (let n = 0; n < 3000; n++) {
+    strings.push(randomOctets(n * 2654435761 + 1, n % 97).toString('latin1'));
+  }
+  const dec = new Decoder(4096);
+  for (const s of strings) {
+    const src = Buffer.from(s, 'latin1');
+    const a = huffEncode(src, 0, src.length, encBuf, 0);
+    const b = huffEncodeStr(s, strBuf, 0);
+    assert.strictEqual(b, a, `encoded length for ${src.length} octets`);
+    assert.ok(strBuf.subarray(0, b).equals(encBuf.subarray(0, a)),
+      `encoded bytes for ${src.length} octets`);
+    const ref = referenceHuffDecode(strBuf, b, refBuf);
+    assert.strictEqual(ref, src.length, 'reference round-trip length');
+    assert.ok(refBuf.subarray(0, ref).equals(src), 'reference round-trip bytes');
+    assert.strictEqual(huffDecode(strBuf, 0, b, decBuf), ref, 'FAST decode length');
+    assert.ok(decBuf.subarray(0, ref).equals(refBuf.subarray(0, ref)),
+      'FAST decode bytes');
+    // The same Huffman value through a literal block, whole and split.
+    const block = Buffer.concat([Buffer.from([0x00, 0x06]),
+      Buffer.from('x-huff', 'latin1'), huffLenPrefix(b), strBuf.subarray(0, b)]);
+    const whole = [];
+    dec.decode(block, 0, block.length, whole);
+    assert.deepStrictEqual(whole, ['x-huff', s]);
+    for (const k of [0, 8, block.length >> 1, block.length - 1]) {
+      const split = [];
+      dec.decodePieces([block.subarray(0, k), block.subarray(k)],
+        0, block.length, split);
+      assert.deepStrictEqual(split, whole, `split at ${k}`);
+    }
+  }
+});
+
+test('huffman: corrupted tails match the bit walk on both decoders', () => {
+  const encBuf = Buffer.allocUnsafe(4096);
+  const decBuf = Buffer.allocUnsafe(4096);
+  const refBuf = Buffer.allocUnsafe(4096);
+  const dec = new Decoder(4096);
+  let seed = 0x85ebca6b;
+  let refused = 0;
+  for (let n = 0; n < 2000; n++) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    const src = randomOctets(seed, 1 + ((seed >>> 0) % 24));
+    const s = src.toString('latin1');
+    const m = huffEncodeStr(s, encBuf, 0);
+    const tail = (8 - (huffBitLen(src, 0, src.length) % 8)) % 8;
+    if (tail === 0) {
+      continue;
+    }
+    const bad = Buffer.from(encBuf.subarray(0, m));
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    bad[bad.length - 1] &= ~(1 << ((seed >>> 0) % tail));
+    const ref = referenceHuffDecode(bad, bad.length, refBuf);
+    assert.strictEqual(huffDecode(bad, 0, bad.length, decBuf), ref,
+      `corrupted tail ${n}: FAST verdict`);
+    if (ref >= 0) {
+      assert.ok(decBuf.subarray(0, ref).equals(refBuf.subarray(0, ref)));
+    } else {
+      refused++;
+    }
+    const block = Buffer.concat([Buffer.from([0x00, 0x06]),
+      Buffer.from('x-huff', 'latin1'), huffLenPrefix(bad.length), bad]);
+    const whole = [];
+    let wholeErr = null;
+    try {
+      dec.decode(block, 0, block.length, whole);
+    } catch (err) {
+      wholeErr = err;
+    }
+    assert.strictEqual(wholeErr === null, ref >= 0,
+      `corrupted tail ${n}: decode verdict`);
+    if (ref >= 0) {
+      assert.deepStrictEqual(whole, ['x-huff', refBuf.toString('latin1', 0, ref)]);
+    } else {
+      assert.ok(wholeErr instanceof HPackError);
+    }
+    for (const k of [0, block.length >> 1, block.length - 1]) {
+      const split = [];
+      let splitErr = null;
+      try {
+        dec.decodePieces([block.subarray(0, k), block.subarray(k)],
+          0, block.length, split);
+      } catch (err) {
+        splitErr = err;
+      }
+      assert.strictEqual(splitErr === null, wholeErr === null,
+        `corrupted tail ${n}, split at ${k}`);
+      assert.deepStrictEqual(split, whole);
+    }
+  }
+  assert.ok(refused > 0, 'the fuzz corpus must include refused tails');
+});

@@ -3,6 +3,35 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.13] - 2026-12-29
+
+### Changed
+- The HPACK Huffman encoder's split path and padding tail load their masks
+  from small precomputed `Uint32Array`s (`MASK30`, `PAD8`) instead of
+  evaluating `2 ** k` with a variable exponent (V8 does not fold it), and
+  both Huffman decoders' FAST flush is an `if` instead of a `while` —
+  `shift < 8` before the flush and FAST entries are ≤ 8 bits, so at most one
+  octet completes. Byte output is identical in both directions (verified
+  against the shipped codec on the corpus, 20000 fuzz cases and all 256
+  octets per side).
+
+### Measured
+- Microbenches (CPU-pinned, 6 ABBA rounds, fresh forked children,
+  control-bracketed): encode 66.63 → 56.97 ns/op hex32 (−14.5%), ascii
+  −14.7%, short −54.4%, digits7 −8.1%, rare −35.1%, long −16.1%;
+  calibration +0.0% (bench/micro/huff-encode-pad-abba.js). Decode
+  96.69 → 93.44 ns/op hex32 (−3.4%), ascii −3.5%, short −1.2% inside
+  noise, rare −24.7%, long −3.9%; calibration −0.0%
+  (bench/micro/huff-decode-flush-abba.js, OPTIMIZATION.md items
+  127/128).
+- Paired ABBA over the same tree with `lib/hpack.js` swapped, one session,
+  3 rounds per case, showcase flags, native arms as the drift sensor
+  (µs/req cpuPerReq): stream 1.160 → 1.160 (+0.00%), compat 3.990 → 3.990
+  (+0.00%) — inside intra-arm spread (1.3–4.3%). Client gate
+  (bench/client/pool-abba.sh, same process, tree swapped): 0 B 2.6995 →
+  2.6986 (−0.03%), 16 kB 9.4573 → 9.2992 (−1.7%, in favour of the change) —
+  inside spread; the microbenches carry the effect.
+
 ## [0.27.12] - 2026-12-29
 
 ### Changed
