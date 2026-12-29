@@ -3,6 +3,33 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.12] - 2026-12-29
+
+### Changed
+- The compat response's `writeHead` emptiness check is an early-exit
+  `for..in` over the null-prototype `_headers` map (guarded by
+  `Object.hasOwn` for exactness if the private map is ever replaced)
+  instead of building a `Object.keys()` array per call, and the trailers
+  walk in `end()` is replaced by a `_trailersRecorded` boolean maintained
+  by `setTrailer()`, the only writer to `_trailers`; no public path
+  removes a recorded trailer. Wire bytes, event order and the
+  `sendTrailers`/`wantTrailers` machinery are unchanged.
+
+### Measured
+- Microbenches (CPU-pinned, 6 ABBA rounds, fresh forked children,
+  control-bracketed): writeHead emptiness 7.12 → 4.18 ns/op on the empty
+  map (−41.4%, bytes/op 33.8 → 1.8) and 7.12 → 3.29 with four fields
+  (−53.7%); trailer walk 5.31 → 2.84 ns/op empty (−46.5%) and 49.07 →
+  2.85 with two trailers (−94.2%); calibrations −0.1%/+0.1%
+  (bench/micro/writehead-emptiness.js and
+  trailers-emptiness.js, OPTIMIZATION.md item 126).
+- Paired ABBA over the same tree with the file swapped, one session, 3
+  rounds per case, same flags as the showcase matrix, native arms as the
+  drift sensor (µs/req cpuPerReq): stream 1.155 → 1.155 (+0.00%), compat
+  3.975 → 3.990 (+0.38%) — both inside intra-arm spread (1.3–5.2%), as
+  expected for ~7 ns saved against a ~4 µs hand; the microbenches carry
+  the effect.
+
 ## [0.27.11] - 2026-12-29
 
 ### Changed
