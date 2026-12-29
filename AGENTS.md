@@ -233,7 +233,10 @@ goes by profiles and calibrated component probes, never by arithmetic or cross-l
 profile diffs. Details and worked traps: `CONTRIBUTING.md` §3.
 
 **All measured performance knowledge lives in `OPTIMIZATION.md` as numbered items** —
-techniques that earned their place and things that were measured and rejected. Cite the
+techniques that earned their place and things that were measured and rejected. An item
+states the *general technique* and why it wins, with one worked instance carrying the
+numbers and the bench path — not a log of what was changed where (that is the
+CHANGELOG's record), so a reader can recognise the technique at a new site. Cite the
 item number from code comments instead of repeating the narrative. Do not re-litigate a
 rejected item without new evidence. The current measured position versus node is recorded
 in `CHANGELOG.md` (paired ratios only; re-measure both arms before writing new ones).

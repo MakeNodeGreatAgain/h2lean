@@ -293,6 +293,13 @@ The convention in one paragraph: the paired matrix is the unit of proof; every c
   knowledge is written down once, centrally, and a second copy in `lib/` goes stale the
   moment the item is re-measured. What stays in `lib/`: the mechanism a reader needs next
   to the code, RFC/§ anchors, and the file-header difference lists (`AGENTS.md` §2, §4).
+* An `OPTIMIZATION.md` item states the *general technique* and why it wins — not a log of
+  what was changed where. A title like "precompute in the constructor what the constructor
+  alone determines" or "a loop whose bound is provably ≤ 1 is an `if`" teaches a reader to
+  recognise the technique at a new site; "_defaultOrigin was added to the client" does not.
+  The concrete change, its file and its version belong to the CHANGELOG entry; the item
+  cites one worked instance for the numbers and the bench path, and names the boundary
+  conditions (what must be true elsewhere for the technique to be sound).
 * A probe or microbench a committed file cites must itself be committed: microbenches
   under `bench/micro/`, wire and session probes under `tools/` — both directories are
   linted and on GitHub. `out/` is gitignored scratch, so an `out/` path in
