@@ -1207,6 +1207,36 @@ above stay as the record of what the coarse cadence (now
 `creditUpdateThreshold: 1`) did differently; pinned by
 `tools/probe-flow-slow-bigwin.js` alongside entry 48's probes.
 
+### 56. An abandoned pre-connect request reserves its stream id
+
+**Scenario.** A client issues a request on a session whose connection is not
+established yet (the pre-connect queue), then abandons it — the session is
+destroyed, or the request is refused before it reaches the wire — while other
+requests keep flowing. Measured on live v26.15.0 and h2lean in one session while
+pinning the refusal invariant in `test/client/client-request-memo-snapshot.test.js`
+("a memo hit replay after an abandoned first sighting refuses like node").
+
+**Node.** The abandoned request never reserves a stream id: its `stream.id` is
+`undefined`, and the subsequent tracked requests are refused at ids 1, 3, 5.
+
+**h2lean.** The abandoned request reserves id 1 (the queue opens the odd-id
+space when the request is queued, not when its HEADERS hit the wire), and the
+same subsequent refusals number 3, 5, 7.
+
+**Why not implemented.** Diagnostic-only: the id shift is visible in
+`stream.id` and in the RST_STREAM/`frameError` sids of the later refusals, and
+the reserved id-space burns one slot faster, but there is no wire desync —
+both stacks send the same frames in the same order with the same codes, and
+every response event carries the id of the stream that produced it. Emulating
+node's laziness would mean deferring the id assignment out of the queue open
+path, a structural change to the client's request pipeline for a value the
+application can only observe after it has abandoned the request. The memo
+snapshot test normalises the sids with this entry cited; the refusal
+invariant itself is pinned identically on both arms.
+
+**Status.** Decided — h2lean keeps the reservation; the divergence is
+recorded, not closed.
+
 ## Checked non-bugs
 
 The audit sweeps also flagged shapes that measured as none. These are recorded so
