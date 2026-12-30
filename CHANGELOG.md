@@ -3,6 +3,15 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.18] - 2026-12-30
+
+### Fixed
+- Server sessions now discard inbound ALTSVC (type 10) and ORIGIN (type 12)
+  frames without emitting `'altsvc'`/`'origin'` or mutating `originSet`, matching
+  node v26.15.0: nghttp2's `nghttp2_session_on_altsvc_received` excludes the
+  server case and `connect()` alone sets `kMaxOriginSetSize` and wires `onOrigin`.
+  Client-side receive is unchanged.
+
 ## [0.27.17] - 2026-12-30
 
 ### Fixed

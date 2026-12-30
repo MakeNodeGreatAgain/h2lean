@@ -8,10 +8,11 @@
 // Scope notes, from node's core.js read in this file's session:
 //   * altsvc()/origin() are defined on `ServerHttp2Session` only. h2lean matches that
 //     placement. The client session never exposes the methods.
-//   * `onOrigin` (the receive callback) is gated on `session.encrypted`: over h2c the ORIGIN
-//     frame parses and then goes nowhere. So every ORIGIN-receive case here uses a TLS
-//     server. ALTSVC receive (`onAltSvc`) is not gated, so h2c works.
-//   * `session.originSet` getter is likewise gated by `encrypted`; over h2c it reads
+//   * Receive callbacks (`onAltSvc`, `onOrigin`) are wired on the client only:
+//     nghttp2 excludes the server case for ALTSVC and connect() alone sets
+//     kMaxOriginSetSize. onOrigin is also gated on `session.encrypted`, so every
+//     ORIGIN-receive case here uses TLS. ALTSVC receive is not gated, so h2c works.
+//   * `session.originSet` getter is gated by `encrypted`; over h2c it reads
 //     undefined on both stacks.
 //   * Node's `altsvc(alt)` with neither originOrStream nor stream id ABORTS (a C++ CHECK in
 //     node_http2.cc). h2lean throws ERR_HTTP2_ALTSVC_INVALID_ORIGIN for that single call
@@ -19,8 +20,10 @@
 //     exercised here -- the probe cannot see node's process abort and still continue.
 const test = require('node:test');
 const assert = require('node:assert');
+const tls = require('node:tls');
 const http2 = require('node:http2');
 const h2lean = require('../index');
+const f = require('../lib/frames');
 const { ORIGIN_SET_CAP } = require('./node-version');
 const certificates = require('./fixtures-tls');
 
@@ -364,3 +367,122 @@ test('originSet seeds from TLS socket: h2lean matches node', async () => {
   const stripPort = (s) => s.replace(/:\d+$/, ':P');
   assert.deepStrictEqual(b.map(stripPort), a.map(stripPort));
 });
+
+// -- server receive: ALTSVC and ORIGIN have no server-side event in node ------
+
+// nghttp2's nghttp2_session_on_altsvc_received excludes the server case, and
+// kMaxOriginSetSize / onOrigin are wired only in connect() (internal/http2/core.js:
+// 3837, 748). A raw TLS peer sends well-formed and malformed frames of both types,
+// then a GET: node must ignore them all, keep originSet at its TLS seed and answer.
+function serverReceiveProbe(lib, t) {
+  return new Promise((resolve) => {
+    const frame = (type, flags, sid, payload) => {
+      const head = Buffer.alloc(f.HEADER_LEN);
+      f.writeHeader(head, 0, payload.length, type, flags, sid);
+      return Buffer.concat([head, payload]);
+    };
+    const srv = lib.createSecureServer({ key: TLS_KEY, cert: TLS_CERT },
+      (req, res) => {
+        res.writeHead(200);
+        res.end('ok');
+      });
+    const facts = { altsvc: [], origin: [], errors: [], answered: false, goaway: null, set: null };
+    srv.on('session', (session) => {
+      session.on('altsvc', (...a) => facts.altsvc.push(a));
+      session.on('origin', (...a) => facts.origin.push(a));
+      session.on('error', (e) => facts.errors.push(e.code || e.message));
+      facts.set = () => session.originSet;
+    });
+    srv.on('error', (e) => facts.errors.push('srv:' + (e.code || e.message)));
+    let sock;
+    let done = false;
+    const finish = () => {
+      if (done) {
+        return;
+      }
+      done = true;
+      const set = facts.set();
+      facts.set = set === undefined ? undefined : set.slice().sort().map((s) => s.replace(/:\d+$/, ':P'));
+      sock.destroy();
+      srv.close();
+      resolve({
+        altsvc: facts.altsvc, origin: facts.origin, errors: facts.errors,
+        answered: facts.answered, goaway: facts.goaway, set: facts.set
+      });
+    };
+    t.after(finish);
+    srv.listen(0, '127.0.0.1', () => {
+      const origin = 'https://example.com';
+      const alt = 'h3=":443"';
+      const altsvc = Buffer.allocUnsafe(2 + origin.length + alt.length);
+      altsvc.writeUInt16BE(origin.length, 0);
+      altsvc.write(origin, 2, 'latin1');
+      altsvc.write(alt, 2 + origin.length, 'latin1');
+      const origins = Buffer.allocUnsafe(2 + origin.length);
+      origins.writeUInt16BE(origin.length, 0);
+      origins.write(origin, 2, 'latin1');
+      // Literal headers without indexing: :method GET, :scheme https, :path /, :authority x.
+      const lit = (name, value) => {
+        const b = Buffer.allocUnsafe(3 + name.length + value.length);
+        b[0] = 0; // literal without indexing, new name
+        b[1] = name.length;
+        b.write(name, 2, 'latin1');
+        b[2 + name.length] = value.length;
+        b.write(value, 3 + name.length, 'latin1');
+        return b;
+      };
+      const headers = Buffer.concat([
+        lit(':method', 'GET'), lit(':scheme', 'https'),
+        lit(':path', '/'), lit(':authority', 'x')
+      ]);
+      sock = tls.connect(srv.address().port, '127.0.0.1',
+        { rejectUnauthorized: false, ALPNProtocols: ['h2'] });
+      sock.on('error', () => {});
+      let acc = Buffer.alloc(0);
+      let sent = false;
+      sock.on('data', (chunk) => {
+        acc = Buffer.concat([acc, chunk]);
+        while (acc.length >= f.HEADER_LEN) {
+          const len = acc.readUIntBE(0, 3);
+          if (acc.length < f.HEADER_LEN + len) {
+            break;
+          }
+          const type = acc[3];
+          const payload = acc.subarray(f.HEADER_LEN, f.HEADER_LEN + len);
+          if (type === f.GOAWAY) {
+            facts.goaway = payload.readUInt32BE(4);
+          } else if (type === f.HEADERS && payload[0] === 0x88) {
+            facts.answered = true; // :status 200
+          }
+          acc = acc.subarray(f.HEADER_LEN + len);
+        }
+        if (sent) {
+          return;
+        }
+        sent = true;
+        sock.write(f.PREFACE);
+        sock.write(frame(f.SETTINGS, 0, 0, Buffer.alloc(0)));
+        sock.write(frame(f.ALTSVC, 0, 0, altsvc));
+        sock.write(frame(f.ORIGIN, 0, 0, origins));
+        sock.write(frame(f.ALTSVC, 0, 0, Buffer.alloc(1))); // malformed
+        sock.write(frame(f.ORIGIN, 0, 0, Buffer.alloc(5))); // malformed
+        sock.write(frame(f.HEADERS, f.F_END_HEADERS | f.F_END_STREAM, 1, headers));
+      });
+      setTimeout(finish, 300).unref();
+      sock.on('close', finish);
+    });
+  });
+}
+
+test('server receive: ALTSVC/ORIGIN are discarded like node, originSet unchanged',
+  async (t) => {
+    const a = await serverReceiveProbe(http2, t);
+    const b = await serverReceiveProbe(h2lean, t);
+    assert.deepStrictEqual(b, a);
+    assert.deepStrictEqual(a.altsvc, [], 'precondition: node emits no server altsvc');
+    assert.deepStrictEqual(a.origin, [], 'precondition: node emits no server origin');
+    assert.deepStrictEqual(a.errors, []);
+    assert.strictEqual(a.goaway, null);
+    assert.strictEqual(a.answered, true, 'precondition: node still answers after both frames');
+    assert.strictEqual(a.set.length, 1, 'precondition: originSet holds only the TLS seed');
+  });
