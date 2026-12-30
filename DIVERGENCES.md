@@ -41,31 +41,31 @@ sides removes the artefact.
 **Source.** `src/node_http2.cc` `HandleSettingsFrame` / `FetchAllowedRemoteCustomSettings`;
 `internal/http2/util.js` `updateSettingsBuffer`, `addCustomSettingsToObj`, `getSettings`.
 
-### 2. A fatal client GOAWAY keeps h2lean's code, debug string and N-1 resets
+### 2. A fatal client GOAWAY keeps h2lean's code and debug string
 
 **Scenario.** An h2 client speaks to an HTTP/1 server that answers the preface
 with `400`, or receives any other fatal inbound frame.
 
-**Node** (measured off a live v26.14.0 client against a raw peer). One
+**Node** (measured off a live v26.14.0 client against a raw peer; the resets
+re-confirmed on v26.15.0 with three requests in flight). One
 `GOAWAY(last=0, code=1, "SETTINGS expected")`, then `ERR_HTTP2_ERROR / Error /
 "Protocol error"` on the request and the session, the stream closing with
 `rstCode=2`. A malformed padded DATA frame produces one
 `GOAWAY(0, 1, "DATA: stream not opened")` instead. No RST_STREAM is sent for
-the streams a fatal GOAWAY orphans.
+the streams a fatal GOAWAY orphans: `closeSession` destroys the stream handles
+(`internal/http2/core.js:1256-1282`), so `Http2Stream._destroy` passes
+`kNoRstStream` (`core.js:2595`).
 
-**h2lean.** One GOAWAY as well, but it carries `code=6` and h2lean's own debug
-string (`"frame larger than our advertised max frame size"` for the HTTP/1
-refusal, node's code with h2lean's text for a fatal inbound frame). With more
-than one open stream it also sends the N-1 `RST_STREAM`s from `destroy()` beside
-that GOAWAY — three requests, HTTP/1 refusal and malformed DATA alike — where
-node measured none. `test/client/client-terminal-goaway.test.js` pins the
-shared count on both arms and each stack's own text.
+**h2lean.** One GOAWAY and no RST_STREAM as well: `_fatal` sets
+`_goawayTerminal`, which keeps `destroy()` from resetting the orphaned streams.
+The GOAWAY carries `code=6` and h2lean's own debug string (`"frame larger than
+our advertised max frame size"` for the HTTP/1 refusal, node's code with
+h2lean's text for a fatal inbound frame). `test/client/client-terminal-goaway.test.js`
+pins the GOAWAY and RST counts on both arms and each stack's own text.
 
 **Why no fix.** Matching the first GOAWAY's code and debug string means adding
-a client first-frame-is-SETTINGS rule, a protocol-strictness change that needs
-its own node comparison. Removing the resets changes the shared destroy
-stream-teardown shape, not just the goodbye, so it needs its own decision and
-measurement.
+a client first-frame-is-SETTINGS rule and nghttp2's own frame-reason strings,
+a protocol-strictness change that needs its own node comparison.
 
 ### 3. `destroy()` before connect does not emit `'connect'`
 

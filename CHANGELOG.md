@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.20] - 2026-12-30
+
+### Fixed
+- A client session terminated by a fatal inbound GOAWAY now sends no
+  `RST_STREAM` frames, matching node v26.15.0: `closeSession` clears stream
+  handles so `Http2Stream._destroy` passes `kNoRstStream` on fatal termination.
+  Graceful `close()`, `goaway()` and `destroy()` still send the N-1 resets.
+
 ## [0.27.19] - 2026-12-30
 
 ### Fixed

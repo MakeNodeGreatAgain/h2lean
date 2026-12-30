@@ -1,16 +1,20 @@
-// One goodbye or two: the count is the difference between a fatal inbound frame
-// and a graceful teardown. Measured off a live node v26.14.0 client against a raw
-// frame-decoding peer in the same session as this file was written:
+// One goodbye or two, and the resets that go with it: fatal inbound frames vs
+// graceful teardown, with three requests in flight so the N-1 RSTs are visible.
+// Measured off a live node v26.14.0 client against a raw frame-decoding peer
+// (re-confirmed on v26.15.0 with the resets):
 //   * an HTTP/1 server answering the preface with 400 -> ONE GOAWAY(0, 1,
-//     "SETTINGS expected"), then the stream and session errors;
-//   * a malformed inbound DATA frame -> ONE GOAWAY(0, 1, <nghttp2's reason>);
-//   * close() followed by destroy(err, 8) -> TWO GOAWAYs (0 then 8);
-//   * goaway() followed by destroy(err, 8) -> TWO GOAWAYs (0 then 8);
-//   * destroy() alone -> ONE GOAWAY(0, 0).
-// The fatal paths are the ones h2lean used to answer twice: _fatal's GOAWAY was
-// followed by destroy()'s own GOAWAY(2). DIVERGENCES.md entry 2 records the
-// first GOAWAY's still-divergent code and debug string; the count is what this
-// file pins, because the graceful cases above must keep their second goodbye.
+//     "SETTINGS expected"), then the stream and session errors, no RST_STREAM;
+//   * a malformed inbound DATA frame -> ONE GOAWAY(0, 1, <nghttp2's reason>),
+//     no RST_STREAM;
+//   * close() followed by destroy(err, 8) -> TWO GOAWAYs (0 then 8) and
+//     RST(1,8) RST(3,8);
+//   * goaway() followed by destroy(err, 8) -> same;
+//   * destroy() alone -> ONE GOAWAY(0, 0) and RST(1,0) RST(3,0).
+// closeSession destroys the stream handles on fatal termination (core.js:1256-1282),
+// so Http2Stream._destroy passes kNoRstStream (core.js:2595). The fatal paths are
+// the ones h2lean used to answer with a second GOAWAY and with N-1 resets.
+// DIVERGENCES.md entry 2 records the first GOAWAY's still-divergent code and
+// debug string; this file pins the frame counts on both arms.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -21,6 +25,8 @@ const f = require('../../lib/frames');
 
 const PREFACE = Buffer.from('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n');
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+const goaways = (wire) => wire.filter((s) => s.startsWith('GOAWAY('));
+const rsts = (wire) => wire.filter((s) => s.startsWith('RST('));
 
 function frame(type, flags, sid, payload) {
   const head = Buffer.alloc(f.HEADER_LEN);
@@ -29,7 +35,7 @@ function frame(type, flags, sid, payload) {
 }
 
 // A raw peer that completes the handshake unless the mode is an HTTP/1 refusal,
-// records every GOAWAY the client sends (debug data included), and answers a
+// records every GOAWAY (debug data included) and RST_STREAM the client sends, and answers a
 // request with the malformed DATA frame for the fatal-frame case. Socket events
 // are deliberately not recorded: a clean FIN vs ECONNRESET after a goodbye is
 // the CONTRIBUTING.md GOAWAY-echo race, below the HTTP/2 surface.
@@ -69,6 +75,8 @@ function peer(wire, mode) {
           if (type === f.GOAWAY) {
             wire.push(`GOAWAY(${body.readUInt32BE(0)},${body.readUInt32BE(4)},`
               + `"${body.subarray(8).toString('latin1')}")`);
+          } else if (type === f.RST_STREAM) {
+            wire.push(`RST(${sid},${body.readUInt32BE(0)})`);
           } else if (type === f.SETTINGS && !(flags & f.F_ACK)) {
             sock.write(frame(f.SETTINGS, f.F_ACK, 0, Buffer.alloc(0)));
           } else if (mode === 'bad-data' && type === f.HEADERS && sid === 1) {
@@ -91,10 +99,12 @@ async function transcript(impl, mode, action) {
     client = impl.connect(`http://127.0.0.1:${port}`);
     client.on('error', () => {});
     await new Promise((r) => client.once('connect', r));
-    const req = client.request({ ':path': '/x' });
-    req.on('error', () => {});
-    req.resume();
-    req.end();
+    for (let i = 0; i < 3; i++) {
+      const req = client.request({ ':path': '/x' });
+      req.on('error', () => {});
+      req.resume();
+      req.end();
+    }
     await delay(60);
     if (action === 'close') {
       client.close();
@@ -123,42 +133,46 @@ async function transcript(impl, mode, action) {
   }
 }
 
-test('HTTP/1 refusal of the preface: one GOAWAY on each stack', async () => {
+test('HTTP/1 refusal of the preface: one GOAWAY and no RST on each stack', async () => {
   const native = await transcript(http2, 'http1', null);
   const ours = await transcript(h2lean, 'http1', null);
   assert.deepStrictEqual(native, ['GOAWAY(0,1,"SETTINGS expected")']);
   // The first goodbye's code and reason are still h2lean's own; only the count
-  // is aligned (entry 2). destroy(err) must not add a GOAWAY(2) after it.
-  assert.strictEqual(ours.length, 1, `h2lean sent ${JSON.stringify(ours)}`);
-  assert.deepStrictEqual(ours, ['GOAWAY(0,6,"frame larger than our advertised max frame size")']);
+  // is aligned (entry 2). destroy(err) must not add a GOAWAY(2) or resets.
+  assert.strictEqual(goaways(ours).length, 1, `h2lean sent ${JSON.stringify(ours)}`);
+  assert.deepStrictEqual(goaways(ours), ['GOAWAY(0,6,"frame larger than our advertised max frame size")']);
+  assert.deepStrictEqual(rsts(ours), rsts(native));
+  assert.deepStrictEqual(rsts(native), []);
 });
 
-test('fatal inbound DATA frame: one GOAWAY on each stack', async () => {
+test('fatal inbound DATA frame: one GOAWAY and no RST on each stack', async () => {
   const native = await transcript(http2, 'bad-data', null);
   const ours = await transcript(h2lean, 'bad-data', null);
   assert.deepStrictEqual(native, ['GOAWAY(0,1,"DATA: stream not opened")']);
-  // Same code, h2lean's own debug string; again no second goodbye.
-  assert.strictEqual(ours.length, 1, `h2lean sent ${JSON.stringify(ours)}`);
-  assert.deepStrictEqual(ours, ['GOAWAY(0,1,"pad larger than the DATA payload")']);
+  // Same code, h2lean's own debug string; again no second goodbye or resets.
+  assert.strictEqual(goaways(ours).length, 1, `h2lean sent ${JSON.stringify(ours)}`);
+  assert.deepStrictEqual(goaways(ours), ['GOAWAY(0,1,"pad larger than the DATA payload")']);
+  assert.deepStrictEqual(rsts(ours), rsts(native));
+  assert.deepStrictEqual(rsts(native), []);
 });
 
-test('destroy() after a graceful close() still sends a second GOAWAY', async () => {
+test('destroy() after a graceful close() still sends a second GOAWAY and N-1 RSTs', async () => {
   const native = await transcript(http2, 'plain', 'close');
   const ours = await transcript(h2lean, 'plain', 'close');
-  assert.deepStrictEqual(native, ['GOAWAY(0,0,"")', 'GOAWAY(0,8,"")']);
+  assert.deepStrictEqual(native, ['GOAWAY(0,0,"")', 'RST(1,8)', 'RST(3,8)', 'GOAWAY(0,8,"")']);
   assert.deepStrictEqual(ours, native);
 });
 
-test('destroy() after an application goaway() still sends a second GOAWAY', async () => {
+test('destroy() after an application goaway() still sends a second GOAWAY and N-1 RSTs', async () => {
   const native = await transcript(http2, 'plain', 'goaway');
   const ours = await transcript(h2lean, 'plain', 'goaway');
-  assert.deepStrictEqual(native, ['GOAWAY(0,0,"")', 'GOAWAY(0,8,"")']);
+  assert.deepStrictEqual(native, ['GOAWAY(0,0,"")', 'RST(1,8)', 'RST(3,8)', 'GOAWAY(0,8,"")']);
   assert.deepStrictEqual(ours, native);
 });
 
-test('plain destroy() sends one GOAWAY', async () => {
+test('plain destroy() sends one GOAWAY and N-1 RSTs', async () => {
   const native = await transcript(http2, 'plain', 'destroy');
   const ours = await transcript(h2lean, 'plain', 'destroy');
-  assert.deepStrictEqual(native, ['GOAWAY(0,0,"")']);
+  assert.deepStrictEqual(native, ['RST(1,0)', 'RST(3,0)', 'GOAWAY(0,0,"")']);
   assert.deepStrictEqual(ours, native);
 });
