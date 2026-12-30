@@ -3,6 +3,26 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.16] - 2026-12-30
+
+### Fixed
+- Frozen header objects carrying `[sensitiveHeaders]` are excluded from the
+  identity block caches on both client `request()` and server `respond()`. The
+  array is re-read for every block, so mutating it after the first send now
+  changes which fields carry the never-indexed `0x10` flag on the wire, as on
+  node v26.15.0; previously cached bytes replayed stale flags.
+- Non-array `[sensitiveHeaders]` now produces node's exact error:
+  `ERR_INVALID_ARG_VALUE` ("The property 'headers[http2.neverIndex]' is
+  invalid. Received ...") in `respond()` for both object and pairs-array
+  headers, and `TypeError: sensitiveHeaders.map is not a function` in client
+  `request()`, `sendTrailers()` and `pushStream()` (falsy values act as no
+  list on those paths).
+
+### Changed
+- Tests pin the inbound `sensitiveHeaders` list contents on client 1xx
+  `headers`, `trailers` and pushed `push` events differentially against node;
+  the existing implementation already matched.
+
 ## [0.27.15] - 2026-12-30
 
 ### Changed
