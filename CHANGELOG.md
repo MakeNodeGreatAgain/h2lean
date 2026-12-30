@@ -3,6 +3,38 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.14] - 2026-12-29
+
+### Changed
+- The outbound header value validator (`checked()`, one regex test per value
+  on every unfrozen / unique-value response or request field) is a
+  length-gated hybrid: values of ≤ 12 code units take the equivalent
+  `charCodeAt` scan, longer ones keep the regex test. Accepted and refused
+  values are identical (verified against the shipped `VALUE_BAD_RE` on the
+  value corpus, 40000 fuzz cases, all 256 code units and every bad-unit
+  position across the gate boundary).
+
+### Measured
+- Microbench (CPU-pinned, 6 ABBA rounds, fresh forked children,
+  control-bracketed, calibration −0.0%): `:status` 11.55 → 6.71 ns/op
+  (−41.9%), numeric content-length 12.56 → 8.00 (−36.3%), 4-unit values
+  −37.9%, 8-unit −26.1%, 12-unit −18.0%; every case above the gate inside
+  noise at −1.1…−0.3% (bench/micro/value-gate-abba.js,
+  OPTIMIZATION.md item 129). The un-gated scan was rejected: on honestly
+  measured dynamic values it loses above the ~17-unit crossover (+32.3% at
+  64 units), and the shape the compiler can constant-fold (a module-level
+  literal receiver) measures ~3× faster than any dynamic call site can
+  reach — the bench builds values flat, runtime-built and rotating across
+  variants so it never sits in that regime.
+- Gates: paired ABBA over the same tree with `lib/headers.js` swapped, 3
+  rounds per case, native arms as the drift sensor — h2lean stream 1.27 →
+  1.22 µs/req and compat 4.30 → 4.42 µs/req, both inside the native drift
+  band (native compat +1.5%), no regression visible at this scale, as
+  expected for a ~10 ns/request micro win. Client paired ABBA, same harness
+  process, only the tree swapped, 3 rounds per body: 0 B 2.9320 → 2.8928
+  µs/req (−1.3%), 16 kB upload 10.1213 → 10.1104 (−0.1%) — both inside
+  their 11-15% spreads.
+
 ## [0.27.13] - 2026-12-29
 
 ### Changed
