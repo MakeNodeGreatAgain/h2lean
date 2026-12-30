@@ -1114,9 +1114,7 @@ when the option is on — no separate wiring.
 ### 54. A graceful close with a parked response (client arrival-credit shape, now historical)
 
 **Scenario.** The server's `close()` lands while an in-flight response is parked on
-flow control because the client never reads. An audit sweep found the shape,
-recommended arming an unref'd timer in `close()`, and read it as the "kill switch"
-of node issue #66739 (fixed by PR #67114, which is about a queued request body
+flow control because the client never reads. Recommended arming an unref'd timer in `close()` and read it as the "kill switch" of node issue #66739 (fixed by PR #67114, which is about a queued request body
 blocking an early response, not about a parked answer). The sweep's first verdict
 here — "no self-close on either stack" — was wrong; the corrected measurement
 follows.
@@ -1158,7 +1156,7 @@ windows above the budget. The consumption-credit behaviour is pinned in
 **Status.** Decided — the server-side close shape above stays as documented; the
 client's former early completion is historical and disappeared with the
 consumption conversion (`tools/probe-parked-close.js` now shows both arms holding
-through the watch). The timer from the audit recommendation stays rejected (node
+through the watch). The timer stays rejected (node
 has none, and the h2lean server matches node). The ceiling question is decided
 the first way: h2lean charges the wire octets parked unread
 against the same `maxSessionMemory` budget the server enforces —
@@ -1239,11 +1237,11 @@ recorded, not closed.
 
 ## Checked non-bugs
 
-The audit sweeps also flagged shapes that measured as none. These are recorded so
+Sweeps also flagged shapes that measured as none. These are recorded so
 the same suspicion is not re-litigated; they are not divergences from node, and
 each names where the verdict comes from.
 
-**Inbound GOAWAY Last-Stream-ID parity (audit B5).** The server refuses an odd id
+**Inbound GOAWAY Last-Stream-ID parity.** The server refuses an odd id
 and accepts every even one — re-measured on a live v26.15.0 pair in one session
 (`tools/probe-goaway-last-parity.js`): last=3 → session `ERR_HTTP2_ERROR` /
 "Protocol error" and close on both stacks; last=4 → accepted and graceful on both.
@@ -1253,7 +1251,7 @@ zero by role construction (the highest odd id it processed, pinned by
 node's own client sends last=0 because the C layer substitutes the last processed
 id, which for a client is the highest promised push id.
 
-**Late DATA on a fully closed stream (audit sweep's closed-`sid` candidate).** The
+**Late DATA on a fully closed stream.** The
 sweep reported h2lean answering `GOAWAY(STREAM_CLOSED)` where node stays silent and
 credits the windows. Not reproducible on the current revision. Measured with
 `tools/probe-closed-sid-data.js`, four shapes, both arms, one session: late DATA on
@@ -1267,26 +1265,26 @@ in `_accountData` (gone → discard + credit, `_ended` in-batch → STREAM_CLOSE
 idle → PROTOCOL_ERROR, never-seen ≤ highest → discard + credit) matches node's
 measured answers branch for branch.
 
-**`_flush` inside a batch leaves `_inBatch` set (audit B3).** The interim `_flush`
+**`_flush` inside a batch leaves `_inBatch` set.** The interim `_flush`
 calls from `sendData` and `_windowUpdate` are exactly the intra-batch contour, and
 `_schedule` is gated on `_inBatch`; `_endBatch` clears the flag when the read ends.
 Verified by walking both call sites; do not "repair" the flag without a failing
 transcript.
 
-**`_wuStreams` survives an aborted read batch (audit B6).** The list holds strong
+**`_wuStreams` survives an aborted read batch.** The list holds strong
 references until the session dies as a whole; the destroy walk clears everything.
 Nothing leaks; walk-verified.
 
-**`__proto__`-named header fields (audit B7).** `request()` reads `Object.keys`, so
+**`__proto__`-named header fields.** `request()` reads `Object.keys`, so
 an assignment-created `__proto__` key is invisible on both stacks and a
 `defineProperty` key is visible on both, handled alike. Parity by construction,
 measured against node's header-string builder during the sweep.
 
-**`maxHeaderListPairs` counts client trailers (audit B8).** `_refuseHeaders` counts
+**`maxHeaderListPairs` counts client trailers.** `_refuseHeaders` counts
 every line of the block, trailers included.
 
-**Shape-cache hits re-check `maxHeaderListSize` (audit B10).** The byte-limit
+**Shape-cache hits re-check `maxHeaderListSize`.** The byte-limit
 comparison runs on every request, hit path included.
 
-**`setLocalWindowSize` after SETTINGS ACK (audit B11).** Streams opened before the
+**`setLocalWindowSize` after SETTINGS ACK.** Streams opened before the
 call keep the initial window they opened with; node does the same.

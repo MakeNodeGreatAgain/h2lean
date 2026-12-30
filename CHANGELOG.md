@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.15] - 2026-12-30
+
+### Changed
+- Comment close-out: committed comments in `lib/`, `DIVERGENCES.md` and the
+  0.26.0 / 0.25.0 CHANGELOG entries drop every reference to the repository's
+  uncommitted planning scratch and the stage codes that resolve only against
+  it. Comment-only change in `lib/`; no code, wire or API change.
+
 ## [0.27.14] - 2026-12-29
 
 ### Changed
@@ -475,7 +483,7 @@ All notable changes to this project are documented here. The format follows
 ## [0.26.0] - 2026-12-20
 ### Measured
 - The plain `'stream'` request headers are built on first use (OPTIMIZATION.md item 49's
-  continuation, audit M1). A `'stream'` handler that never reads a header pays no
+  continuation). A `'stream'` handler that never reads a header pays no
   `_toObject` build; a read builds the same object node builds eagerly, behind a forwarding
   Proxy whose visible surface is pinned in `test/lazy-stream-headers.test.js`. Measured
   paired: GET stream −11.4% cpuPerReq, ranges disjoint; compat and uploads unchanged.
@@ -488,9 +496,7 @@ All notable changes to this project are documented here. The format follows
   operator opts in. The ceiling bounds outbound staging retained while a peer stops reading;
   a larger value trades more worst-case held bytes for fewer wakeup/flush cycles on very
   large bodies. Values clamp to a floor of 16384 (one RFC 9113 max frame) so staging never
-  degenerates below a frame; a frame larger than the ceiling still gets its own buffer. This
-  turns the audit finding of a possible doubling of the staging cap from a hard-coded trade
-  into an operator knob. Default exported as `MAX_OUT_BATCH`.
+  degenerates below a frame; a frame larger than the ceiling still gets its own buffer. Default exported as `MAX_OUT_BATCH`.
 
 ## [0.24.47] - 2026-12-20
 ### Fixed

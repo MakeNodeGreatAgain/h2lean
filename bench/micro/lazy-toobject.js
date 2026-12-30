@@ -1,6 +1,5 @@
 'use strict';
-// Isolated cost of the plain-'stream' request header object (audit M1, item 49
-// continuation). The accept path builds _toObject for every request that has a
+// Isolated cost of the plain-'stream' request header object (item 49 continuation). The accept path builds _toObject for every request that has a
 // 'stream' listener, even when the handler never reads a header. Both arms here
 // run the real Http2Session.prototype._toObject and the same four-field scan
 // the accept path needs for :method/:path/content-length; only the delivery of

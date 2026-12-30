@@ -1,5 +1,5 @@
 'use strict';
-// Isolated per-DATA WU bookkeeping shape. The audit's M6 points at item 19's
+// Isolated per-DATA WU bookkeeping shape. Item 19's
 // incremental mark idea: keep the pass away from streams that do not need it.
 // On the server the pass is the _endBatch clear of _wuQueued, not a scan of all
 // streams, so the wire-identical form of that idea is a per-batch generation
