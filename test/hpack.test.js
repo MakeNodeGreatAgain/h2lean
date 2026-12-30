@@ -455,8 +455,8 @@ test('decoder: field names are interned', () => {
 // A header block that arrived whole is decoded out of the chunk it came in; one
 // that a socket read split is decoded out of the views it arrived in. The peer
 // cannot tell which was which -- the split is the socket's business, not the
-// protocol's -- so the two decoders have to agree: on the fields, and on the
-// table they leave behind.
+// protocol's -- so the two decoders have to agree: on the fields, on the table
+// they leave behind, and on the never-index flags they record.
 test('decoder: the piece decoder agrees with the contiguous one at every split', () => {
   const blocks = headerBlocks();
   for (let b = 0; b < blocks.length; b++) {
@@ -472,8 +472,18 @@ test('decoder: the piece decoder agrees with the contiguous one at every split',
 
       assert.deepStrictEqual(split, whole, `block ${b} split at ${k}`);
       assert.deepStrictEqual(live(ds), live(dw), `block ${b} split at ${k}: the tables differ`);
+      assert.deepStrictEqual(ds.neverFlags, dw.neverFlags,
+        `block ${b} split at ${k}: the never-index flags differ`);
+      assert.strictEqual(ds.neverCount, dw.neverCount,
+        `block ${b} split at ${k}: the never-index flag counts differ`);
     }
   }
+  // Agreement alone would still pass if both decoders dropped the flag. The
+  // third block has one 0001-prefixed literal ('set-cookie') before a plain one.
+  const dw = new Decoder(4096);
+  const whole = [];
+  assert.strictEqual(dw.decode(blocks[2], 0, blocks[2].length, whole), 2);
+  assert.deepStrictEqual(Array.from(dw.neverFlags.subarray(0, 2)), [1, 0]);
 });
 
 test('decoder: an empty view between two others does not stop the piece decoder', () => {

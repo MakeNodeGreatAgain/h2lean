@@ -8,7 +8,9 @@
 //     a node:http2 *server* reports for the very same requests.
 //
 // Driving the identical client twice is what makes this differential: nobody
-// hand-writes the expected header list.
+// hand-writes the expected header list. The sensitive flag in RESP_FIELDS is
+// checked through nghttp2's own `sensitiveHeaders` on the response object, so
+// dropping the never-index prefix on the wire fails the test.
 const test = require('node:test');
 const assert = require('node:assert');
 const net = require('node:net');
@@ -135,7 +137,7 @@ function drive(port, count) {
     let i = 0;
     const one = () => {
       const req = client.request(REQ_HEADERS);
-      req.on('response', (h) => got.push(h));
+      req.on('response', (h) => got.push({ ...h, sensitive: h[http2.sensitiveHeaders] }));
       req.resume();
       req.on('end', () => {
         if (++i < count) {
@@ -162,6 +164,8 @@ test('hpack encoder output is accepted by nghttp2', async () => {
     assert.strictEqual(h.server, 'h2lean/0.1');
     assert.strictEqual(h['x-long-header'], 'y'.repeat(200));
     assert.deepStrictEqual(h['set-cookie'], ['sid=abc123; Path=/; HttpOnly']);
+    assert.deepStrictEqual(h.sensitive, ['set-cookie'],
+      'nghttp2 must see the sensitive field as a never-indexed literal (RFC 7541 6.2.3)');
   }
 });
 

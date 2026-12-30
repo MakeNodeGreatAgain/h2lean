@@ -18,9 +18,11 @@
 // the case variants merge into 'x-foo' = 'xOxOxOx, OxOxOxO, xOxOxOx, OxOxOxO' and
 // 'x-foo-test' = 'test, test', and `rawTrailers` is the ten-element array of raw name/value
 // pairs in wire order. Both stacks also put the public `sensitiveHeaders` symbol on the
-// trailer map; its name is recorded and its value is not, since the names are what the compat
-// surface exposes. Upstream's `Object.getPrototypeOf(trailers) === null` assertion does
-// not hold on this binary; the measured value is pinned instead of the copied one.
+// trailer map; marking 'x-foo-test' as sensitive in the client's trailers makes its list
+// ['x-foo-test'] on both arms (node v26.15.0's internal/http2/util.js `buildNgHeaderString`
+// lowercases the marked names for the wire and `toHeaderObject` attaches the names nghttp2
+// reports, measured against a live server). Upstream's `Object.getPrototypeOf(trailers) ===
+// null` assertion does not hold on this binary; the measured value is pinned instead.
 // h2lean now merges into a plain object and exposes the raw pairs too, so both
 // arms are pinned to this one transcript.
 'use strict';
@@ -41,6 +43,7 @@ const RAW_TRAILERS = [
   'x-foo', 'xOxOxOx', 'x-foo', 'OxOxOxO', 'x-foo', 'xOxOxOx', 'x-foo', 'OxOxOxO',
   'x-foo-test', 'test, test'
 ];
+TRAILERS_SENT[http2.sensitiveHeaders] = ['x-foo-test'];
 
 function protoName(obj) {
   const proto = Object.getPrototypeOf(obj);
@@ -78,7 +81,10 @@ async function trailersArm(lib) {
       // sensitiveHeaders symbol can be recorded as separate named facts
       facts.trailers = Object.fromEntries(Object.entries(req.trailers));
       facts.trailersProto = protoName(req.trailers);
-      facts.trailersSymbols = Object.getOwnPropertySymbols(req.trailers).map(String).sort();
+      const symbols = Object.getOwnPropertySymbols(req.trailers);
+      facts.trailersSymbols = symbols.map(String).sort();
+      const sensitive = symbols.find((s) => s === http2.sensitiveHeaders);
+      facts.trailersSensitive = sensitive === undefined ? null : req.trailers[sensitive].slice();
       facts.rawTrailers = req.rawTrailers.slice();
       facts.body = data;
       res.end();
@@ -123,6 +129,7 @@ const NODE = {
   },
   trailersProto: 'Object.prototype',
   trailersSymbols: ['Symbol(sensitiveHeaders)'],
+  trailersSensitive: ['x-foo-test'],
   rawTrailers: RAW_TRAILERS,
   body: 'test\ntest',
   events: ['cli-end', 'finish']
