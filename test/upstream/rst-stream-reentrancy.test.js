@@ -15,13 +15,12 @@
 // deadline, before teardown; no ref'd timer survives. No headers are decoded,
 // so the generated `date` header is irrelevant.
 //
-// Node values pinned (read off the running v26.12.1 binary, 3/3 rounds):
+// Node values pinned (read off the running v26.15.0 binary):
 // exactly one server 'stream' event (stream 1, path '/'), no error on server,
 // session or stream, the server sends only SETTINGS(0), SETTINGS ACK, GOAWAY(0,
-// NO_ERROR, 8 octets), and the socket closes. h2lean reports four 'stream'
-// events instead (1, 3, 5 and 7), with the same three server frames, no errors
-// and the same socket close: it does not apply the lastStreamID cutoff that
-// nghttp2 applies to the HEADERS following the GOAWAY.
+// NO_ERROR, 8 octets), and the socket closes. h2lean applies the same cutoff
+// that nghttp2's session_allow_incoming_new_stream() applies to the HEADERS
+// following the GOAWAY, so both arms report the same transcript.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -147,12 +146,12 @@ test('upstream rst-stream-reentrancy: node refuses streams past GOAWAY(last=0)',
   const measured = await arm(http2);
   assert.deepStrictEqual(measured, {
     streams: ['/'], errors: [], frames: NODE_FRAMES, socketClosed: true
-  }, 'read off the running v26.12.1 binary');
+  }, 'read off the running v26.15.0 binary');
 });
 
-test('upstream rst-stream-reentrancy: h2lean opens them (KNOWN DIVERGENCE)', async () => {
+test('upstream rst-stream-reentrancy: h2lean refuses them too', async () => {
   const measured = await arm(h2lean);
   assert.deepStrictEqual(measured, {
-    streams: ['/', '/', '/', '/'], errors: [], frames: NODE_FRAMES, socketClosed: true
+    streams: ['/'], errors: [], frames: NODE_FRAMES, socketClosed: true
   });
 });

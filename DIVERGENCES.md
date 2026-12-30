@@ -428,17 +428,15 @@ of entry 21.
 
 ### 33. Wire and teardown frames
 
-**Scenario.** HEADERS after GOAWAY, a graceful `session.close()`, an oversized
-HEADERS frame with and without a prior peer GOAWAY, a destroy with pending
-writes, a file send aborted by the client and a response started in the same turn
-as a destroy. Pinned in `rst-stream-reentrancy.test.js`,
+**Scenario.** A graceful `session.close()`, an oversized HEADERS frame with and
+without a prior peer GOAWAY, a destroy with pending writes, a file send aborted
+by the client and a response started in the same turn as a destroy. Pinned in
 `session-graceful-close.test.js`, `session-cleanup-on-nghttp2-goaway.test.js`,
 `session-cleanup-on-nghttp2-goaway-after-peer-goaway.test.js`,
 `session-destroy-pending-write.test.js`,
 `respond-with-file-connection-abort.test.js` and `respond-file-errors.test.js`.
 
-**Node.** Ignores HEADERS for streams 3/5/7 after `GOAWAY(0, NO_ERROR)`; a graceful
-server close emits no `'goaway'`; an oversized HEADERS frame produces a session
+**Node.** A graceful server close emits no `'goaway'`; an oversized HEADERS frame produces a session
 `ERR_HTTP2_ERROR / "Protocol error"` and `GOAWAY(last 0, code 6)` with the 20-byte
 debug string `"too large frame size"`; after a peer GOAWAY it sends
 `GOAWAY(last 1, code 6)` with the same debug bytes. That GOAWAY verdict is stable
@@ -450,7 +448,7 @@ pending writes sends SETTINGS plus a SETTINGS ACK and raises
 `ERR_HTTP2_SESSION_ERROR` for REFUSED_STREAM; a TCP abort mid-file reports
 `ECONNRESET` on the stream.
 
-**h2lean.** Opens those three streams; a graceful close emits two GOAWAYs (code
+**h2lean.** A graceful close emits two GOAWAYs (code
 0, last 0); the oversized frame produces
 `ERR_HTTP2_SESSION_ERROR / "frame larger than our advertised max frame size"`
 with 47-byte debug bytes (the last-stream id

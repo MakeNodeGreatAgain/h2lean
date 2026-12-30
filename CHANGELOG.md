@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.19] - 2026-12-30
+
+### Fixed
+- Server sessions now ignore HEADERS that open a new stream after GOAWAY,
+  matching nghttp2's `session_allow_incoming_new_stream()` on node v26.15.0:
+  HEADERS 3/5/7 after `GOAWAY(0, NO_ERROR)` no longer open streams. The cutoff
+  sits after HPACK decode so the connection's dynamic table stays in sync.
+
 ## [0.27.18] - 2026-12-30
 
 ### Fixed
