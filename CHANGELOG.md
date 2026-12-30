@@ -3,6 +3,15 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.17] - 2026-12-30
+
+### Fixed
+- `stream.sendTrailers()` now rejects a second call in the same turn with
+  `ERR_HTTP2_TRAILERS_ALREADY_SENT`, matching node v26.15.0: node sets its
+  trailers-sent flag synchronously before deferring the local close, so the
+  same-turn guard runs before the destroyed/closed check. The flag is cleared
+  in the existing close-delivery tick, adding no tick to a response.
+
 ## [0.27.16] - 2026-12-30
 
 ### Fixed

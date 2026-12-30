@@ -34,14 +34,6 @@ const TRAILER_KEY = 'test-trailer';
 const TRAILER_VALUE = 'testing';
 const GET = { ':method': 'GET', ':path': '/', ':scheme': 'http', ':authority': 'localhost' };
 
-// The one line where the two stacks disagree, and both measured values (see the case
-// below for the reason). Folding it into `sentTwice` lets every other line be compared
-// strictly, so the divergence stays a single named gap rather than a blanket tolerance.
-const TWICE = {
-  node: 'Error/ERR_HTTP2_TRAILERS_ALREADY_SENT',
-  h2lean: 'Error/ERR_HTTP2_INVALID_STREAM'
-};
-
 // node reports a synchronous throw; the transcript records which of the three it was.
 function throwOf(fn) {
   try {
@@ -71,6 +63,10 @@ function trailersArm(lib) {
   return withTimeout(new Promise((resolve) => {
     const t = [];
     const srv = lib.createServer();
+    let serverClosed;
+    const serverDone = new Promise((r) => {
+      serverClosed = r;
+    });
     srv.on('stream', (stream) => {
       stream.on('trailers', (h) => {
         t.push(['srv-trailers', h[TRAILER_KEY]]);
@@ -82,6 +78,10 @@ function trailersArm(lib) {
       stream.on('wantTrailers', () => {
         stream.sendTrailers({ [TRAILER_KEY]: TRAILER_VALUE });
         t.push(['srv-twice', throwOf(() => stream.sendTrailers({}))]);
+      });
+      stream.on('close', () => {
+        t.push(['srv-after-close', throwOf(() => stream.sendTrailers({}))]);
+        serverClosed();
       });
     });
     listen(srv).then((port) => {
@@ -98,7 +98,7 @@ function trailersArm(lib) {
         t.push(['cli-after-close', throwOf(() => req.sendTrailers({}))]);
         client.destroy();
         srv.close();
-        resolve(t);
+        serverDone.then(() => resolve(t));
       });
       req.end('data');
     });
@@ -164,33 +164,28 @@ function lineSet(t) {
   return t.map(([k, v]) => `${k} ${v}`).sort();
 }
 
-function expectedLines(twice) {
-  return lineSet([
-    ['srv-notready', 'Error/ERR_HTTP2_TRAILERS_NOT_READY'],
-    ['cli-trailers', TRAILER_VALUE],
-    ['srv-trailers', TRAILER_VALUE],
-    ['srv-twice', twice],
-    ['body', BODY.length],
-    ['cli-after-close', 'Error/ERR_HTTP2_INVALID_STREAM']
-  ]);
-}
+const EXPECTED_LINES = lineSet([
+  ['srv-notready', 'Error/ERR_HTTP2_TRAILERS_NOT_READY'],
+  ['cli-trailers', TRAILER_VALUE],
+  ['srv-trailers', TRAILER_VALUE],
+  ['srv-twice', 'Error/ERR_HTTP2_TRAILERS_ALREADY_SENT'],
+  ['srv-after-close', 'Error/ERR_HTTP2_INVALID_STREAM'],
+  ['body', BODY.length],
+  ['cli-after-close', 'Error/ERR_HTTP2_INVALID_STREAM']
+]);
 
 test('upstream trailers: the round trip and the three sendTrailers() throws', async () => {
   const native = await trailersArm(http2);
   const ours = await trailersArm(h2lean);
-  // KNOWN DIVERGENCE, one error name on a call that both stacks refuse. node defers the
-  // trailer submit itself: `sendTrailers()` records the block and hands the bytes to
-  // `setImmediate(finishSendTrailers)` -- "Send the trailers in setImmediate so we don't do
-  // it on nghttp2 stack" (internal/http2/core.js) -- so in the turn of the first call the
-  // stream is still neither destroyed nor closed and the second call reaches the ALREADY_SENT
-  // guard. h2lean frames the trailer inside the call, which closes the stream in that same
-  // turn, so the second call meets the destroyed guard first and answers INVALID_STREAM.
-  // The guard order here is node's own (destroyed, then already-sent, then not-ready, read
-  // out of core.js in the same session); keeping node's verdict as well would mean deferring
-  // the frame by a turn, which is a TickObject on every trailer-bearing response -- that is,
-  // on every compat response. CONTRIBUTING.md §5.
-  assert.deepStrictEqual(lineSet(native), expectedLines(TWICE.node));
-  assert.deepStrictEqual(lineSet(ours), expectedLines(TWICE.h2lean));
+  // node sets kSentTrailers synchronously and submits the block in
+  // setImmediate(finishSendTrailers) -- "Send the trailers in setImmediate so we don't do
+  // it on nghttp2 stack" (internal/http2/core.js:2500-2524) -- so a second call in that
+  // turn reaches ALREADY_SENT while the stream is still neither destroyed nor closed;
+  // after 'close' the destroyed guard answers INVALID_STREAM. h2lean holds the same-turn
+  // window with a flag cleared by the close-delivery tick, no extra tick per response
+  // (OPTIMIZATION.md items 45/46).
+  assert.deepStrictEqual(lineSet(native), EXPECTED_LINES);
+  assert.deepStrictEqual(lineSet(ours), EXPECTED_LINES);
 });
 
 test('upstream no-wanttrailers-listener: an unanswered trailer block ends the stream', async () => {

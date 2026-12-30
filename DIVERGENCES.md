@@ -119,25 +119,6 @@ because node's already-destroyed session never reports the peer's echo of ours
 while h2lean is still reading it. Nothing else in any trace is forgiven; adding
 a third rule needs a reason written next to it.
 
-### 9. Which guard refuses a second `sendTrailers()` in the turn of the first
-
-node's `sendTrailers()` records the block and hands the bytes to
-`setImmediate(finishSendTrailers)` — "Send the trailers in setImmediate so we
-don't do it on nghttp2 stack" (`internal/http2/core.js`) — so inside the turn
-of the call the stream is still neither destroyed nor closed and a second call
-reaches the `ERR_HTTP2_TRAILERS_ALREADY_SENT` guard. h2lean frames the trailer
-inside the call, which ends the local half and closes the stream in that same
-turn, so the second call meets the destroyed guard first and answers
-`ERR_HTTP2_INVALID_STREAM`. Both stacks refuse the call, and the case an
-application actually reaches for — a call after `'close'`, with or without
-trailers sent — reports `ERR_HTTP2_INVALID_STREAM` on both; only the name of
-this second-call-in-one-turn differs. Closing the gap costs either one
-TickObject on every trailer-bearing response (node's compat layer asks for
-trailers on *every* response, so that is every compat response) or a
-reordering of node's own guards, which then gets the after-`'close'` case
-wrong. Pinned as two explicit expectations in `test/upstream/trailers.test.js`
-rather than folded into a general tolerance.
-
 ### 12. A refused server push: node throws on `respond()`, h2lean accepts it
 
 When the client resets a promised stream before the server's `pushStream()`
