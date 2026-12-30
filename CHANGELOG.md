@@ -2361,7 +2361,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **`options.signal` and `options.waitForTrailers` on `client.request()`** (TODO 4.3).
+- **`options.signal` and `options.waitForTrailers` on `client.request()`**.
   A `ClientHttp2Session.request()` call now accepts `options.signal`: the signal's
   `abort` listener destroys the stream with node's `AbortError` shape (`name`
   `'AbortError'`, `code` `'ABORT_ERR'`, message `'The operation was aborted'`,
@@ -2378,7 +2378,7 @@ All notable changes to this project are documented here. The format follows
   `sendTrailers()` on a stream that was not opened with `waitForTrailers`
   throws `ERR_HTTP2_TRAILERS_NOT_READY`. `test/abort-waitfortrailers.test.js`
   pins every case differentially against `node:http2`.
-- **ORIGIN (RFC 8336) and ALTSVC (RFC 7838), both directions** (TODO 4.2). A server
+- **ORIGIN (RFC 8336) and ALTSVC (RFC 7838), both directions**. A server
   session now exposes `session.altsvc(alt, originOrStream)` and `session.origin(...origins)`,
   mirroring node's `ServerHttp2Session` methods and their argument validation exactly (same
   `ERR_HTTP2_ALTSVC_INVALID_ORIGIN`, `ERR_HTTP2_ALTSVC_LENGTH`, `ERR_HTTP2_ORIGIN_LENGTH`,
@@ -2398,7 +2398,7 @@ All notable changes to this project are documented here. The format follows
   in pure JS; h2lean throws `ERR_HTTP2_ALTSVC_INVALID_ORIGIN` for that one degenerate call
   instead (documented in `lib/session.js` beside `checkAltSvc`). `test/altsvc-origin.test.js`
   pins every case differentially against `node:http2`.
-- **`session.socket` now returns node's safe socket Proxy** (TODO 4.1). Both the
+- **`session.socket` now returns node's safe socket Proxy**. Both the
   server `Http2Session` and the client `ClientHttp2Session` expose a public
   `socket` that is a `Proxy` over the session, as `node:http2` does: `setTimeout`,
   `ref`, `unref` and `destroy` are re-bound to the session, the raw-socket mutation

@@ -1,23 +1,23 @@
 // Port of node's `test/parallel/test-http2-serve-file.js` at nodejs/node SHA
 // 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a createSecureServer handler stats the path from :path, answers 404
-// for a missing path or a directory, and otherwise answers 200 and pipes a
-// fs.createReadStream into the stream. The client checks that the file arrives byte for
-// byte and that the missing path gives an empty 404.
+// Upstream scenario: a createSecureServer handler stats the path from :path,
+// answers 404 for a missing path or a directory, and otherwise answers 200 and
+// pipes a fs.createReadStream into the stream. The client checks that the file
+// arrives byte for byte and that the missing path gives an empty 404.
 //
-// Adaptations: node's fixture keys, CA and a.js fixture become the repository's generated
-// certificate pair, a loopback address with rejectUnauthorized:false and this repository's
-// package.json as the served file. mustCall/mustNotCall become recorded facts; the body is
-// compared to the bytes read from that file, so no fixture path or generated `date` header
-// enters the transcript. Both stack combinations run the same server handler and client
-// script; every client is destroyed and every server closed in a finally block.
+// Adaptations: node's fixture keys, CA and a.js fixture become the repository's
+// generated certificate pair, a loopback address with rejectUnauthorized:false
+// and this repository's package.json as the served file. mustCall/mustNotCall
+// become recorded facts; the body is compared to the bytes read from that file,
+// so no fixture path or generated `date` header enters the transcript. Both
+// stack combinations run the same server handler and client script; every
+// client is destroyed and every server closed in a finally block.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-port-serve-file.js): the existing file returns :status 200 with the exact file
-// bytes and events ['end', 'close']; the missing path returns :status 404 with an empty
-// body and the same events; no server, session or stream error is emitted.
-// h2lean agrees on every field.
+// Node values pinned (read off the running v26.12.1 binary): the existing file
+// returns :status 200 with the exact file bytes and events ['end', 'close'];
+// the missing path returns :status 404 with an empty body and the same events;
+// no server, session or stream error is emitted. h2lean agrees on every field.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

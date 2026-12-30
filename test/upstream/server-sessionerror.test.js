@@ -1,26 +1,28 @@
-// Port of node's `test/parallel/test-http2-server-sessionerror.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-sessionerror.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a server session whose socket emits an 'error' surfaces that
-// error on the session ('error') and on the server ('sessionError'), and the peer
-// receives GOAWAY with error code 2. Upstream runs two connections, one with a socket
-// error listener and one without, and checks that the client sees
-// ERR_HTTP2_SESSION_ERROR "Session closed with error code 2" (or ECONNRESET).
+// Upstream scenario: a server session whose socket emits an 'error' surfaces
+// that error on the session ('error') and on the server ('sessionError'), and
+// the peer receives GOAWAY with error code 2. Upstream runs two connections,
+// one with a socket error listener and one without, and checks that the client
+// sees ERR_HTTP2_SESSION_ERROR "Session closed with error code 2" (or
+// ECONNRESET).
 //
 // Adaptations: `--expose-internals`, `internal/http2/util`'s kSocket and
-// `internal/http2/core`'s ServerHttp2Session are not public surface API, so the socket
-// error is replaced by the surface equivalent `serverSession.destroy(new Error('test'))`.
-// That produces the same observable transcript on both stacks; the second upstream
-// case (a socket error swallowed when no session listener exists) cannot be expressed
-// without the internals and is not ported. The client is fixed to node:http2 and only
-// the server is varied. `common.mustCall`/`expectsError` become recorded facts, the
-// loopback address is explicit, every emitter has a sink, and the waits are bounded.
+// `internal/http2/core`'s ServerHttp2Session are not public surface API, so the
+// socket error is replaced by the surface equivalent `serverSession.destroy(new
+// Error('test'))`. That produces the same observable transcript on both stacks;
+// the second upstream case (a socket error swallowed when no session listener
+// exists) cannot be expressed without the internals and is not ported. The
+// client is fixed to node:http2 and only the server is varied.
+// `common.mustCall`/`expectsError` become recorded facts, the loopback address
+// is explicit, every emitter has a sink, and the waits are bounded.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-fixed-client.js):
-// the server's 'sessionError' receives { name: 'Error', message: 'test' } with a
-// destroyed session; the session emits one identical 'error' and one 'close'; the
-// client records ['goaway:2/0', 'close'] with Error/ERR_HTTP2_SESSION_ERROR
-// "Session closed with error code 2" on both the session and the request, and the
+// Node values pinned (read off the running v26.12.1 binary): the server's
+// 'sessionError' receives { name: 'Error', message: 'test' } with a destroyed
+// session; the session emits one identical 'error' and one 'close'; the client
+// records ['goaway:2/0', 'close'] with Error/ERR_HTTP2_SESSION_ERROR "Session
+// closed with error code 2" on both the session and the request, and the
 // request records ['close']. h2lean matches this transcript field for field.
 'use strict';
 const test = require('node:test');

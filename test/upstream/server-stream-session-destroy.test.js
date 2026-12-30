@@ -2,29 +2,31 @@
 // nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: inside a server stream handler the session is destroyed
-// synchronously. The handler then checks that `stream.session` has been cleared,
-// that `stream.state` is an empty object, that every stream operation throws
-// ERR_HTTP2_INVALID_STREAM ("The stream has been destroyed"), that pushStream throws
-// ERR_HTTP2_PUSH_DISABLED and that `write()` returns false and reports
-// ERR_STREAM_DESTROYED through its callback. The point is the post-destroy surface
-// of a stream whose whole session has gone away.
+// synchronously. The handler then checks that `stream.session` has been
+// cleared, that `stream.state` is an empty object, that every stream operation
+// throws ERR_HTTP2_INVALID_STREAM ("The stream has been destroyed"), that
+// pushStream throws ERR_HTTP2_PUSH_DISABLED and that `write()` returns false
+// and reports ERR_STREAM_DESTROYED through its callback. The point is the
+// post-destroy surface of a stream whose whole session has gone away.
 //
-// Adaptations: `common`, `common.mustCall`, `common.mustNotCall` and `common.expectsError`
-// become recorded { name, code, message } objects; `localhost` becomes a loopback port
-// and the request completes behind a bounded promise. `stream.priority()` is still
-// called so its deprecation warning is the runtime's own, not a test assertion. The
-// generated `date` header never enters the comparison. Every client, session and
-// server is torn down in a finally block with error sinks installed.
+// Adaptations: `common`, `common.mustCall`, `common.mustNotCall` and
+// `common.expectsError` become recorded { name, code, message } objects;
+// `localhost` becomes a loopback port and the request completes behind a
+// bounded promise. `stream.priority()` is still called so its deprecation
+// warning is the runtime's own, not a test assertion. The generated `date`
+// header never enters the comparison. Every client, session and server is torn
+// down in a finally block with error sinks installed.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-server-stream-
-// session-destroy.js): after destroy, `stream.session` is undefined and `stream.state`
-// is {}; additionalHeaders(), priority() and respond() throw Error/ERR_HTTP2_INVALID_STREAM
-// "The stream has been destroyed"; pushStream() throws Error/ERR_HTTP2_PUSH_DISABLED
-// "HTTP/2 client has disabled push streams"; write() returns false and its callback
-// receives Error/ERR_STREAM_WRITE_AFTER_END "write after end". Upstream's
-// ERR_STREAM_DESTROYED wording for the callback is stale on this binary: the live
-// measurement is ERR_STREAM_WRITE_AFTER_END on both v26.12.1 and h2lean, so that is
-// the value pinned here. No error event is emitted on either side.
+// Node values pinned (read off the running v26.12.1 binary session-destroy.js):
+// after destroy, `stream.session` is undefined and `stream.state` is {};
+// additionalHeaders(), priority() and respond() throw
+// Error/ERR_HTTP2_INVALID_STREAM "The stream has been destroyed"; pushStream()
+// throws Error/ERR_HTTP2_PUSH_DISABLED "HTTP/2 client has disabled push
+// streams"; write() returns false and its callback receives
+// Error/ERR_STREAM_WRITE_AFTER_END "write after end". Upstream's
+// ERR_STREAM_DESTROYED wording for the callback is stale on this binary: the
+// live measurement is ERR_STREAM_WRITE_AFTER_END on both v26.12.1 and h2lean,
+// so that is the value pinned here. No error event is emitted on either side.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

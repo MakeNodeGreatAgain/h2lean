@@ -115,9 +115,9 @@ const CASES = [
   // unlike a name with an illegal character in it, which only costs the field
   ['upper-case field name', Buffer.concat([GOOD, lit('Accept', '*/*')]), 'rst'],
   ['field name with a space', Buffer.concat([GOOD, lit('bad name', 'x')]), 'serve'],
-  // The same rule for the VALUE: a character that may not appear in a field value
-  // costs the field, and the stream lives. Measured on node, character by character
-  // (out/probe-value-matrix.js): every control character but HTAB, and DEL.
+  // The same rule for the VALUE: a character that may not appear in a field
+  // value costs the field, and the stream lives. Measured on node, character by
+  // character: every control character but HTAB, and DEL.
   ['field value with a CR', Buffer.concat([GOOD, lit('x-a', '1\rb')]), 'serve'],
   ['field value with a NUL', Buffer.concat([GOOD, lit('x-a', '1\u0000b')]), 'serve'],
   ['field value with a DEL', Buffer.concat([GOOD, lit('x-a', '1\u007fb')]), 'serve'],
@@ -464,16 +464,17 @@ test('a trailer block may not contain pseudo-headers', async () => {
   assert.deepStrictEqual(reached, ['stream'], "no 'trailers' event for a bad block");
 });
 
-// A refused request is not a 'frameError'. node's onFrameError is the SEND-error path --
-// core.js:675 says "Called by the native layer when an error has occurred sending a
-// frame. This should be exceedingly rare." -- and it emits (type, code, id). Measured on
-// a live node v26.12.1 server for the four refusals below (out/probe-frameerror.js): no
-// 'frameError' on the stream or on the session in any of them, RST_STREAM(PROTOCOL_ERROR)
-// on the wire, and ERR_HTTP2_STREAM_ERROR on the stream where a stream object exists at
-// all. lib/server/Http2ServerSession.js _streamError used to emit one on the session with the id and the
-// code swapped and DATA hardcoded as the type; the outbound refusals (_refuseSend, the
-// PUSH_PROMISE bound) are the ones that own this event, and test/outbound-bound.test.js
-// pins their (type, code, id) order.
+// A refused request is not a 'frameError'. node's onFrameError is the
+// SEND-error path -- core.js:675 says "Called by the native layer when an error
+// has occurred sending a frame. This should be exceedingly rare." -- and it
+// emits (type, code, id). Measured on a live node v26.12.1 server for the four
+// refusals below: no 'frameError' on the stream or on the session in any of
+// them, RST_STREAM(PROTOCOL_ERROR) on the wire, and ERR_HTTP2_STREAM_ERROR on
+// the stream where a stream object exists at all.
+// lib/server/Http2ServerSession.js _streamError used to emit one on the session
+// with the id and the code swapped and DATA hardcoded as the type; the outbound
+// refusals (_refuseSend, the PUSH_PROMISE bound) are the ones that own this
+// event, and test/outbound-bound.test.js pins their (type, code, id) order.
 const REFUSALS = [
   ['a trailer block carrying a pseudo-header', [
     frame(f.HEADERS, f.F_END_HEADERS, 1, GOOD),

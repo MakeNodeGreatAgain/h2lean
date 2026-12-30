@@ -1,16 +1,17 @@
-// Port of node's `test/parallel/test-http2-request-response-proto.js`
-// at nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-request-response-proto.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: create objects whose prototype is Http2ServerRequest.prototype
-// / Http2ServerResponse.prototype and assert that `instanceof` accepts them. The
-// point is that the two compat classes are real exported constructors with
-// usable prototypes, not that a server has to be running.
+// Upstream scenario: create objects whose prototype is
+// Http2ServerRequest.prototype / Http2ServerResponse.prototype and assert that
+// `instanceof` accepts them. The point is that the two compat classes are real
+// exported constructors with usable prototypes, not that a server has to be
+// running.
 //
-// Adaptations: `common` and `common.hasCrypto` are not portable and are dropped;
-// the assertion is expressed as recorded facts for both stacks. A second case
-// checks the objects a live server actually hands to a `request` handler, since
-// both stacks claim the same compat surface there. No generated `date` header
-// is part of the comparison. The probe is out/probe-upstream-ten.js (mode proto).
+// Adaptations: `common` and `common.hasCrypto` are not portable and are
+// dropped; the assertion is expressed as recorded facts for both stacks. A
+// second case checks the objects a live server actually hands to a `request`
+// handler, since both stacks claim the same compat surface there. No generated
+// `date` header is part of the comparison.
 //
 // Node values pinned (read off the running v26.12.1 binary): both exports are
 // functions named Http2ServerRequest / Http2ServerResponse, an object with that

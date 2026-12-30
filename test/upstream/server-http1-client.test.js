@@ -1,5 +1,5 @@
-// Port of node's `test/parallel/test-http2-server-http1-client.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-http1-client.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: an HTTP/1 client is pointed at an HTTP/2 server. nghttp2
 // rejects the bad client magic; the server must create a session, emit one
@@ -8,19 +8,20 @@
 //
 // Adaptations: `common`, `common.mustCall`, `common.mustNotCall`,
 // `common.hasCrypto`, the `internal/http2/util` NghttpError import and the
-// `localhost` URL are not portable surface API. The error is recorded as
-// `{ name, constructorName, code, message }`, the session 'close' is counted,
-// and the client targets a loopback port with `http.get`. A short bounded quiet
+// `localhost` URL are not portable surface API. The error is recorded as `{
+// name, constructorName, code, message }`, the session 'close' is counted, and
+// the client targets a loopback port with `http.get`. A short bounded quiet
 // window lets the session 'close' land (it arrives a tick after the 'error');
 // the client request is bounded and its socket destroyed in the finally, and
-// the server is closed with `closeServer`. Sinks stop recording before teardown.
+// the server is closed with `closeServer`. Sinks stop recording before
+// teardown.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-u-http1.js): the session emits one error, name 'Error', constructor
-// 'NghttpError', code 'ERR_HTTP2_ERROR', message 'Received bad client magic byte
-// string', followed by one session 'close'; no stream handler and no server
-// 'error' fire. The HTTP/1 client sees HPE_INVALID_CONSTANT. h2lean now emits
-// the same NghttpError (errno -903) and closes the session once.
+// Node values pinned (read off the running v26.12.1 binary): the session emits
+// one error, name 'Error', constructor 'NghttpError', code 'ERR_HTTP2_ERROR',
+// message 'Received bad client magic byte string', followed by one session
+// 'close'; no stream handler and no server 'error' fire. The HTTP/1 client sees
+// HPE_INVALID_CONSTANT. h2lean now emits the same NghttpError (errno -903) and
+// closes the session once.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

@@ -1,24 +1,26 @@
-// Port of node's `test/parallel/test-http2-timeout-large-write.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-timeout-large-write.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream's single block: a secure server writes a 3 MB buffer with `stream.write()`
-// and ends the stream, with a 500 ms timeout on both the stream and the server. The
-// client reads 500 KB at a time and then pauses for longer than the timeout before
-// resuming. Neither timeout handler may fire while data is paused: a long write must
-// keep the backing stream alive rather than look idle to the session timer.
+// Upstream's single block: a secure server writes a 3 MB buffer with
+// `stream.write()` and ends the stream, with a 500 ms timeout on both the
+// stream and the server. The client reads 500 KB at a time and then pauses for
+// longer than the timeout before resuming. Neither timeout handler may fire
+// while data is paused: a long write must keep the backing stream alive rather
+// than look idle to the session timer.
 //
 // Adaptations: `common`, `common.mustCall`, `common.mustCallAtLeast` and
-// `common.platformTimeout` are replaced by `node:test`, recorded facts and literal
-// sub-second values; the agent1 certificate pair comes from `test/fixtures-tls.js`.
-// The client is pinned to `node:http2` on both arms because the server's
-// timeout-vs-write interaction is what is under test. Every client is closed on
-// 'end', the server is closed in `finally` via `closeServer()`, and the wait is
-// bounded. No `date` header takes part in the comparison.
+// `common.platformTimeout` are replaced by `node:test`, recorded facts and
+// literal sub-second values; the agent1 certificate pair comes from
+// `test/fixtures-tls.js`. The client is pinned to `node:http2` on both arms
+// because the server's timeout-vs-write interaction is what is under test.
+// Every client is closed on 'end', the server is closed in `finally` via
+// `closeServer()`, and the wait is bounded. No `date` header takes part in the
+// comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-lz-timeout.js, three rounds): 3000000 bytes received, 'end' observed,
-// no errors, zero server and stream timeouts, and no timeout while data was paused.
-// h2lean now applies node's write-in-progress guard and reports the same facts.
+// Node values pinned (read off the running v26.12.1 binary, three rounds):
+// 3000000 bytes received, 'end' observed, no errors, zero server and stream
+// timeouts, and no timeout while data was paused. h2lean now applies node's
+// write-in-progress guard and reports the same facts.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

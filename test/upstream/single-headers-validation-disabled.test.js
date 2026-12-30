@@ -1,26 +1,27 @@
-// Port of node's `test/parallel/test-http2-single-headers-validation-disabled.js` at
+// Port of node's
+// `test/parallel/test-http2-single-headers-validation-disabled.js` at
 // nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: both endpoints set strictSingleValueFields to false, so a
-// request carrying two spellings of user-agent and an array-valued referer reaches
-// the handler with every value intact in rawHeaders. The handler answers with two
-// casings of expires and an array-valued content-type, and the client checks the
-// outbound rawHeaders on the 'response' event.
+// request carrying two spellings of user-agent and an array-valued referer
+// reaches the handler with every value intact in rawHeaders. The handler
+// answers with two casings of expires and an array-valued content-type, and the
+// client checks the outbound rawHeaders on the 'response' event.
 //
 // Adaptations: common.mustCall and the hasCrypto skip are replaced by recorded
-// facts; rawHeaders are reduced to the regular (non-pseudo) pairs and the generated
-// `date` header is dropped before comparison. The order of the four pseudo pairs is
-// not pinned: node emits method/authority/scheme/path and h2lean emits
-// method/path/scheme/authority, a wire-visible difference outside this scenario's
-// asserted suffix. Both arms close their client and server in finally, keep error
-// sinks on every object and use a bounded completion wait.
+// facts; rawHeaders are reduced to the regular (non-pseudo) pairs and the
+// generated `date` header is dropped before comparison. The order of the four
+// pseudo pairs is not pinned: node emits method/authority/scheme/path and
+// h2lean emits method/path/scheme/authority, a wire-visible difference outside
+// this scenario's asserted suffix. Both arms close their client and server in
+// finally, keep error sinks on every object and use a bounded completion wait.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-upstream-batch.js): the request suffix after the eight pseudo entries is
-// user-agent/abc, user-agent/xyz, referer/qwe, referer/asd; the response's regular
-// pairs are expires/<epoch>, expires/<epoch>, content-type/a, content-type/b with
-// <epoch> the literal Thu, 01 Jan 1970 00:00:00 GMT; the status is 200. Measured
-// 3/3 rounds; h2lean agrees on every pinned fact.
+// Node values pinned (read off the running v26.12.1 binary): the request suffix
+// after the eight pseudo entries is user-agent/abc, user-agent/xyz,
+// referer/qwe, referer/asd; the response's regular pairs are expires/<epoch>,
+// expires/<epoch>, content-type/a, content-type/b with <epoch> the literal Thu,
+// 01 Jan 1970 00:00:00 GMT; the status is 200. Measured 3/3 rounds; h2lean
+// agrees on every pinned fact.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

@@ -1,5 +1,5 @@
-// Port of node's `test/parallel/test-http2-too-many-streams.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-too-many-streams.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a server advertises maxConcurrentStreams: 1, then three
 // requests are issued (two together, a third after the first closes). The
@@ -7,8 +7,8 @@
 // the client submits more than one; every request is eventually answered with
 // "ok". The countdown in upstream is replaced by the number of observed closes.
 //
-// Adaptations: `common`, `common.mustCall` and the `common/countdown` helper are
-// replaced by recorded facts; `localhost` becomes a loopback port and no
+// Adaptations: `common`, `common.mustCall` and the `common/countdown` helper
+// are replaced by recorded facts; `localhost` becomes a loopback port and no
 // certificate fixture is needed for h2c. Both arms run the same script. Only
 // stable observables are recorded: the advertised setting, server stream ids,
 // the maximum number of simultaneously open handler calls, response statuses,
@@ -19,12 +19,11 @@
 // finally block. The generated `date` header is not part of the comparison:
 // only :status and the body are read.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-port-limits.js): the peer advertises maxConcurrentStreams 1, only
-// three streams are ever opened, with ids 1, 3 and 5, the maximum concurrent
-// count in the handler is exactly 1, all three responses are 200 with body
-// "ok", and no session error is reported. h2lean reports the same facts in
-// five of five rounds.
+// Node values pinned (read off the running v26.12.1 binary): the peer
+// advertises maxConcurrentStreams 1, only three streams are ever opened, with
+// ids 1, 3 and 5, the maximum concurrent count in the handler is exactly 1, all
+// three responses are 200 with body "ok", and no session error is reported.
+// h2lean reports the same facts in five of five rounds.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

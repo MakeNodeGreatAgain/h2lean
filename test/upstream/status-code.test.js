@@ -2,20 +2,20 @@
 // 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: one server session answers seven concurrent requests, each
-// with a different legal :status value from 200 through 500. Every client request
-// must observe exactly the status the handler chose, and the session must stay up
-// until all seven responses have been read.
+// with a different legal :status value from 200 through 500. Every client
+// request must observe exactly the status the handler chose, and the session
+// must stay up until all seven responses have been read.
 //
-// Adaptations: common.mustCall, its Countdown-style close and the hasCrypto skip are
-// replaced by a recorded status array and bounded per-request waits. Both arms run
-// the same seven-request script; error sinks stay on the server, client and every
-// request, the client is destroyed and the server closed in finally, and the
-// generated `date` header is excluded from the recorded headers.
+// Adaptations: common.mustCall, its Countdown-style close and the hasCrypto
+// skip are replaced by a recorded status array and bounded per-request waits.
+// Both arms run the same seven-request script; error sinks stay on the server,
+// client and every request, the client is destroyed and the server closed in
+// finally, and the generated `date` header is excluded from the recorded
+// headers.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-upstream-batch.js): the observed statuses, in request order, are
-// [200, 202, 300, 400, 404, 451, 500] with no errors emitted. Measured 3/3 rounds;
-// h2lean agrees on every fact.
+// Node values pinned (read off the running v26.12.1 binary): the observed
+// statuses, in request order, are [200, 202, 300, 400, 404, 451, 500] with no
+// errors emitted. Measured 3/3 rounds; h2lean agrees on every fact.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

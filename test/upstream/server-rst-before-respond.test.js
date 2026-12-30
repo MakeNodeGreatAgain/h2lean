@@ -1,28 +1,31 @@
-// Port of node's `test/parallel/test-http2-server-rst-before-respond.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-rst-before-respond.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a server's 'stream' handler closes the stream before responding,
-// then calls additionalHeaders() and expects ERR_HTTP2_INVALID_STREAM; the client is
-// expected to see no informational or final headers, ERR_HTTP2_STREAM_ABORTED on the
-// request and rstCode NGHTTP2_NO_ERROR on 'close'.
+// Upstream scenario: a server's 'stream' handler closes the stream before
+// responding, then calls additionalHeaders() and expects
+// ERR_HTTP2_INVALID_STREAM; the client is expected to see no informational or
+// final headers, ERR_HTTP2_STREAM_ABORTED on the request and rstCode
+// NGHTTP2_NO_ERROR on 'close'.
 //
-// Adaptations: `common.mustCall`/`mustNotCall` and `common.hasCrypto` are replaced by
-// recorded facts; the scenario runs over h2c on a loopback port. The client is fixed to
-// node:http2 and only the server is varied, because the question is what a server that
-// closes before responding puts on the wire. The value returned by additionalHeaders()
-// is recorded as its type, not as an object graph. Both stacks are torn down in a
-// finally block and the one wait is behind a bounded timer. The generated `date`
-// header is never part of the comparison.
+// Adaptations: `common.mustCall`/`mustNotCall` and `common.hasCrypto` are
+// replaced by recorded facts; the scenario runs over h2c on a loopback port.
+// The client is fixed to node:http2 and only the server is varied, because the
+// question is what a server that closes before responding puts on the wire. The
+// value returned by additionalHeaders() is recorded as its type, not as an
+// object graph. Both stacks are torn down in a finally block and the one wait
+// is behind a bounded timer. The generated `date` header is never part of the
+// comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-upstream-
-// batch7.js and out/probe-pair-check.js): additionalHeaders() on the live stream
-// returns undefined and sends nothing the client surfaces; the same call after close
-// throws Error/ERR_HTTP2_INVALID_STREAM "The stream has been destroyed". The client
-// records ['end', 'close'], no 'headers', 'information', 'response' or error event, and
-// rstCode 0. The originating stream's 'aborted' event is a race with the peer's reset
-// and is not pinned. h2lean agrees on the after-close throw, the client transcript and
-// the rstCode; its additionalHeaders() still returns an object where node returns
-// undefined, which is the one difference recorded below.
+// Node values pinned (read off the running v26.12.1 binary batch7.js):
+// additionalHeaders() on the live stream returns undefined and sends nothing
+// the client surfaces; the same call after close throws
+// Error/ERR_HTTP2_INVALID_STREAM "The stream has been destroyed". The client
+// records ['end', 'close'], no 'headers', 'information', 'response' or error
+// event, and rstCode 0. The originating stream's 'aborted' event is a race with
+// the peer's reset and is not pinned. h2lean agrees on the after-close throw,
+// the client transcript and the rstCode; its additionalHeaders() still returns
+// an object where node returns undefined, which is the one difference recorded
+// below.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

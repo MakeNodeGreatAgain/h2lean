@@ -12,9 +12,9 @@
 // Adaptations: `common`, `common.hasCrypto`, `common.mustCall` and node's
 // fixture key/certificate reader are replaced by recorded facts and the
 // repository's generated certificate pair; the `servername: 'agent2'` fixture
-// name becomes 'localhost', which matches the generated certificate's SAN.
-// The countdown in the client's 'data' callback is replaced by a bounded poll
-// that settles when all ten streams have been destroyed. The write loop skips
+// name becomes 'localhost', which matches the generated certificate's SAN. The
+// countdown in the client's 'data' callback is replaced by a bounded poll that
+// settles when all ten streams have been destroyed. The write loop skips
 // destroyed streams so teardown is explicit. Both arms run the same script
 // against their own server and client; every client is destroyed and every
 // server closed in a finally block, and all error channels are sinks. The
@@ -22,12 +22,11 @@
 // LIMITATION: the exact number of rewrite iterations is a scheduling property
 // (measured 10 on node, 14 on h2lean) and is deliberately not pinned.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-api-multistream-destroy-on-read-tls.js, repeated three times): the
-// server sees the paths /a through /j exactly once each, the client receives a
-// first DATA chunk on all ten streams and destroys all ten, and no client,
-// stream, session or server error events occur. h2lean produced the same paths,
-// counts and empty error lists on all three runs.
+// Node values pinned (read off the running v26.12.1 binary, repeated three
+// times): the server sees the paths /a through /j exactly once each, the client
+// receives a first DATA chunk on all ten streams and destroys all ten, and no
+// client, stream, session or server error events occur. h2lean produced the
+// same paths, counts and empty error lists on all three runs.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

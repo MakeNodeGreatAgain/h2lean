@@ -1,25 +1,27 @@
-// Port of node's `test/parallel/test-http2-socket-proxy-destroy.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-socket-proxy-destroy.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: on a client session, socket.destroy() must not throw (it used
-// to raise ERR_HTTP2_NO_SOCKET_MANIPULATION); it destroys the session immediately,
-// leaves the client destroyed, clears session.socket by the time 'close' fires, and a
-// stale proxy reference may be destroyed again without throwing. A second client
-// repeats the call with an Error('boom') and must report that message on 'error'.
+// Upstream scenario: on a client session, socket.destroy() must not throw (it
+// used to raise ERR_HTTP2_NO_SOCKET_MANIPULATION); it destroys the session
+// immediately, leaves the client destroyed, clears session.socket by the time
+// 'close' fires, and a stale proxy reference may be destroyed again without
+// throwing. A second client repeats the call with an Error('boom') and must
+// report that message on 'error'.
 //
-// Adaptations: common.mustCall/mustNotCall and Countdown are replaced by recorded
-// facts, the hasCrypto skip is unnecessary, and the server is always native so only
-// the client under test varies. Each awaited close is behind a bounded deadline,
-// error sinks stay on both clients and on the server, and every client is destroyed
-// with the server closed in finally. Because node 20/22 reject a read of
-// socket.destroy, the case is gated with SOCKET_DESTROY_ROUTED from node-version.js.
+// Adaptations: common.mustCall/mustNotCall and Countdown are replaced by
+// recorded facts, the hasCrypto skip is unnecessary, and the server is always
+// native so only the client under test varies. Each awaited close is behind a
+// bounded deadline, error sinks stay on both clients and on the server, and
+// every client is destroyed with the server closed in finally. Because node
+// 20/22 reject a read of socket.destroy, the case is gated with
+// SOCKET_DESTROY_ROUTED from node-version.js.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-upstream-batch.js): in both the plain and the error case the proxy is
-// present, destroy() does not throw, client.destroyed is true immediately,
-// session.socket is undefined after 'close', the stale destroy does not throw, and
-// the error case reports the message 'boom' and no other errors. Measured 3/3 rounds;
-// h2lean now matches every fact, including session.socket after close.
+// Node values pinned (read off the running v26.12.1 binary): in both the plain
+// and the error case the proxy is present, destroy() does not throw,
+// client.destroyed is true immediately, session.socket is undefined after
+// 'close', the stale destroy does not throw, and the error case reports the
+// message 'boom' and no other errors. Measured 3/3 rounds; h2lean now matches
+// every fact, including session.socket after close.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

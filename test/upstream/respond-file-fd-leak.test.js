@@ -10,21 +10,21 @@
 // on memory accounting or a process-wide file-descriptor limit.
 //
 // Adaptations: `common.mustCall`, expectsError and fixtures/ are replaced by
-// recorded facts and a generated file; `localhost` becomes a loopback port.
-// The fs.close instrumentation is installed around each arm and restored in
+// recorded facts and a generated file; `localhost` becomes a loopback port. The
+// fs.close instrumentation is installed around each arm and restored in
 // finally, so it cannot leak into another test. Each request wait is bounded,
 // clients are destroyed and servers closed in finally, and error sinks are
 // installed on both sides. Generated `date` headers never appear in a failed
 // response and are not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-respond-file.js): the stream error is TypeError/
-// ERR_HTTP2_INVALID_PSEUDOHEADER '":method" is an invalid pseudoheader or is
-// used incorrectly'; the client error is Error/ERR_HTTP2_STREAM_ERROR
-// "Stream closed with error code NGHTTP2_INTERNAL_ERROR"; fs.close is called
-// exactly once per failed response (one call for one request, 40 for 40), with
-// 40 ERR_HTTP2_INVALID_PSEUDOHEADER stream errors and no session errors in the
-// repeat case. h2lean recorded the same facts in the same session.
+// Node values pinned (read off the running v26.12.1 binary): the stream error
+// is TypeError/ ERR_HTTP2_INVALID_PSEUDOHEADER '":method" is an invalid
+// pseudoheader or is used incorrectly'; the client error is
+// Error/ERR_HTTP2_STREAM_ERROR "Stream closed with error code
+// NGHTTP2_INTERNAL_ERROR"; fs.close is called exactly once per failed response
+// (one call for one request, 40 for 40), with 40 ERR_HTTP2_INVALID_PSEUDOHEADER
+// stream errors and no session errors in the repeat case. h2lean recorded the
+// same facts in the same session.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

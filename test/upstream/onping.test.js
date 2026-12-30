@@ -9,21 +9,20 @@
 // directions and the payload seen by each 'ping' listener and each callback.
 //
 // Adaptations: `common.hasCrypto`, `common.mustCall` and the assertion inside
-// each callback become recorded facts; the request's end/close is awaited behind
-// a bounded guard that resolves once every listener and callback has fired,
-// instead of a countdown that closes the server from inside 'close'. Both arms
-// use an h2c server and client with loopback addresses from listen(). Every
-// client is destroyed and every server closed in a finally block and all errors
-// are recorded, so no late 'error' event can escape the test body. The generated
-// `date` header is not part of the comparison.
+// each callback become recorded facts; the request's end/close is awaited
+// behind a bounded guard that resolves once every listener and callback has
+// fired, instead of a countdown that closes the server from inside 'close'.
+// Both arms use an h2c server and client with loopback addresses from listen().
+// Every client is destroyed and every server closed in a finally block and all
+// errors are recorded, so no late 'error' event can escape the test body. The
+// generated `date` header is not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-api-onping.js): both 'ping' listeners and both ping callbacks see
-// the payload 0102030405060708; each callback receives err null, a number
-// duration and the same eight bytes; ping() returns true on both sides; the
-// response is status 200 with body "ok" and exactly one stream close. No error
-// events were observed; the order of the two PING directions is a race and is
-// deliberately not pinned.
+// Node values pinned (read off the running v26.12.1 binary): both 'ping'
+// listeners and both ping callbacks see the payload 0102030405060708; each
+// callback receives err null, a number duration and the same eight bytes;
+// ping() returns true on both sides; the response is status 200 with body "ok"
+// and exactly one stream close. No error events were observed; the order of the
+// two PING directions is a race and is deliberately not pinned.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

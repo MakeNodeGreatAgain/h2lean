@@ -1,12 +1,13 @@
-// CVE-2019-9511 (GHSA-89fc-749h-w2fj): a peer that credits one octet at a time makes
-// a large answer leave as 1-byte DATA frames, one wake and one flush each. Measured on
-// live node v26.15.0 and h2lean: 100 WINDOW_UPDATE(+1) -> 101 DATA frames of one
-// octet, no GOAWAY or RST on either stack (out/probe-window-tickle.js). nghttp2's
-// nghttp2_session_next_data_read is min(window, maxFrameSize) with no lower floor,
-// and RFC 9113 5.2.1/6.9 do not require one, so h2lean deliberately differs:
-// sub-half-frame credit is accumulated and wakes at the next shared-clock expiry.
-// These tests pin the two halves of that decision: the burst cannot buy 100 wakes,
-// and a peer with a small but honest window still gets every octet without a stall.
+// CVE-2019-9511 (GHSA-89fc-749h-w2fj): a peer that credits one octet at a time
+// makes a large answer leave as 1-byte DATA frames, one wake and one flush
+// each. Measured on live node v26.15.0 and h2lean: 100 WINDOW_UPDATE(+1) -> 101
+// DATA frames of one octet, no GOAWAY or RST on either stack. nghttp2's
+// nghttp2_session_next_data_read is min(window, maxFrameSize) with no lower
+// floor, and RFC 9113 5.2.1/6.9 do not require one, so h2lean deliberately
+// differs: sub-half-frame credit is accumulated and wakes at the next
+// shared-clock expiry. These tests pin the two halves of that decision: the
+// burst cannot buy 100 wakes, and a peer with a small but honest window still
+// gets every octet without a stall.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

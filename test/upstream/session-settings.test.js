@@ -2,40 +2,42 @@
 // 3e797cbda2d80e88255d9a0b69d4c415dfe7617a (the `session-settings` scenario).
 //
 // Upstream scenario: server and client exchange custom settings (server 1244,
-// client 55 and 155); both inspect `localSettings` and `remoteSettings` on their
-// streams, check that the getter returns the same cached object on a second read,
-// and check `client.pendingSettingsAck`. The server sends a maxConcurrentStreams
-// update, so the client's `remoteSettings` event fires twice. The last block runs
-// synchronous validation of every named setting's range, of custom-setting ids
-// and values, and of non-boolean `enablePush` values.
+// client 55 and 155); both inspect `localSettings` and `remoteSettings` on
+// their streams, check that the getter returns the same cached object on a
+// second read, and check `client.pendingSettingsAck`. The server sends a
+// maxConcurrentStreams update, so the client's `remoteSettings` event fires
+// twice. The last block runs synchronous validation of every named setting's
+// range, of custom-setting ids and values, and of non-boolean `enablePush`
+// values.
 //
-// Adaptations: `common.mustCall` becomes recorded facts behind a bounded promise;
-// `localhost` becomes a loopback port; throws are captured as { name, code,
-// message } objects. Upstream reads the client state on the stream's 'ready'
-// event; the request is therefore made while the session is still connecting on
-// both stacks, so the listener is in place before the id is assigned, and the
-// pendingSettingsAck read there is pinned alongside the one at 'connect'. The
-// two initialWindowSize range cases above 2^31-1 are gated with
-// `INITIAL_WINDOW_CEILING_2_31` from test/node-version.js: below 26 the native
-// binary accepts the value in JS and then CHECK-fails when submitting it, so
-// driving that case would abort the process rather than produce a throw. h2lean's
-// own expectation is unchanged by the gate. Every client is destroyed and the
-// server closed in a finally block; error sinks are installed and the one long
-// await is bounded. The generated `date` header is not part of the comparison.
+// Adaptations: `common.mustCall` becomes recorded facts behind a bounded
+// promise; `localhost` becomes a loopback port; throws are captured as { name,
+// code, message } objects. Upstream reads the client state on the stream's
+// 'ready' event; the request is therefore made while the session is still
+// connecting on both stacks, so the listener is in place before the id is
+// assigned, and the pendingSettingsAck read there is pinned alongside the one
+// at 'connect'. The two initialWindowSize range cases above 2^31-1 are gated
+// with `INITIAL_WINDOW_CEILING_2_31` from test/node-version.js: below 26 the
+// native binary accepts the value in JS and then CHECK-fails when submitting
+// it, so driving that case would abort the process rather than produce a throw.
+// h2lean's own expectation is unchanged by the gate. Every client is destroyed
+// and the server closed in a finally block; error sinks are installed and the
+// one long await is bounded. The generated `date` header is not part of the
+// comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-session-settings.js): on both ends every field of localSettings and
-// remoteSettings has the type object/boolean/number as appropriate; the server's
-// local customSettings is {1244:456} and its remote one {55:12}; the client's
-// first localSettings event carries enablePush false, initialWindowSize 123456,
-// maxFrameSize 16384 and customSettings[55] 12; its two remoteSettings events
-// carry maxConcurrentStreams 4294967295 then 2; two localSettings events reach
-// the client in total; pendingSettingsAck is true at 'connect' and at the
-// request's 'ready' (id 1), which node emits after the deferred kInit; the
-// cached settings objects compare identical on repeat reads. All
-// twelve named range errors are RangeError/ERR_HTTP2_INVALID_SETTING_VALUE with
-// messages naming the setting and value; the three custom-setting errors name
-// "customSettings:id" or "customSettings:value"; the seven enablePush errors are
+// Node values pinned (read off the running v26.12.1 binary): on both ends every
+// field of localSettings and remoteSettings has the type object/boolean/number
+// as appropriate; the server's local customSettings is {1244:456} and its
+// remote one {55:12}; the client's first localSettings event carries enablePush
+// false, initialWindowSize 123456, maxFrameSize 16384 and customSettings[55]
+// 12; its two remoteSettings events carry maxConcurrentStreams 4294967295 then
+// 2; two localSettings events reach the client in total; pendingSettingsAck is
+// true at 'connect' and at the request's 'ready' (id 1), which node emits after
+// the deferred kInit; the cached settings objects compare identical on repeat
+// reads. All twelve named range errors are
+// RangeError/ERR_HTTP2_INVALID_SETTING_VALUE with messages naming the setting
+// and value; the three custom-setting errors name "customSettings:id" or
+// "customSettings:value"; the seven enablePush errors are
 // TypeError/ERR_HTTP2_INVALID_SETTING_VALUE. h2lean agrees on all of those; it
 // reports its server snapshot with the maxConcurrentStreams update already
 // applied (2) where node still reports 4294967295 at the stream's first read —

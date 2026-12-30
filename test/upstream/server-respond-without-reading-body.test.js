@@ -1,5 +1,6 @@
-// Port of node's `test/parallel/test-http2-server-respond-without-reading-body.js`
-// at nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's
+// `test/parallel/test-http2-server-respond-without-reading-body.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a server finishes and ends its response without ever
 // reading the request body. The server-side auto-drain pulls the body off the
@@ -8,19 +9,19 @@
 // 'close'. The client must receive the response body normally.
 //
 // Adaptations: `common`, `common.mustCall`, `common.mustNotCall`,
-// `common.hasCrypto` and the HTTP/1-style URL are replaced by recorded facts on a
-// loopback port. The private `_readableState.endEmitted` assertion is not pinned;
-// the public 'end' event is the observable fact. The client is fixed to
+// `common.hasCrypto` and the HTTP/1-style URL are replaced by recorded facts on
+// a loopback port. The private `_readableState.endEmitted` assertion is not
+// pinned; the public 'end' event is the observable fact. The client is fixed to
 // node:http2 and the server implementation is varied; the request await is
 // behind a bounded guard, sinks stop recording before teardown, the client is
 // destroyed and the server closed in a finally. The generated `date` header is
 // not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-u-nobodyread.js): with a 16 KiB POST body the server stream emits
-// exactly ['end', 'close'], the close state is aborted false / destroyed true,
-// no error is emitted anywhere, and the client reads body 'ok'. h2lean pins the
-// same surface facts; only its private `_readableState` is absent.
+// Node values pinned (read off the running v26.12.1 binary): with a 16 KiB POST
+// body the server stream emits exactly ['end', 'close'], the close state is
+// aborted false / destroyed true, no error is emitted anywhere, and the client
+// reads body 'ok'. h2lean pins the same surface facts; only its private
+// `_readableState` is absent.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

@@ -1,12 +1,13 @@
-// Http2Session.prototype.setLocalWindowSize is shared by the server and client halves in
-// node (internal/http2/core.js:1442-1452): it checks destroyed, runs validateInt32 and
-// returns undefined. The client half is pinned in test/upstream/client-setLocalWindowSize.test.js;
-// this file pins the server half against the running node binary.
+// Http2Session.prototype.setLocalWindowSize is shared by the server and client
+// halves in node (internal/http2/core.js:1442-1452): it checks destroyed, runs
+// validateInt32 and returns undefined. The client half is pinned in
+// test/upstream/client-setLocalWindowSize.test.js; this file pins the server
+// half against the running node binary.
 //
-// Node values pinned below (read off the running v22.24.0 binary with
-// out/probe-slws-validation.js): the eight verdict objects, the undefined return on a valid
-// 2**20 setting, and the destroyed-session error. The error wording is stable across the
-// versions this repository measures against.
+// Node values pinned below (read off the running v22.24.0 binary): the eight
+// verdict objects, the undefined return on a valid 2**20 setting, and the
+// destroyed-session error. The error wording is stable across the versions this
+// repository measures against.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

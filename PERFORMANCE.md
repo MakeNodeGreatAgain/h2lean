@@ -73,7 +73,7 @@ Twelve HTTP servers answering the **same** request (a fixed header set and one o
 ## Caveats, stated plainly
 
 - Single machine, cleartext (h2c / HTTP/1.1 over loopback). TLS adds a shared record-layer cost to every arm and shifts absolute req/s; it does not change the per-request ranking.
-- h2load's threads and the servers share cores. On this host the servers did not pin a core during a run (`busy%` in `out/showcase-raw.json`, averaged over a window that includes the server's idle tail, so the live figure is higher) -- therefore **req/s here is indicative, not the throughput ceiling**. `μs/req` is read directly inside the server and is the comparison to trust; raise `--threads`/`--duration` on a quiet machine to push req/s toward saturation.
+- h2load's threads and the servers share cores. On this host the servers did not pin a core during a run (`busy%` averaged over a window that includes the server's idle tail, so the live figure is higher) -- therefore **req/s here is indicative, not the throughput ceiling**. `μs/req` is read directly inside the server and is the comparison to trust; raise `--threads`/`--duration` on a quiet machine to push req/s toward saturation.
 - This is a header-bound GET microbenchmark. It says nothing about application work, streaming bodies over slow links, HPACK churn on unique headers, or back-pressure — those are measured by `bench/matrix.sh`, which is the paired proof harness.
 - **Re-measure before quoting.** Numbers here are point-in-time on one host; per the project's own rule an unpaired before/after run cannot separate a change from noise.
 

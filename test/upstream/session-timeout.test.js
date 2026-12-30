@@ -1,28 +1,29 @@
-// Port of node's `test/parallel/test-http2-session-timeout.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-session-timeout.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: the server's idle timeout starts disabled, the first request
-// is timed, and `server.timeout` is then set to twice that duration (as a BigInt).
-// Requests keep coming; if any round trips slower than twice the configured
-// timeout the server's 'timeout' listener, which upstream makes fail unconditionally,
-// would fire. The point is that fast successive requests on one session must never
-// trip the idle timer.
+// Upstream scenario: the server's idle timeout starts disabled, the first
+// request is timed, and `server.timeout` is then set to twice that duration (as
+// a BigInt). Requests keep coming; if any round trips slower than twice the
+// configured timeout the server's 'timeout' listener, which upstream makes fail
+// unconditionally, would fire. The point is that fast successive requests on
+// one session must never trip the idle timer.
 //
-// Adaptations: upstream's open-ended recursive loop is replaced by a bounded run of
-// twelve requests and a fixed sub-second BigInt timeout (CONTRIBUTING.md §2: delays
-// at or above 1000 ms ride the shared FastTimer clock and make timing verdicts
-// flake). `common.mustCall`/`mustNotCall` become recorded facts and a bounded
-// promise; `localhost` becomes a loopback port. The server and session 'timeout'
-// listeners are recorded instead of being allowed to fail the process, so a late
-// event lands in the transcript rather than in an uncaught throw. Every client is
-// destroyed and every server closed in a finally block, with all error sinks
-// installed. The generated `date` header is not part of the comparison.
+// Adaptations: upstream's open-ended recursive loop is replaced by a bounded
+// run of twelve requests and a fixed sub-second BigInt timeout (CONTRIBUTING.md
+// §2: delays at or above 1000 ms ride the shared FastTimer clock and make
+// timing verdicts flake). `common.mustCall`/`mustNotCall` become recorded facts
+// and a bounded promise; `localhost` becomes a loopback port. The server and
+// session 'timeout' listeners are recorded instead of being allowed to fail the
+// process, so a late event lands in the transcript rather than in an uncaught
+// throw. Every client is destroyed and every server closed in a finally block,
+// with all error sinks installed. The generated `date` header is not part of
+// the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-session-timeout.js): with `server.timeout` set to 0n before listen and
-// 200n after the first response, twelve requests all returned status 200, neither
-// the server nor the session emitted 'timeout', no errors were recorded, and
-// `typeof server.timeout` stayed 'bigint'. h2lean produced the same transcript.
+// Node values pinned (read off the running v26.12.1 binary): with
+// `server.timeout` set to 0n before listen and 200n after the first response,
+// twelve requests all returned status 200, neither the server nor the session
+// emitted 'timeout', no errors were recorded, and `typeof server.timeout`
+// stayed 'bigint'. h2lean produced the same transcript.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

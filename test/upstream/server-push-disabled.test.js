@@ -1,5 +1,5 @@
-// Port of node's `test/parallel/test-http2-server-push-disabled.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-push-disabled.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a client opens a session with SETTINGS enablePush=false.
 // The server observes that setting in its remoteSettings event, reports
@@ -9,18 +9,18 @@
 //
 // Adaptations: `common`, `common.mustCall`, `common.mustNotCall`,
 // `common.hasCrypto` and the HTTP/1-style URL are replaced by recorded facts on
-// a loopback port; the throw is captured as `{ name, code, message }`. The client
-// is fixed to node:http2 because the SETTINGS option belongs to the client under
-// test and the server implementation is varied. The request await is behind a
-// bounded guard, sinks stop recording before teardown, the client is destroyed
-// and the server closed in a finally. The generated `date` header is not part of
-// the comparison.
+// a loopback port; the throw is captured as `{ name, code, message }`. The
+// client is fixed to node:http2 because the SETTINGS option belongs to the
+// client under test and the server implementation is varied. The request await
+// is behind a bounded guard, sinks stop recording before teardown, the client
+// is destroyed and the server closed in a finally. The generated `date` header
+// is not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-u-pushdisabled.js): remoteSettings carries enablePush false exactly
-// once, pushAllowed is false, one pushStream call throws Error /
-// ERR_HTTP2_PUSH_DISABLED "HTTP/2 client has disabled push streams", the client
-// records zero pushed streams and body 'test'. h2lean pins the same values.
+// Node values pinned (read off the running v26.12.1 binary): remoteSettings
+// carries enablePush false exactly once, pushAllowed is false, one pushStream
+// call throws Error / ERR_HTTP2_PUSH_DISABLED "HTTP/2 client has disabled push
+// streams", the client records zero pushed streams and body 'test'. h2lean pins
+// the same values.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

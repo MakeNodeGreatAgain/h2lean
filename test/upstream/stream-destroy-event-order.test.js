@@ -18,13 +18,12 @@
 // are installed on the session and both streams. No response headers are
 // compared, so the generated `date` header is irrelevant.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-port-destroyorder.js, five of five rounds): the transcript is
-// serverStream, reqError:ERR_HTTP2_STREAM_ERROR, reqClose,
-// reqCloseAfterError, serverError:ERR_HTTP2_STREAM_ERROR, serverClose,
-// serverCloseAfterErrorSent; the client request is already destroyed when the
-// server's error fires and req.rstCode is 2. h2lean reproduces the same
-// transcript and the same reset code.
+// Node values pinned (read off the running v26.12.1 binary, five of five
+// rounds): the transcript is serverStream, reqError:ERR_HTTP2_STREAM_ERROR,
+// reqClose, reqCloseAfterError, serverError:ERR_HTTP2_STREAM_ERROR,
+// serverClose, serverCloseAfterErrorSent; the client request is already
+// destroyed when the server's error fires and req.rstCode is 2. h2lean
+// reproduces the same transcript and the same reset code.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

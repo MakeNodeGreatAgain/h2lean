@@ -10,17 +10,16 @@
 // Adaptations: node's fixtures/elipses.txt becomes a generated file in a
 // temporary directory, common.mustCall becomes a recorded request fact and the
 // callback chain a bounded promise. `localhost` becomes a loopback port and the
-// generated `date` header is stripped from the observed response block.
-// Clients are the impl under test on both arms. Every client is destroyed,
-// every server closed and the directory removed in finally; error sinks are
-// installed on the server, stream, client and request.
+// generated `date` header is stripped from the observed response block. Clients
+// are the impl under test on both arms. Every client is destroyed, every server
+// closed and the directory removed in finally; error sinks are installed on the
+// server, stream, client and request.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-respond-file.js): the compat handler sees method GET and URL '/';
-// the client sees :status 200 and content-length equal to the file length with
-// no content-type supplied by the application, the complete file as body, and
-// 'end' and 'close', with no error events on either side. h2lean recorded the
-// same facts in the same session.
+// Node values pinned (read off the running v26.12.1 binary): the compat handler
+// sees method GET and URL '/'; the client sees :status 200 and content-length
+// equal to the file length with no content-type supplied by the application,
+// the complete file as body, and 'end' and 'close', with no error events on
+// either side. h2lean recorded the same facts in the same session.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

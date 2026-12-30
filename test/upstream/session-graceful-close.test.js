@@ -1,28 +1,29 @@
-// Port of node's `test/parallel/test-http2-session-graceful-close.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-session-graceful-close.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: on the server's request 'finish' the stream handler calls
 // `session.close()`; the client still has to read the whole response, observe a
-// GOAWAY, and finish its request with 'response', 'end' and 'close'. The point is
-// that a graceful session close stops new work without cutting off a response
-// already in flight.
+// GOAWAY, and finish its request with 'response', 'end' and 'close'. The point
+// is that a graceful session close stops new work without cutting off a
+// response already in flight.
 //
-// Adaptations: `common.mustCall`/`mustCallAtLeast` become recorded facts behind a
-// bounded promise; `localhost` becomes a loopback port; the assertions inside the
-// event callbacks become fields in a plain transcript. The GOAWAY count is pinned
-// as "at least one" — upstream's own verdict — because the exact count races
-// with which peer closes first: measured two client GOAWAY events on node and
-// one or two on h2lean depending on the peer. The ordering of the
-// server session's 'close' against the client session's 'close' is a race on both
+// Adaptations: `common.mustCall`/`mustCallAtLeast` become recorded facts behind
+// a bounded promise; `localhost` becomes a loopback port; the assertions inside
+// the event callbacks become fields in a plain transcript. The GOAWAY count is
+// pinned as "at least one" — upstream's own verdict — because the exact count
+// races with which peer closes first: measured two client GOAWAY events on node
+// and one or two on h2lean depending on the peer. The ordering of the server
+// session's 'close' against the client session's 'close' is a race on both
 // stacks and is deliberately not pinned. Every client is destroyed and every
-// server closed in a finally block; all error sinks are installed and the one long
-// await is bounded. The generated `date` header is not part of the comparison.
+// server closed in a finally block; all error sinks are installed and the one
+// long await is bounded. The generated `date` header is not part of the
+// comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-session-graceful-close.js): status 200, empty body, request events
-// ['response', 'end', 'close'], no request errors, two client-side GOAWAY events
-// with code 0 and lastStreamId 1, and the server session reaching 'close'. The
-// relative order of the two 'close' events is a race and is not pinned.
+// Node values pinned (read off the running v26.12.1 binary): status 200, empty
+// body, request events ['response', 'end', 'close'], no request errors, two
+// client-side GOAWAY events with code 0 and lastStreamId 1, and the server
+// session reaching 'close'. The relative order of the two 'close' events is a
+// race and is not pinned.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

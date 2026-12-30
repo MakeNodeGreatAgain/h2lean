@@ -1,24 +1,26 @@
-// Port of node's `test/parallel/test-http2-server-setLocalWindowSize.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-setLocalWindowSize.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: on 'session' the server lowers the local connection window to
-// 2^20 and checks the public session.state counters, while a stream answers 'ok'.
+// Upstream scenario: on 'session' the server lowers the local connection window
+// to 2^20 and checks the public session.state counters, while a stream answers
+// 'ok'.
 //
-// Adaptations: `common.mustCall` becomes recorded facts; only the three state fields
-// upstream asserts (plus nextStreamID) are copied out, since the rest of session.state
-// is implementation detail and outboundQueueSize in particular differs between the
-// two stacks. The client is fixed to node:http2 and only the server is varied. The
-// generated `date` header is left out of the response comparison, waits are bounded
-// and the client and server are torn down in a finally block.
+// Adaptations: `common.mustCall` becomes recorded facts; only the three state
+// fields upstream asserts (plus nextStreamID) are copied out, since the rest of
+// session.state is implementation detail and outboundQueueSize in particular
+// differs between the two stacks. The client is fixed to node:http2 and only
+// the server is varied. The generated `date` header is left out of the response
+// comparison, waits are bounded and the client and server are torn down in a
+// finally block.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-upstream-
-// batch7.js): before the call effectiveLocalWindowSize is 65535, localWindowSize 65535,
+// Node values pinned (read off the running v26.12.1 binary batch7.js): before
+// the call effectiveLocalWindowSize is 65535, localWindowSize 65535,
 // remoteWindowSize 65535 and nextStreamID 2; after setLocalWindowSize(2^20)
-// effectiveLocalWindowSize and localWindowSize are both 1048576 and remoteWindowSize
-// stays 65535. The upstream comment claiming localWindowSize remains 33554432 is not
-// what the running binary reports. The client sees status 200 and body 'ok'. h2lean
-// matches every pinned field; outboundQueueSize (1 -> 2 on node, 0 on h2lean) is not
-// pinned.
+// effectiveLocalWindowSize and localWindowSize are both 1048576 and
+// remoteWindowSize stays 65535. The upstream comment claiming localWindowSize
+// remains 33554432 is not what the running binary reports. The client sees
+// status 200 and body 'ok'. h2lean matches every pinned field;
+// outboundQueueSize (1 -> 2 on node, 0 on h2lean) is not pinned.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

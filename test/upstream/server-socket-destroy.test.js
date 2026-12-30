@@ -1,27 +1,31 @@
-// Port of node's `test/parallel/test-http2-server-socket-destroy.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-socket-destroy.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a server stream responds, writes a body and then destroys the
-// socket underneath its own session (upstream reaches it through the internal kSocket
-// symbol). The test requires 'close' on the socket, the stream, the session and the
-// server, plus an 'aborted' on the stream; the client tolerates ECONNRESET on both the
-// session and the request and waits for the request's 'end'. The point is that tearing
-// down the transport from inside the server handler unwinds every layer above it.
+// Upstream scenario: a server stream responds, writes a body and then destroys
+// the socket underneath its own session (upstream reaches it through the
+// internal kSocket symbol). The test requires 'close' on the socket, the
+// stream, the session and the server, plus an 'aborted' on the stream; the
+// client tolerates ECONNRESET on both the session and the request and waits for
+// the request's 'end'. The point is that tearing down the transport from inside
+// the server handler unwinds every layer above it.
 //
-// Adaptations: the internal kSocket lookup becomes the public `stream.session.socket`
-// accessor, which both stacks provide. `common.mustCall` becomes recorded event arrays;
-// `localhost` becomes a loopback port; the ECONNRESET tolerance becomes a recorded error
-// list and the 'end' wait becomes a bounded poll that also resolves on the terminal
-// 'close' events. The generated `date` header is not part of the comparison. The server,
-// its sessions and the client are torn down in a finally block with error sinks installed.
+// Adaptations: the internal kSocket lookup becomes the public
+// `stream.session.socket` accessor, which both stacks provide.
+// `common.mustCall` becomes recorded event arrays; `localhost` becomes a
+// loopback port; the ECONNRESET tolerance becomes a recorded error list and the
+// 'end' wait becomes a bounded poll that also resolves on the terminal 'close'
+// events. The generated `date` header is not part of the comparison. The
+// server, its sessions and the client are torn down in a finally block with
+// error sinks installed.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-server-socket-
-// destroy.js, five rounds): the server records 'aborted', 'close', 'session.close' and
-// 'socket.close'; the client session records 'close'; the request records 'response:200',
-// 'end' and 'close'; no error is emitted on either side and stream.rstCode is 0. The
-// upstream ECONNRESET tolerance is not needed on this binary: in five of five rounds the
-// response headers and body reached the client before the teardown, so no error appeared.
-// h2lean matched every pinned value in the same rounds.
+// Node values pinned (read off the running v26.12.1 binary destroy.js, five
+// rounds): the server records 'aborted', 'close', 'session.close' and
+// 'socket.close'; the client session records 'close'; the request records
+// 'response:200', 'end' and 'close'; no error is emitted on either side and
+// stream.rstCode is 0. The upstream ECONNRESET tolerance is not needed on this
+// binary: in five of five rounds the response headers and body reached the
+// client before the teardown, so no error appeared. h2lean matched every pinned
+// value in the same rounds.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

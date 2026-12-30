@@ -1,23 +1,25 @@
-// Port of node's `test/parallel/test-http2-compat-client-upload-reject.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a (CONTRIBUTING.md §1: the upstream file is a
-// scenario source, node's measured value is the expectation).
+// Port of node's `test/parallel/test-http2-compat-client-upload-reject.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a (CONTRIBUTING.md §1:
+// the upstream file is a scenario source, node's measured value is the
+// expectation).
 //
-// Upstream scenario: a compat server answers 400 on the next turn without reading the
-// upload; the client pipes a large file into the request, resumes the response and ends
-// only when both sessions have closed. The facts are that the whole upload can be sent
-// against a refusal, the client still sees :status 400 and 'end', and both sides close.
+// Upstream scenario: a compat server answers 400 on the next turn without
+// reading the upload; the client pipes a large file into the request, resumes
+// the response and ends only when both sessions have closed. The facts are that
+// the whole upload can be sent against a refusal, the client still sees :status
+// 400 and 'end', and both sides close.
 //
-// Adaptations: the missing person-large.jpg fixture is replaced by 32 generated 16 KiB
-// chunks piped through a Readable -- the same streamed-upload shape, without a binary in
-// this repository. common.mustCall() counters become recorded lines, the response headers
-// are reduced to :status, and the arm is bounded by a watchdog with teardown in one place.
+// Adaptations: the missing person-large.jpg fixture is replaced by 32 generated
+// 16 KiB chunks piped through a Readable -- the same streamed-upload shape,
+// without a binary in this repository. common.mustCall() counters become
+// recorded lines, the response headers are reduced to :status, and the arm is
+// bounded by a watchdog with teardown in one place.
 //
-// Node values pinned (read off the running v26.12.1 binary, scratch probes
-// out/probe-compat-upload-reject.js and out/probe-compat-upload-reject-pipe.js): the server
-// handler is called once with POST /upload, the client receives :status 400 and 'end', and
-// the client session and the server both close; no stream or session 'error' is emitted at
-// any upload size measured (64 KiB, 256 KiB, 1 MiB and the piped 512 KiB shape). h2lean
-// matched every line in the same probes.
+// Node values pinned (read off the running v26.12.1 binary): the server handler
+// is called once with POST /upload, the client receives :status 400 and 'end',
+// and the client session and the server both close; no stream or session
+// 'error' is emitted at any upload size measured (64 KiB, 256 KiB, 1 MiB and
+// the piped 512 KiB shape). h2lean matched every line in the same probes.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

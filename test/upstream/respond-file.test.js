@@ -2,10 +2,10 @@
 // 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a server answers with respondWithFile() and uses statCheck
-// to add last-modified and content-length from the stat it is handed; the client
-// checks that the statCheck saw the file's size, that both headers arrive and
-// that the body is the whole file. It is the baseline for the file-pump path:
-// the response is a normal 200 with no onError call.
+// to add last-modified and content-length from the stat it is handed; the
+// client checks that the statCheck saw the file's size, that both headers
+// arrive and that the body is the whole file. It is the baseline for the
+// file-pump path: the response is a normal 200 with no onError call.
 //
 // Adaptations: node's fixtures/elipses.txt is replaced by a generated file in a
 // per-run temporary directory, `common.mustCall` by recorded facts and the
@@ -13,18 +13,18 @@
 // from the observed response block (it is wall-clock output, not a protocol
 // value). No wall-clock value is pinned: last-modified is read from statSync of
 // the generated file in the same run. `localhost` becomes a loopback port. The
-// client is the impl under test on both arms, so the transcript is a full
-// round trip. Every client is destroyed, every server closed and the temporary
+// client is the impl under test on both arms, so the transcript is a full round
+// trip. Every client is destroyed, every server closed and the temporary
 // directory removed in finally; all error events are recorded through sinks.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-respond-file.js): statCheck is called once with (stat, headers),
-// stat.size equals the file length, stat.isFile() is true and the headers it
-// receives contain only 'content-type': 'text/plain' and ':status': 200. The
-// client sees :status 200, content-type text/plain, content-length equal to the
-// file length and a last-modified equal to stat.mtime.toUTCString(); the body is
-// the entire file and both 'end' and 'close' fire. No error event fires on
-// either side. h2lean recorded the same facts in the same session.
+// Node values pinned (read off the running v26.12.1 binary): statCheck is
+// called once with (stat, headers), stat.size equals the file length,
+// stat.isFile() is true and the headers it receives contain only
+// 'content-type': 'text/plain' and ':status': 200. The client sees :status 200,
+// content-type text/plain, content-length equal to the file length and a
+// last-modified equal to stat.mtime.toUTCString(); the body is the entire file
+// and both 'end' and 'close' fire. No error event fires on either side. h2lean
+// recorded the same facts in the same session.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

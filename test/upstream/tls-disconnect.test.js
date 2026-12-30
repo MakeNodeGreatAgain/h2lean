@@ -1,28 +1,28 @@
-// Port of node's `test/parallel/test-http2-tls-disconnect.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-tls-disconnect.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a TLS server streams a large file to h2load clients that
-// are killed after 100 ms, leaving responses mid-flight when the transport
-// goes away. There are no assertions: the regression is that the server must
-// survive abrupt disconnects and keep serving. The test is deliberately driven
-// from an external client because that path is what used to crash.
+// are killed after 100 ms, leaving responses mid-flight when the transport goes
+// away. There are no assertions: the regression is that the server must survive
+// abrupt disconnects and keep serving. The test is deliberately driven from an
+// external client because that path is what used to crash.
 //
-// Adaptations: `common`, `hasCrypto`, fixture keys and child_process are replaced
-// by generated loopback certificates (test/fixtures-tls.js), a bounded set of
-// raw TLS sockets and harness lifecycle helpers. The h2load child is replaced by
-// ten raw TLS peers that send the HTTP/2 preface, SETTINGS and a HEADERS frame
-// and destroy the socket as soon as bytes arrive. The observable facts are the
-// number of abrupt peers, session errors, and whether a fresh full client can
-// still fetch the whole one-megabyte response afterwards. All waits are bounded
-// and record HANG; sockets and the client are destroyed and the server closed
-// in finally blocks, with error sinks everywhere. Response headers are only
-// read for :status, so the generated `date` header is not compared.
+// Adaptations: `common`, `hasCrypto`, fixture keys and child_process are
+// replaced by generated loopback certificates (test/fixtures-tls.js), a bounded
+// set of raw TLS sockets and harness lifecycle helpers. The h2load child is
+// replaced by ten raw TLS peers that send the HTTP/2 preface, SETTINGS and a
+// HEADERS frame and destroy the socket as soon as bytes arrive. The observable
+// facts are the number of abrupt peers, session errors, and whether a fresh
+// full client can still fetch the whole one-megabyte response afterwards. All
+// waits are bounded and record HANG; sockets and the client are destroyed and
+// the server closed in finally blocks, with error sinks everywhere. Response
+// headers are only read for :status, so the generated `date` header is not
+// compared.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-port-tlsdisconnect.js, five of five rounds): all ten abrupt TLS
-// peers exchange bytes, no session error is reported, and the fresh request
-// completes with :status 200 and exactly 1048576 body bytes. h2lean reports the
-// same values in five of five rounds.
+// Node values pinned (read off the running v26.12.1 binary, five of five
+// rounds): all ten abrupt TLS peers exchange bytes, no session error is
+// reported, and the fresh request completes with :status 200 and exactly
+// 1048576 body bytes. h2lean reports the same values in five of five rounds.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

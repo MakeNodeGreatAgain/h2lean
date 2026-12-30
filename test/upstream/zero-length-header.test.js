@@ -1,26 +1,26 @@
-// Port of node's `test/parallel/test-http2-zero-length-header.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-zero-length-header.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream's single block: a client opens a stream with a zero-length header name
-// (`'': 'foo'`) and a header with an empty value (`bar: ''`). The server's 'stream'
-// handler inspects the delivered headers: the nameless field is dropped, `bar`
-// survives as an empty string, the object has a null prototype and carries an empty
-// `sensitiveHeaders` symbol.
+// Upstream's single block: a client opens a stream with a zero-length header
+// name (`'': 'foo'`) and a header with an empty value (`bar: ''`). The server's
+// 'stream' handler inspects the delivered headers: the nameless field is
+// dropped, `bar` survives as an empty string, the object has a null prototype
+// and carries an empty `sensitiveHeaders` symbol.
 //
-// Adaptations: `common`, `common.mustCall`, `common.hasCrypto` and the connection to
-// the named host are replaced by the harness helpers, which bind a loopback port.
-// The dynamic `:authority` is therefore `127.0.0.1:<port>` rather than upstream's
-// `localhost:<port>` and is pinned as a boolean (authority equals the bound port)
-// instead of a literal. The session is not destroyed by the handler; teardown is a
-// `finally` with `closeServer()` and `client.destroy()`, and the wait for the
-// captured headers is bounded. No response is generated, so there is no `date`
-// header in this comparison.
+// Adaptations: `common`, `common.mustCall`, `common.hasCrypto` and the
+// connection to the named host are replaced by the harness helpers, which bind
+// a loopback port. The dynamic `:authority` is therefore `127.0.0.1:<port>`
+// rather than upstream's `localhost:<port>` and is pinned as a boolean
+// (authority equals the bound port) instead of a literal. The session is not
+// destroyed by the handler; teardown is a `finally` with `closeServer()` and
+// `client.destroy()`, and the wait for the captured headers is bounded. No
+// response is generated, so there is no `date` header in this comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-upstream-assign-lz.js): keys `[':authority', ':method', ':path',
-// ':scheme', 'bar']`, `:method` GET, `:path` '/', `:scheme` http, `bar` '', a null
-// prototype, one own symbol `Symbol(sensitiveHeaders)` whose value is `[]`, and no
-// nameless field. h2lean matches every recorded field.
+// Node values pinned (read off the running v26.12.1 binary): keys
+// `[':authority', ':method', ':path', ':scheme', 'bar']`, `:method` GET,
+// `:path` '/', `:scheme` http, `bar` '', a null prototype, one own symbol
+// `Symbol(sensitiveHeaders)` whose value is `[]`, and no nameless field. h2lean
+// matches every recorded field.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

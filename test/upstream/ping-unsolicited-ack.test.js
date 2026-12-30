@@ -1,5 +1,5 @@
-// Port of node's `test/parallel/test-http2-ping-unsolicited-ack.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-ping-unsolicited-ack.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a raw TCP client speaks the HTTP/2 client preface and an
 // empty SETTINGS frame, then sends a PING frame carrying the ACK flag although
@@ -7,24 +7,25 @@
 // protocol error: its session emits ERR_HTTP2_ERROR with message "Protocol
 // error", closes without ever emitting a stream, and the peer sees a GOAWAY.
 // Upstream notes that an error on the raw client itself is timing-dependent and
-// deliberately does not assert it; this port keeps an error sink on that socket.
+// deliberately does not assert it; this port keeps an error sink on that
+// socket.
 //
 // Adaptations: `common`, `common.mustCall`, `common.mustNotCall`,
-// `common.expectsError`, `common.hasCrypto` and node's internal http2 test frame
-// builders are replaced by hand-built frame bytes and recorded facts. The
+// `common.expectsError`, `common.hasCrypto` and node's internal http2 test
+// frame builders are replaced by hand-built frame bytes and recorded facts. The
 // loopback port comes from listen(); a short gap between the SETTINGS frame and
-// the PING ACK lets each stack finish its SETTINGS ACK before the refusal, so the
-// wire transcript is deterministic on both arms. A single 250 ms settle (or an
-// earlier session close) bounds the wait, and the raw socket and server are
+// the PING ACK lets each stack finish its SETTINGS ACK before the refusal, so
+// the wire transcript is deterministic on both arms. A single 250 ms settle (or
+// an earlier session close) bounds the wait, and the raw socket and server are
 // destroyed/closed in a finally block. No `date` header takes part here: no
 // response is generated.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-fix-server-ping-ack.js): one session, zero streams, one session
-// error { name: 'Error', code: 'ERR_HTTP2_ERROR', message: 'Protocol error' },
-// one session close, no 'goaway' JS event, and the client's bytes are an empty
-// SETTINGS frame, its SETTINGS ACK, then GOAWAY(length 8, last stream 0, error 2).
-// h2lean now produces the same transcript on the same script.
+// Node values pinned (read off the running v26.12.1 binary): one session, zero
+// streams, one session error { name: 'Error', code: 'ERR_HTTP2_ERROR', message:
+// 'Protocol error' }, one session close, no 'goaway' JS event, and the client's
+// bytes are an empty SETTINGS frame, its SETTINGS ACK, then GOAWAY(length 8,
+// last stream 0, error 2). h2lean now produces the same transcript on the same
+// script.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

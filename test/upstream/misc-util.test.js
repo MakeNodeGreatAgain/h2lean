@@ -2,17 +2,17 @@
 // 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: direct unit coverage of four internal/http2/util helpers —
-// sessionName() maps the two session kinds to 'server'/'client' and anything else
-// to '<invalid>'; assertWithinRange() rejects a negative setting with
-// ERR_HTTP2_INVALID_SETTING_VALUE; assertIsObject() rejects a string, a non-Date
-// and a primitive with ERR_INVALID_ARG_TYPE while accepting an object; and
-// assertIsArray() rejects strings, objects and numbers with the same code while
-// accepting an array.
+// sessionName() maps the two session kinds to 'server'/'client' and anything
+// else to '<invalid>'; assertWithinRange() rejects a negative setting with
+// ERR_HTTP2_INVALID_SETTING_VALUE; assertIsObject() rejects a string, a
+// non-Date and a primitive with ERR_INVALID_ARG_TYPE while accepting an object;
+// and assertIsArray() rejects strings, objects and numbers with the same code
+// while accepting an array.
 //
 // Adaptations: `common`, `--expose-internals` and `internal/http2/util` are not
-// available to a drop-in library, so each helper is exercised through the public
-// path that calls it: session.type carries the session kind as a number (the
-// internal name string has no public surface), session.settings() calls
+// available to a drop-in library, so each helper is exercised through the
+// public path that calls it: session.type carries the session kind as a number
+// (the internal name string has no public surface), session.settings() calls
 // assertWithinRange and assertIsObject, and connect() option validation calls
 // assertIsObject on settings and assertIsArray on remoteCustomSettings. The
 // third argument of assertIsObject is represented by the 'customSettings'
@@ -20,20 +20,20 @@
 // assert.throws predicates so both arms compare as plain data. LIMITATIONS: the
 // '<invalid>' branch of sessionName and the Date-typed branch of assertIsObject
 // have no public caller and are not exercised; connect({ settings: 'foo' }) was
-// measured not to throw on either stack, so that upstream-shaped call carries no
-// pin. Every client is destroyed and every server closed in a finally block.
+// measured not to throw on either stack, so that upstream-shaped call carries
+// no pin. Every client is destroyed and every server closed in a finally block.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probes
-// out/probe-api-misc-util.js and out/probe-api-misc-util-type.js): a server
-// session's type is 0 and a client session's is 1; settings({ headerTableSize:
-// -1 }) throws RangeError/ERR_HTTP2_INVALID_SETTING_VALUE with message
-// 'Invalid value for setting "headerTableSize": -1' while the value 1 returns
-// true; settings('foo') and settings([]) throw TypeError/ERR_INVALID_ARG_TYPE
-// with the received string and received-Array messages; settings({ customSettings:
+// Node values pinned (read off the running v26.12.1 binary): a server session's
+// type is 0 and a client session's is 1; settings({ headerTableSize: -1 })
+// throws RangeError/ERR_HTTP2_INVALID_SETTING_VALUE with message 'Invalid value
+// for setting "headerTableSize": -1' while the value 1 returns true;
+// settings('foo') and settings([]) throw TypeError/ERR_INVALID_ARG_TYPE with
+// the received string and received-Array messages; settings({ customSettings:
 // 'foo' }) and settings({ customSettings: { 1: -1 } }) throw the instance-of-
-// Number and 'customSettings:value' messages; connect() with remoteCustomSettings
-// of 'foo', {} and 1 throws the instance-of-Array messages for those three
-// received types. No race or noise was observed in the validation results.
+// Number and 'customSettings:value' messages; connect() with
+// remoteCustomSettings of 'foo', {} and 1 throws the instance-of-Array messages
+// for those three received types. No race or noise was observed in the
+// validation results.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

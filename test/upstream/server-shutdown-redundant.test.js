@@ -1,24 +1,25 @@
-// Port of node's `test/parallel/test-http2-server-shutdown-redundant.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-shutdown-redundant.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a server stream calls goaway(1) and then goaway(2) while the
-// session is alive; a third goaway(3) from the session's 'close' handler must throw
-// ERR_HTTP2_INVALID_SESSION. The client is expected to see one GOAWAY, a
-// ERR_HTTP2_SESSION_ERROR on both session and request, and no response body.
+// Upstream scenario: a server stream calls goaway(1) and then goaway(2) while
+// the session is alive; a third goaway(3) from the session's 'close' handler
+// must throw ERR_HTTP2_INVALID_SESSION. The client is expected to see one
+// GOAWAY, a ERR_HTTP2_SESSION_ERROR on both session and request, and no
+// response body.
 //
-// Adaptations: `common.mustCall`/`expectsError` become recorded facts; the client is
-// fixed to node:http2 and only the server is varied; the return value of each goaway()
-// is recorded as its type rather than as an object graph. The wait is bounded and the
-// client and server are torn down in a finally block. The generated `date` header is
-// not part of the comparison.
+// Adaptations: `common.mustCall`/`expectsError` become recorded facts; the
+// client is fixed to node:http2 and only the server is varied; the return value
+// of each goaway() is recorded as its type rather than as an object graph. The
+// wait is bounded and the client and server are torn down in a finally block.
+// The generated `date` header is not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-batch7-shutdown.out,
-// three of three rounds): both live goaway() calls return undefined and neither throws;
-// the post-close call throws Error/ERR_HTTP2_INVALID_SESSION "The session has been
-// destroyed". The server stream records ['stream', 'close'] with no error; the client
-// records ['goaway:1/1', 'close'], Error/ERR_HTTP2_SESSION_ERROR "Session closed with
-// error code 1" on both session and request, and request ['close'] with no data.
-// h2lean matches every one of these facts.
+// Node values pinned (read off the running v26.12.1 binary, three of three
+// rounds): both live goaway() calls return undefined and neither throws; the
+// post-close call throws Error/ERR_HTTP2_INVALID_SESSION "The session has been
+// destroyed". The server stream records ['stream', 'close'] with no error; the
+// client records ['goaway:1/1', 'close'], Error/ERR_HTTP2_SESSION_ERROR
+// "Session closed with error code 1" on both session and request, and request
+// ['close'] with no data. h2lean matches every one of these facts.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

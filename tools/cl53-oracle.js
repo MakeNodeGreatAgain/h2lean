@@ -7,7 +7,7 @@
 // no parse; exactly 16 go through a BigInt compare.
 //
 // The candidates checked on the same cases: the byte-compare form this replaced, and the
-// raw-string variant from out/2pow53.js (no zero skip), to show what the skip changes.
+// raw-string variant (no zero skip), to show what the skip changes.
 // The timing block at the bottom prices the hybrid against the byte-compare form on the
 // call shapes the validator sees.
 'use strict';

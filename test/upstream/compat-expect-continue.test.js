@@ -1,25 +1,28 @@
-// Port of node's `test/parallel/test-http2-compat-expect-continue.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a (CONTRIBUTING.md §1: the upstream file is a
-// scenario source, node's measured value is the expectation).
+// Port of node's `test/parallel/test-http2-compat-expect-continue.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a (CONTRIBUTING.md §1:
+// the upstream file is a scenario source, node's measured value is the
+// expectation).
 //
-// Upstream scenario, two blocks: (1) a normal 'request' handler answers a POST carrying
-// expect: 100-continue with a body, and the client must see 'continue' before 'response',
-// both before it ends the request; (2) the same flow with an empty res.end() and a request
-// that only sets :path, so the default method is GET. In both blocks the client reads the
-// response body to completion.
+// Upstream scenario, two blocks: (1) a normal 'request' handler answers a POST
+// carrying expect: 100-continue with a body, and the client must see 'continue'
+// before 'response', both before it ends the request; (2) the same flow with an
+// empty res.end() and a request that only sets :path, so the default method is
+// GET. In both blocks the client reads the response body to completion.
 //
-// Adaptations: the two blocks are two arms of one function; common.mustCall() counters and
-// the in-listener asserts become recorded lines; the client's 100 is recorded under both
-// 'continue' and 'information'; bodies are JSON-quoted so an empty body is visible as '""'.
-// Each arm is bounded by a watchdog, with server and client torn down in one place.
+// Adaptations: the two blocks are two arms of one function; common.mustCall()
+// counters and the in-listener asserts become recorded lines; the client's 100
+// is recorded under both 'continue' and 'information'; bodies are JSON-quoted
+// so an empty body is visible as '""'. Each arm is bounded by a watchdog, with
+// server and client torn down in one place.
 //
-// Node values pinned (read off the running v26.12.1 binary, scratch probe
-// out/probe-compat-expect-continue.js, 2/2 runs per block): no 'checkContinue' listener is
-// needed -- the server sends a 100 by itself. The client sees exactly one 'continue' and no
-// 'information' event; :status is 200 with continue=true; the request handler sees POST in
-// block 1 and GET in block 2; the response-sent flag is true with a body and false when
-// res.end() has no body; 'end' carries the body and reports both continue=true and
-// response=true. h2lean matched every line of both blocks in the same probe.
+// Node values pinned (read off the running v26.12.1 binary, 2/2 runs per
+// block): no 'checkContinue' listener is needed -- the server sends a 100 by
+// itself. The client sees exactly one 'continue' and no 'information' event;
+// :status is 200 with continue=true; the request handler sees POST in block 1
+// and GET in block 2; the response-sent flag is true with a body and false when
+// res.end() has no body; 'end' carries the body and reports both continue=true
+// and response=true. h2lean matched every line of both blocks in the same
+// probe.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

@@ -1,28 +1,29 @@
-// Port of node's `test/parallel/test-http2-server-unknown-protocol.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-unknown-protocol.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: an h2 secure server with `unknownProtocolTimeout` and
 // `allowHalfOpen` receives two TLS clients. One offers no ALPN at all: because
-// `allowHTTP1` is off, the server must destroy its socket once the timeout elapses
-// without ever emitting 'secureConnection'. The other offers only 'bogus': the TLS
-// handshake itself must fail with a no_application_protocol alert before a secure
-// connection is established. The test pins that neither socket is left open.
+// `allowHTTP1` is off, the server must destroy its socket once the timeout
+// elapses without ever emitting 'secureConnection'. The other offers only
+// 'bogus': the TLS handshake itself must fail with a no_application_protocol
+// alert before a secure connection is established. The test pins that neither
+// socket is left open.
 //
 // Adaptations: node's key/cert fixtures become the generated loopback pair;
-// `common.mustCall` becomes counted facts and the two outcomes are recorded as event
-// arrays plus error codes. `localhost` becomes a loopback port. The wait for both
-// sockets to close is bounded and every client, session and server is torn down in a
-// finally block with error sinks installed. The generated `date` header is not part of
-// the comparison.
+// `common.mustCall` becomes counted facts and the two outcomes are recorded as
+// event arrays plus error codes. `localhost` becomes a loopback port. The wait
+// for both sockets to close is bounded and every client, session and server is
+// torn down in a finally block with error sinks installed. The generated `date`
+// header is not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-server-
-// unknown-protocol.js, three rounds): exactly one 'secureConnection' (the no-ALPN
-// client) and one socket 'close'; that client emits 'secureConnect' then 'close' with
-// no error; the bogus-ALPN client emits 'error' then 'close' with
-// ERR_SSL_TLSV1_ALERT_NO_APPLICATION_PROTOCOL; no error reaches the server. Upstream
-// also accepts ECONNRESET for the second client, but that error did not occur in any
-// measured round on this binary, so only the alert code is pinned. h2lean matched
-// every one of these values in the same rounds.
+// Node values pinned (read off the running v26.12.1 binary unknown-protocol.js,
+// three rounds): exactly one 'secureConnection' (the no-ALPN client) and one
+// socket 'close'; that client emits 'secureConnect' then 'close' with no error;
+// the bogus-ALPN client emits 'error' then 'close' with
+// ERR_SSL_TLSV1_ALERT_NO_APPLICATION_PROTOCOL; no error reaches the server.
+// Upstream also accepts ECONNRESET for the second client, but that error did
+// not occur in any measured round on this binary, so only the alert code is
+// pinned. h2lean matched every one of these values in the same rounds.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

@@ -11,24 +11,22 @@
 // Adaptations: node's fixtures/elipses.txt becomes a generated file in a
 // temporary directory, `assert.throws` matchers become recorded {name, code,
 // message} facts and mustCall becomes a bounded wait for the request's close.
-// The generated `date` header is outside this scenario; the client is only
-// used to drive the handler and to check that no late error appears. In
-// particular the response block is not compared here: a same-turn destroy discards
-// queued HEADERS on node v26 and on h2lean, while node's older majors have no stable
-// verdict (CONTRIBUTING.md §2, gated by SAME_TURN_HEADERS_DISCARDED), and that is not
-// what this upstream test exercises. Clients are destroyed, servers closed and the
-// directory removed
-// in finally.
+// The generated `date` header is outside this scenario; the client is only used
+// to drive the handler and to check that no late error appears. In particular
+// the response block is not compared here: a same-turn destroy discards queued
+// HEADERS on node v26 and on h2lean, while node's older majors have no stable
+// verdict (CONTRIBUTING.md §2, gated by SAME_TURN_HEADERS_DISCARDED), and that
+// is not what this upstream test exercises. Clients are destroyed, servers
+// closed and the directory removed in finally.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-respond-file.js): all 18 bad option values throw TypeError/
-// ERR_INVALID_ARG_VALUE with "The property 'options.<name>' is invalid.
-// Received <inspect(value)>"; the three statuses throw Error/
-// ERR_HTTP2_PAYLOAD_FORBIDDEN with "Responses with <status> status must not
-// have a payload"; headers-sent throws Error/ERR_HTTP2_HEADERS_SENT "Response
-// has already been initiated."; a destroyed stream throws Error/
-// ERR_HTTP2_INVALID_STREAM "The stream has been destroyed". h2lean produced
-// the same 22 throws in the same session.
+// Node values pinned (read off the running v26.12.1 binary): all 18 bad option
+// values throw TypeError/ ERR_INVALID_ARG_VALUE with "The property
+// 'options.<name>' is invalid. Received <inspect(value)>"; the three statuses
+// throw Error/ ERR_HTTP2_PAYLOAD_FORBIDDEN with "Responses with <status> status
+// must not have a payload"; headers-sent throws Error/ERR_HTTP2_HEADERS_SENT
+// "Response has already been initiated."; a destroyed stream throws Error/
+// ERR_HTTP2_INVALID_STREAM "The stream has been destroyed". h2lean produced the
+// same 22 throws in the same session.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

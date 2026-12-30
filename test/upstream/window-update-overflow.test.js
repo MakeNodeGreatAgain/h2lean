@@ -17,13 +17,12 @@
 // gated with WINDOW_OVERFLOW_FATAL from test/node-version.js: below node 24 the
 // native verdict is different, and h2lean's expectation does not move to match.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probes
-// out/probe-up-windowoverflow.js and out/probe-up-windowoverflow-msg.js, two
-// rounds each): the frames are SETTINGS(flags 0, length 0), SETTINGS ACK,
-// GOAWAY(last 0, error 3, no debug bytes); the session emits 'session', one error
-// with code ERR_HTTP2_ERROR, message 'Flow control error', errno -524, then
-// 'close', with no 'goaway' event. h2lean now sends the same GOAWAY with empty
-// debug bytes and reports the same NghttpError shape and errno.
+// Node values pinned (read off the running v26.12.1 binary, two rounds each):
+// the frames are SETTINGS(flags 0, length 0), SETTINGS ACK, GOAWAY(last 0,
+// error 3, no debug bytes); the session emits 'session', one error with code
+// ERR_HTTP2_ERROR, message 'Flow control error', errno -524, then 'close', with
+// no 'goaway' event. h2lean now sends the same GOAWAY with empty debug bytes
+// and reports the same NghttpError shape and errno.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

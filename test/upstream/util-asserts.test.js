@@ -18,16 +18,16 @@
 // finally block, with error sinks and bounded waits. No response header is part
 // of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-up-surface.js): settings() returns true for undefined, {}, a
-// null-prototype object, a Date and a class instance; each primitive and both
-// array forms throws TypeError/ERR_INVALID_ARG_TYPE with the exact received-
-// type message (number 1, boolean false, string 'hello', number NaN, number
-// Infinity, and 'Received an instance of Array' for both arrays). For
-// headerTableSize, -1 throws RangeError/ERR_HTTP2_INVALID_SETTING_VALUE
-// 'Invalid value for setting "headerTableSize": -1', 0 and 4294967295 are
-// accepted, and 4294967296 throws with its decimal value in the message.
-// h2lean agrees on every one of these facts.
+// Node values pinned (read off the running v26.12.1 binary): settings() returns
+// true for undefined, {}, a null-prototype object, a Date and a class instance;
+// each primitive and both array forms throws TypeError/ERR_INVALID_ARG_TYPE
+// with the exact received- type message (number 1, boolean false, string
+// 'hello', number NaN, number Infinity, and 'Received an instance of Array' for
+// both arrays). For headerTableSize, -1 throws
+// RangeError/ERR_HTTP2_INVALID_SETTING_VALUE 'Invalid value for setting
+// "headerTableSize": -1', 0 and 4294967295 are accepted, and 4294967296 throws
+// with its decimal value in the message. h2lean agrees on every one of these
+// facts.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

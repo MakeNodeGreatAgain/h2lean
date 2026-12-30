@@ -32,7 +32,7 @@ const GET = {
 };
 
 // The six accessors that take a name. node's own words for a name that is not
-// a string, read off a live server (out/probe-nonname.js):
+// a string, read off a live server:
 //   The "name" argument must be of type string. Received type number (123)
 const CALLS = ['setHeader', 'getHeader', 'hasHeader', 'removeHeader', 'appendHeader', 'setTrailer'];
 
@@ -97,10 +97,9 @@ test('a header name is trimmed and lower-cased on the way out, like node does it
 
 test('a response with many distinct names carries every one of them', async () => {
   // 100 names: the peer's own limit is around 130 fields (measured against a
-  // live node client, out/probe-many-headers.js -- a response with 150 header
-  // fields is refused with NGHTTP2_ENHANCE_YOUR_CALM on both stacks), so this
-  // count is under it and the comparison is about the names and not about the
-  // peer.
+  // live node client -- a response with 150 header fields is refused with
+  // NGHTTP2_ENHANCE_YOUR_CALM on both stacks), so this count is under it and
+  // the comparison is about the names and not about the peer.
   const COUNT = 100;
   const handler = (req, res) => {
     for (let i = 0; i < COUNT; i++) {

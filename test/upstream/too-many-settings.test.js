@@ -1,5 +1,5 @@
-// Port of node's `test/parallel/test-http2-too-many-settings.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-too-many-settings.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: with maxOutstandingSettings: 2, two SETTINGS submissions
 // that are not acknowledged make the session error with
@@ -9,22 +9,22 @@
 // sets the option on the client, which errors on its own side instead. Each
 // settings() call must leave pendingSettingsAck true.
 //
-// Adaptations: `common`, `common.mustCall` and `common.expectsError` are replaced
-// by recorded facts; `localhost` becomes a loopback port and the certificate
-// fixture is not needed for h2c. The same script runs on both stacks: it calls
-// settings() twice on the chosen half, records each return and the pending-ack
-// flag, and collects session and client errors until the client closes. The
-// wait is bounded and records HANG instead of cancelling the file; every client
-// is destroyed and every server closed in a finally block, with error sinks on
-// the client, server, session and stream. The generated `date` header is not
-// compared (no response headers are recorded at all).
+// Adaptations: `common`, `common.mustCall` and `common.expectsError` are
+// replaced by recorded facts; `localhost` becomes a loopback port and the
+// certificate fixture is not needed for h2c. The same script runs on both
+// stacks: it calls settings() twice on the chosen half, records each return and
+// the pending-ack flag, and collects session and client errors until the client
+// closes. The wait is bounded and records HANG instead of cancelling the file;
+// every client is destroyed and every server closed in a finally block, with
+// error sinks on the client, server, session and stream. The generated `date`
+// header is not compared (no response headers are recorded at all).
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-port-limits.js, five of five rounds): settings() returns undefined
-// with pendingSettingsAck true on both calls. Server side: the server session
-// errors with ERR_HTTP2_MAX_PENDING_SETTINGS_ACK "Maximum number of pending
-// settings acknowledgements" and the client with ERR_HTTP2_SESSION_ERROR
-// "Session closed with error code 2". Client side: only the client errors, with
+// Node values pinned (read off the running v26.12.1 binary, five of five
+// rounds): settings() returns undefined with pendingSettingsAck true on both
+// calls. Server side: the server session errors with
+// ERR_HTTP2_MAX_PENDING_SETTINGS_ACK "Maximum number of pending settings
+// acknowledgements" and the client with ERR_HTTP2_SESSION_ERROR "Session closed
+// with error code 2". Client side: only the client errors, with
 // ERR_HTTP2_MAX_PENDING_SETTINGS_ACK and the same message. h2lean now enforces
 // the cap on both halves with the same error and, with the final destroy GOAWAY
 // written straight to the socket, the peer sees node's session-error code 2 on

@@ -1,21 +1,22 @@
-// Port of node's `test/parallel/test-http2-zero-length-write.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-zero-length-write.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream's single block: a Readable yields '', 'asdf', '', 'foo', '', 'bar', '' and
-// is piped into the client request. The server reads the request body, and only on
-// its 'end' event pipes a fresh copy of the same Readable back as the response.
-// Both sides must observe 'asdffoobar': empty-string pushes are legal but carry no
-// bytes and must not end the stream or disturb the data that follows.
+// Upstream's single block: a Readable yields '', 'asdf', '', 'foo', '', 'bar',
+// '' and is piped into the client request. The server reads the request body,
+// and only on its 'end' event pipes a fresh copy of the same Readable back as
+// the response. Both sides must observe 'asdffoobar': empty-string pushes are
+// legal but carry no bytes and must not end the stream or disturb the data that
+// follows.
 //
-// Adaptations: `common`, `common.mustCall`, `common.hasCrypto` and the connection to
-// the named host are replaced by `node:test`, recorded facts and the harness helpers
-// on a loopback port. The server's body and the client's body are both recorded and
-// compared, with a bounded wait for the server side. Every client is destroyed and
-// the server closed in `finally`; no `date` header is involved in the comparison.
+// Adaptations: `common`, `common.mustCall`, `common.hasCrypto` and the
+// connection to the named host are replaced by `node:test`, recorded facts and
+// the harness helpers on a loopback port. The server's body and the client's
+// body are both recorded and compared, with a bounded wait for the server side.
+// Every client is destroyed and the server closed in `finally`; no `date`
+// header is involved in the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-upstream-assign-lz.js): client body 'asdffoobar' and server body
-// 'asdffoobar'. h2lean matches both.
+// Node values pinned (read off the running v26.12.1 binary): client body
+// 'asdffoobar' and server body 'asdffoobar'. h2lean matches both.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

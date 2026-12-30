@@ -2,29 +2,30 @@
 // 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: with the low-level stream API, a server stream, the client
-// session and the client request each get a one-millisecond setTimeout callback;
-// the server's callback writes the response and the client's request callback
-// installs the response listeners. The block also checks the synchronous throws
-// for a string msecs argument and non-function callbacks at all three levels.
+// session and the client request each get a one-millisecond setTimeout
+// callback; the server's callback writes the response and the client's request
+// callback installs the response listeners. The block also checks the
+// synchronous throws for a string msecs argument and non-function callbacks at
+// all three levels.
 //
 // Adaptations: `common`, `common.mustCall` and `hasCrypto` are replaced by
 // recorded facts; `localhost` becomes a loopback port and no certificate is
-// needed for h2c. Throws are recorded as { name, code, message } (or "no throw")
-// and the timeout callbacks as booleans plus the response status and end flag.
-// The waits are bounded and record HANG instead of leaving the file silent;
-// error sinks are installed on sessions, requests and streams, and the client
-// is destroyed and the server closed in a finally block. The generated `date`
-// header is not recorded. Only sub-second timeouts are used.
+// needed for h2c. Throws are recorded as { name, code, message } (or "no
+// throw") and the timeout callbacks as booleans plus the response status and
+// end flag. The waits are bounded and record HANG instead of leaving the file
+// silent; error sinks are installed on sessions, requests and streams, and the
+// client is destroyed and the server closed in a finally block. The generated
+// `date` header is not recorded. Only sub-second timeouts are used.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-port-timeouts.js): setTimeout('100') throws
-// TypeError/ERR_INVALID_ARG_TYPE 'The "msecs" argument must be of type number.
-// Received type string (\'100\')' at all three levels; a Symbol or object
-// callback throws TypeError/ERR_INVALID_ARG_TYPE with the "callback" argument
-// name. With 1 ms timeouts all three callbacks fire and the client receives
-// 200 and the end event. h2lean's stream callback fires but its validation
-// names the argument "listener"; its client session and request callbacks
-// never fire and neither validates msecs. Those differences are pinned below.
+// Node values pinned (read off the running v26.12.1 binary): setTimeout('100')
+// throws TypeError/ERR_INVALID_ARG_TYPE 'The "msecs" argument must be of type
+// number. Received type string (\'100\')' at all three levels; a Symbol or
+// object callback throws TypeError/ERR_INVALID_ARG_TYPE with the "callback"
+// argument name. With 1 ms timeouts all three callbacks fire and the client
+// receives 200 and the end event. h2lean's stream callback fires but its
+// validation names the argument "listener"; its client session and request
+// callbacks never fire and neither validates msecs. Those differences are
+// pinned below.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

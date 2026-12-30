@@ -8,20 +8,20 @@
 // the pump copies the requested slice rather than the whole file.
 //
 // Adaptations: node's fixtures/printA.js is replaced by a generated file with
-// known contents, common.mustCall by recorded facts and the callback chain by
-// a bounded promise. `localhost` becomes a loopback port; the generated `date`
+// known contents, common.mustCall by recorded facts and the callback chain by a
+// bounded promise. `localhost` becomes a loopback port; the generated `date`
 // header is stripped from every header block, and last-modified is computed
 // from statSync of the generated file in the same run rather than pinned as a
 // wall-clock literal. Clients are destroyed, servers closed and the directory
 // removed in finally; error events go through sinks.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-respond-file.js): statCheck sees stat.size equal to the file length
-// and headers with only 'content-type': 'text/plain' and ':status': 200. The
-// client sees :status 200, content-type text/plain, content-length '3',
-// last-modified equal to stat.mtime.toUTCString(), the three bytes at offset 8
-// and both 'end' and 'close', with no error events. h2lean recorded the same
-// facts in the same session.
+// Node values pinned (read off the running v26.12.1 binary): statCheck sees
+// stat.size equal to the file length and headers with only 'content-type':
+// 'text/plain' and ':status': 200. The client sees :status 200, content-type
+// text/plain, content-length '3', last-modified equal to
+// stat.mtime.toUTCString(), the three bytes at offset 8 and both 'end' and
+// 'close', with no error events. h2lean recorded the same facts in the same
+// session.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

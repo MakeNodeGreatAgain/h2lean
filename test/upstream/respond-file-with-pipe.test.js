@@ -15,13 +15,12 @@
 // are destroyed, servers closed and directories removed in finally; errors are
 // recorded through sinks.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-respond-file.js): statCheck is called once with stat.isFile() false
-// and headers containing only 'content-type': 'text/plain' and ':status': 200;
-// onError is not called; the client sees :status 200 with the same content-type
-// and the body "Hello, world!\n", followed by 'end' and 'close'; no error
-// events fire on either side. h2lean recorded the same facts in the same
-// session.
+// Node values pinned (read off the running v26.12.1 binary): statCheck is
+// called once with stat.isFile() false and headers containing only
+// 'content-type': 'text/plain' and ':status': 200; onError is not called; the
+// client sees :status 200 with the same content-type and the body "Hello,
+// world!\n", followed by 'end' and 'close'; no error events fire on either
+// side. h2lean recorded the same facts in the same session.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

@@ -15,13 +15,13 @@
 // bounded guard, every sink stops recording before teardown, clients are
 // destroyed and servers closed in a finally.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-u-9113.js, 'client' arm): the strict client's response headers are
-// only { ':status': 200 }; the relaxed client additionally sees foobar 'baz ',
-// x-powered-by 'node-test\t', x-h2-header '\tconnection-test', x-h2-header-2 '
-// connection-test' and x-h2-header-3 'connection-test ', and both read the full
-// HTML body. h2lean exposes the raw fields in BOTH modes (it ignores the option);
-// that divergence is recorded below rather than hidden.
+// Node values pinned (read off the running v26.12.1 binary, 'client' arm): the
+// strict client's response headers are only { ':status': 200 }; the relaxed
+// client additionally sees foobar 'baz ', x-powered-by 'node-test\t',
+// x-h2-header '\tconnection-test', x-h2-header-2 ' connection-test' and
+// x-h2-header-3 'connection-test ', and both read the full HTML body. h2lean
+// exposes the raw fields in BOTH modes (it ignores the option); that divergence
+// is recorded below rather than hidden.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

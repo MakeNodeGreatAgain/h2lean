@@ -1,23 +1,25 @@
-// Port of node's `test/parallel/test-http2-server-close-idle-connection.js` at nodejs/node
-// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-close-idle-connection.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a server session answers one request with 'hello', checks that the
-// stream finishes written, and the application closes the server from a setImmediate in
-// the request's 'end' without ever closing the client. The client's own 'close' is the
-// proof that the server closed the now-idle connection.
+// Upstream scenario: a server session answers one request with 'hello', checks
+// that the stream finishes written, and the application closes the server from
+// a setImmediate in the request's 'end' without ever closing the client. The
+// client's own 'close' is the proof that the server closed the now-idle
+// connection.
 //
-// Adaptations: mustCall and the assertions become recorded facts; a bounded deadline
-// resolves the arm on the client's 'close' so a missing teardown fails as a value, and the
-// transcript is snapshotted before the finally block. Events are compared as a sorted set
-// -- only the node server's stream-close ordering moves between runs. Every client is
-// destroyed and every server closed in a finally block, and no timer survives the body.
-// Only :status is read from the response, so the generated `date` header is absent.
+// Adaptations: mustCall and the assertions become recorded facts; a bounded
+// deadline resolves the arm on the client's 'close' so a missing teardown fails
+// as a value, and the transcript is snapshotted before the finally block.
+// Events are compared as a sorted set -- only the node server's stream-close
+// ordering moves between runs. Every client is destroyed and every server
+// closed in a finally block, and no timer survives the body. Only :status is
+// read from the response, so the generated `date` header is absent.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-port-close-idle.js, 3/3 rounds): the body is 'hello', the client closes without
-// an explicit client.close(), the sorted event set is
-// ['client-close', 'server-close', 'session-close', 'stream-close'], and no server, session,
-// stream or client error is emitted. h2lean reports the same facts.
+// Node values pinned (read off the running v26.12.1 binary, 3/3 rounds): the
+// body is 'hello', the client closes without an explicit client.close(), the
+// sorted event set is ['client-close', 'server-close', 'session-close',
+// 'stream-close'], and no server, session, stream or client error is emitted.
+// h2lean reports the same facts.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

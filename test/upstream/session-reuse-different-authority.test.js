@@ -1,17 +1,18 @@
-// Port of node's `test/parallel/test-http2-session-reuse-different-authority.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's
+// `test/parallel/test-http2-session-reuse-different-authority.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: an HTTPS/2 server presents different certificates by SNI
 // (agent1 and agent3, signed by different CAs). The first request to agent1,
 // trusting CA1, succeeds and captures its TLS session. A second request to
-// agent3 with that session, and a third to agent3 without it, must both fail with
-// the untrusted-leaf error code. The point is that reusing a session for a
+// agent3 with that session, and a third to agent3 without it, must both fail
+// with the untrusted-leaf error code. The point is that reusing a session for a
 // different authority does not bypass certificate verification.
 //
 // Adaptations: node's fixture keys and `common/tls.untrustedLeafErrorCode` are
 // replaced by four generated EC certificates (two CAs, one leaf each) made with
-// the same bounded, per-process openssl recipe as test/fixtures-tls.js; `common`
-// and `common.mustCall` become recorded facts behind bounded promises;
+// the same bounded, per-process openssl recipe as test/fixtures-tls.js;
+// `common` and `common.mustCall` become recorded facts behind bounded promises;
 // `localhost` becomes a loopback port. The client's `createConnection` builds a
 // `tls.connect` to the loopback port while keeping the requested authority as
 // SNI. Error objects are reduced to { name, code, message }. Every client is
@@ -19,15 +20,14 @@
 // installed and the one long await per request is bounded. The generated `date`
 // header is not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-reuse-measure.js): the first request reports authority 'agent1',
-// authorized true and isSessionReused() false, and exposes a TLS session; the
-// second (reusing that session against agent3) and the third both reject with
-// Error/UNABLE_TO_VERIFY_LEAF_SIGNATURE and message "unable to verify the first
-// certificate; if the root CA is installed locally, try running Node.js with
-// --use-system-ca". h2lean produced the same transcript. No named gate in
-// test/node-version.js covers this TLS error code; only the active binary was
-// measurable here.
+// Node values pinned (read off the running v26.12.1 binary): the first request
+// reports authority 'agent1', authorized true and isSessionReused() false, and
+// exposes a TLS session; the second (reusing that session against agent3) and
+// the third both reject with Error/UNABLE_TO_VERIFY_LEAF_SIGNATURE and message
+// "unable to verify the first certificate; if the root CA is installed locally,
+// try running Node.js with --use-system-ca". h2lean produced the same
+// transcript. No named gate in test/node-version.js covers this TLS error code;
+// only the active binary was measurable here.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

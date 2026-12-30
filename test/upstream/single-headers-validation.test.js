@@ -1,24 +1,25 @@
-// Port of node's `test/parallel/test-http2-single-headers-validation.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-single-headers-validation.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: with strictSingleValueFields at its default, the ten headers
-// node treats as single-valued must each be rejected twice at client.request() --
-// once when two casings of the name are supplied and once when an array value is
-// supplied -- with ERR_HTTP2_HEADER_SINGLE_VALUE and no stream reaching the server.
+// Upstream scenario: with strictSingleValueFields at its default, the ten
+// headers node treats as single-valued must each be rejected twice at
+// client.request() -- once when two casings of the name are supplied and once
+// when an array value is supplied -- with ERR_HTTP2_HEADER_SINGLE_VALUE and no
+// stream reaching the server.
 //
-// Adaptations: common.mustNotCall and the hasCrypto skip become a recorded stream
-// count; common.expectsError becomes a captured {name, code, message} triple. The
-// The same argument matrix is run on both stacks; every client is destroyed
-// and every server closed in finally,
-// with error sinks on both and no awaits beyond a short bounded settle.
+// Adaptations: common.mustNotCall and the hasCrypto skip become a recorded
+// stream count; common.expectsError becomes a captured {name, code, message}
+// triple. The The same argument matrix is run on both stacks; every client is
+// destroyed and every server closed in finally, with error sinks on both and no
+// awaits beyond a short bounded settle.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-upstream-batch.js): for each of content-type, user-agent, referer,
-// authorization, proxy-authorization, if-modified-since, if-unmodified-since, from,
-// location and max-forwards both forms throw TypeError with code
-// ERR_HTTP2_HEADER_SINGLE_VALUE and message `Header field "<name>" must only have a
-// single value`; no stream is opened and no errors are emitted. Measured 3/3 rounds.
-// h2lean matches all three fields of the rejection.
+// Node values pinned (read off the running v26.12.1 binary): for each of
+// content-type, user-agent, referer, authorization, proxy-authorization,
+// if-modified-since, if-unmodified-since, from, location and max-forwards both
+// forms throw TypeError with code ERR_HTTP2_HEADER_SINGLE_VALUE and message
+// `Header field "<name>" must only have a single value`; no stream is opened
+// and no errors are emitted. Measured 3/3 rounds. h2lean matches all three
+// fields of the rejection.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

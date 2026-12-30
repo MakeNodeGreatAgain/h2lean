@@ -539,7 +539,7 @@ const cases = [
   // ---- U: what a frame AFTER the message has ended is answered with ----------
   // h2spec's http2/6.1 second connection and the 5.1 'closed' / 'half-closed (remote)' arms are
   // this shape: the peer ends the stream with the HEADERS flag and then sends a frame for it
-  // anyway. Read off the wire with out/proxy-rec.js, the tool writes HEADERS flags=0x05
+  // anyway. Read off the wire: the tool writes HEADERS flags=0x05
   // (END_STREAM and END_HEADERS) on stream 1 with no content-length in the block, then
   // DATA flags=0x01 'test' on the same id.
   ['U1 HEADERS|END_STREAM, then DATA (h2spec 6.1 connection 2, exactly)', undefined, (sock) => {

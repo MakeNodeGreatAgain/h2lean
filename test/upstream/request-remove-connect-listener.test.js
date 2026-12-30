@@ -1,19 +1,18 @@
 // Port of node's `test/parallel/test-http2-request-remove-connect-listener.js`
 // at nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a server stream responds and ends; the client issues request()
-// while the session is still connecting, attaches its own one-shot 'connect'
-// listener, and checks that the session's internal 'connect' listener has been
-// removed by the time the response arrives. The observable verdict is the
-// session's listenerCount('connect') after the request, at connect, at response
-// and at end.
+// Upstream scenario: a server stream responds and ends; the client issues
+// request() while the session is still connecting, attaches its own one-shot
+// 'connect' listener, and checks that the session's internal 'connect' listener
+// has been removed by the time the response arrives. The observable verdict is
+// the session's listenerCount('connect') after the request, at connect, at
+// response and at end.
 //
 // Adaptations: `common.mustCall` is replaced by recorded listener counts, and
-// the upstream callback-driven close is replaced by an explicit client.destroy()
-// plus closeServer() in a finally block. The wait for the response is behind a
-// bounded deadline and both sides get error sinks. No generated `date` header is
-// part of the comparison. The probe is out/probe-upstream-ten.js (mode
-// connect-listener).
+// the upstream callback-driven close is replaced by an explicit
+// client.destroy() plus closeServer() in a finally block. The wait for the
+// response is behind a bounded deadline and both sides get error sinks. No
+// generated `date` header is part of the comparison.
 //
 // Node values pinned (read off the running v26.12.1 binary): before request 0,
 // immediately after request() 1, at 'connect' 0, at 'response' 0, at stream

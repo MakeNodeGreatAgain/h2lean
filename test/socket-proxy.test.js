@@ -1,4 +1,4 @@
-// Differential test for TODO 4.1: session.socket as node's safe Proxy (core.js handler).
+// Differential test for session.socket as node's safe Proxy (core.js handler).
 //
 // h2lean's public `socket` accessor must match node's *measured* behaviour, so every case runs
 // the identical probe against `node:http2` and against h2lean and asserts the two transcripts

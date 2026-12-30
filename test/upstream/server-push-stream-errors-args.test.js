@@ -4,23 +4,23 @@
 // Upstream scenario: a server stream handler calls pushStream() twice with bad
 // arguments -- once with a non-function callback and once with an HTTP/1
 // Connection-specific header -- and checks that both calls throw synchronously
-// with the expected error codes. The handler then ends the stream and the client
-// must still receive the body.
+// with the expected error codes. The handler then ends the stream and the
+// client must still receive the body.
 //
-// Adaptations: `common`, `common.mustCall`, `common.hasCrypto` and the HTTP/1-style
-// URL are replaced by recorded facts on a loopback port; each throw is captured
-// as `{ name, code, message }`. The client is fixed to node:http2 and the server
-// implementation is varied. The request await is behind a bounded guard, sinks
-// stop recording before teardown, the client is destroyed and the server closed
-// in a finally. The generated `date` header is not part of the comparison.
+// Adaptations: `common`, `common.mustCall`, `common.hasCrypto` and the
+// HTTP/1-style URL are replaced by recorded facts on a loopback port; each
+// throw is captured as `{ name, code, message }`. The client is fixed to
+// node:http2 and the server implementation is varied. The request await is
+// behind a bounded guard, sinks stop recording before teardown, the client is
+// destroyed and the server closed in a finally. The generated `date` header is
+// not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-u-pushargs.js): the first call throws TypeError /
-// ERR_INVALID_ARG_TYPE "The \"callback\" argument must be of type function.
-// Received type string ('callback')"; the second throws TypeError /
-// ERR_HTTP2_INVALID_CONNECTION_HEADERS "HTTP/1 Connection specific headers are
-// forbidden: \"connection\""; the client receives body 'test' and neither side
-// records an asynchronous error. h2lean pins the same values.
+// Node values pinned (read off the running v26.12.1 binary): the first call
+// throws TypeError / ERR_INVALID_ARG_TYPE "The \"callback\" argument must be of
+// type function. Received type string ('callback')"; the second throws
+// TypeError / ERR_HTTP2_INVALID_CONNECTION_HEADERS "HTTP/1 Connection specific
+// headers are forbidden: \"connection\""; the client receives body 'test' and
+// neither side records an asynchronous error. h2lean pins the same values.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

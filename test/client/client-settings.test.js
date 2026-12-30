@@ -1,11 +1,11 @@
 // When the client sends its first request, and which window a stream runs on.
 //
 // Node's client does not wait for the peer's SETTINGS: internal/http2/core.js
-// emits 'connect' from setupHandle with a process.nextTick as soon as the socket
-// is up, and request() submits the request from there (requestOnConnect). The
-// request therefore leaves in the first flight, before the peer's SETTINGS are
-// known -- which is also what RFC 9113 6.5.2 asks for, since a peer that will
-// not take the stream answers REFUSED_STREAM.
+// emits 'connect' from setupHandle with a process.nextTick as soon as the
+// socket is up, and request() submits the request from there
+// (requestOnConnect). The request therefore leaves in the first flight, before
+// the peer's SETTINGS are known -- which is also what RFC 9113 6.5.2 asks for,
+// since a peer that will not take the stream answers REFUSED_STREAM.
 //
 // h2lean's client used to hold the first request back until the peer's SETTINGS
 // had been applied. That cost a round trip on every session's first request:
@@ -20,7 +20,7 @@
 // window it runs on is taken where it is opened, not where the stream object
 // was built. Measured against a raw server that lowers the window to 1024 while
 // the second request waits for a slot: node sends 1024 octets on that stream,
-// and h2lean used to send 65 519 (out/probe-client-park.js).
+// and h2lean used to send 65 519.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

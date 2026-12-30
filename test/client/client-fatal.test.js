@@ -243,16 +243,17 @@ test('response HEADERS again on a closed stream id: both stacks ignore it', asyn
   }
 });
 
-// The two WINDOW_UPDATE overflows of RFC 9113 6.9.1: a send window that would pass 2^31-1
-// is a connection error, and nghttp2 treats the per-stream window exactly like the
-// connection's (measured, out/probe-wu-overflow/client.js, node v26.12.1: GOAWAY
-// (FLOW_CONTROL_ERROR) outbound, ERR_HTTP2_ERROR on the stream and the session, the stream
-// closed with rstCode NGHTTP2_INTERNAL_ERROR). The raw server answers the request's
-// HEADERS with one overflowing update -- the initial 65535 window is unconsumed, so the
-// increment alone crosses the ceiling. 20/22 differ at the stream level (no GOAWAY,
-// ERR_HTTP2_STREAM_ERROR, session alive -- test/node-version.js WINDOW_OVERFLOW_FATAL), so
-// that case is skipped there; the connection-level case leaves the wire frame on 20/22 but
-// no JS events (nghttp2 fails the session in C), which the legacy flag covers.
+// The two WINDOW_UPDATE overflows of RFC 9113 6.9.1: a send window that would
+// pass 2^31-1 is a connection error, and nghttp2 treats the per-stream window
+// exactly like the connection's (measured, node v26.12.1: GOAWAY
+// (FLOW_CONTROL_ERROR) outbound, ERR_HTTP2_ERROR on the stream and the session,
+// the stream closed with rstCode NGHTTP2_INTERNAL_ERROR). The raw server
+// answers the request's HEADERS with one overflowing update -- the initial
+// 65535 window is unconsumed, so the increment alone crosses the ceiling. 20/22
+// differ at the stream level (no GOAWAY, ERR_HTTP2_STREAM_ERROR, session alive
+// -- test/node-version.js WINDOW_OVERFLOW_FATAL), so that case is skipped
+// there; the connection-level case leaves the wire frame on 20/22 but no JS
+// events (nghttp2 fails the session in C), which the legacy flag covers.
 function windowOverflow(sid) {
   const p = Buffer.alloc(4);
   p.writeUInt32BE(0x7fffffff, 0);

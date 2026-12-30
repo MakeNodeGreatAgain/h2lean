@@ -1,5 +1,5 @@
-// Port of node's `test/parallel/test-http2-server-push-stream.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-push-stream.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a server stream handler pushes a second stream, responds
 // on the pushed stream and then attempts a nested push, which must be refused
@@ -9,24 +9,23 @@
 // request completes with body 'test'.
 //
 // Adaptations: `common`, `common.mustCall`, `common.mustNotCall`,
-// `common.mustSucceed`, `common.hasCrypto` and the HTTP/1-style URL are replaced
-// by recorded facts on a loopback port; the port embedded in `:authority` is
-// normalised to 'PORT' so the comparison is port-independent. The client is
-// fixed to node:http2 and the server implementation is varied. A short quiet
-// window lets the pushed-stream 'end' land after the request ends; all waits
-// are behind bounded guards, every sink stops recording before teardown, the
-// client is destroyed and the server closed in a finally. The generated `date`
-// header is not part of the comparison.
+// `common.mustSucceed`, `common.hasCrypto` and the HTTP/1-style URL are
+// replaced by recorded facts on a loopback port; the port embedded in
+// `:authority` is normalised to 'PORT' so the comparison is port-independent.
+// The client is fixed to node:http2 and the server implementation is varied. A
+// short quiet window lets the pushed-stream 'end' land after the request ends;
+// all waits are behind bounded guards, every sink stops recording before
+// teardown, the client is destroyed and the server closed in a finally. The
+// generated `date` header is not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-u-pushstream.js): the promise headers are scheme 'http', method
-// 'GET', path '/foobar' and authority the loopback port; the pushed stream's
-// 'push' event carries :status 200, content-type 'text/html' and x-push-data
-// 'pushed by server' with a numeric flags argument, never 'aborted', and body
-// 'pushed by server data' ending cleanly; the request body is 'test'. The nested
-// push throws Error / ERR_HTTP2_NESTED_PUSH with message 'A push stream cannot
-// initiate another push stream.'; h2lean now reports the same class, code and
-// message.
+// Node values pinned (read off the running v26.12.1 binary): the promise
+// headers are scheme 'http', method 'GET', path '/foobar' and authority the
+// loopback port; the pushed stream's 'push' event carries :status 200,
+// content-type 'text/html' and x-push-data 'pushed by server' with a numeric
+// flags argument, never 'aborted', and body 'pushed by server data' ending
+// cleanly; the request body is 'test'. The nested push throws Error /
+// ERR_HTTP2_NESTED_PUSH with message 'A push stream cannot initiate another
+// push stream.'; h2lean now reports the same class, code and message.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

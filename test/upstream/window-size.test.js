@@ -18,15 +18,15 @@
 // the response wait is bounded, and every client is destroyed and server closed
 // in finally. No header is part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probes
-// out/probe-up-windowsize.js and repeated live probes): for initialWindowSize
-// 16, 255, 256, 131072 and the default, both writes return true, the client
-// receives all 271 bytes (16 bytes of value 1 followed by 255 bytes of value 2),
-// the stream ends and no error is emitted. h2lean delivers the same bytes in
-// every case, but its write() returns differ: [false, false] at 16 and
-// [true, false] at 255 and 256, where node says [true, true]. That is pinned as
-// a KNOWN DIVERGENCE; waiting for 'drain' after the first false write stalls on
-// h2lean at window 16, so the test never waits on 'drain'.
+// Node values pinned (read off the running v26.12.1 binary and repeated live
+// probes): for initialWindowSize 16, 255, 256, 131072 and the default, both
+// writes return true, the client receives all 271 bytes (16 bytes of value 1
+// followed by 255 bytes of value 2), the stream ends and no error is emitted.
+// h2lean delivers the same bytes in every case, but its write() returns differ:
+// [false, false] at 16 and [true, false] at 255 and 256, where node says [true,
+// true]. That is pinned as a KNOWN DIVERGENCE; waiting for 'drain' after the
+// first false write stalls on h2lean at window 16, so the test never waits on
+// 'drain'.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

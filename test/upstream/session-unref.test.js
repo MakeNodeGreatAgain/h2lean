@@ -1,35 +1,35 @@
 // Port of node's `test/parallel/test-http2-session-unref.js` at nodejs/node SHA
 // 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: three clients are created against one server — a plain one,
-// one destroyed on 'connect', and one whose socket is a generic `duplexPair()`
-// stream supplied through `createConnection`; the server also receives that
-// pair's other half through a manual 'connection' emission. Every session calls
-// `unref()`, the clients call `unref()` (some after destroy) and the server is
-// unref'd from a Countdown. The point is that unref() neither crashes nor leaves
-// the process alive.
+// Upstream scenario: three clients are created against one server — a plain
+// one, one destroyed on 'connect', and one whose socket is a generic
+// `duplexPair()` stream supplied through `createConnection`; the server also
+// receives that pair's other half through a manual 'connection' emission. Every
+// session calls `unref()`, the clients call `unref()` (some after destroy) and
+// the server is unref'd from a Countdown. The point is that unref() neither
+// crashes nor leaves the process alive.
 //
-// Adaptations: `common.mustCallAtLeast`, `Countdown` and the `hasCrypto` gate are
-// replaced by recorded facts and a bounded promise; `localhost` becomes a
+// Adaptations: `common.mustCallAtLeast`, `Countdown` and the `hasCrypto` gate
+// are replaced by recorded facts and a bounded promise; `localhost` becomes a
 // loopback port; `duplexPair()` is taken from node:stream. The process-liveness
 // half cannot be asserted inside one test file without a child process, so the
 // port pins the observable half: three server sessions, the unref return values
 // and the absence (or presence) of errors. Session unref outcomes are sorted
 // before comparison, because which session is created first differs between the
-// stacks. A throw from unref() is captured as a string, not allowed to escape the
-// transcript. Every client is destroyed and the server closed in a finally block;
-// error sinks are installed and no timer is left ref'd. The generated `date`
-// header is not part of the comparison.
+// stacks. A throw from unref() is captured as a string, not allowed to escape
+// the transcript. Every client is destroyed and the server closed in a finally
+// block; error sinks are installed and no timer is left ref'd. The generated
+// `date` header is not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-session-unref.js): three server 'session' events; `session.unref()`
-// returns undefined on all three; client `unref()` returns undefined before or
-// after destroy, including on a generic Duplex socket; `server.unref()` returns
-// the server; no session or client errors. h2lean produced three sessions too,
-// but its session and client unref() returned the session itself on ordinary
-// sockets and threw TypeError "this._socket.unref is not a function" on the
-// generic Duplex socket, with one session 'EPIPE' error — KNOWN DIVERGENCE, stable
-// in three of three measured rounds.
+// Node values pinned (read off the running v26.12.1 binary): three server
+// 'session' events; `session.unref()` returns undefined on all three; client
+// `unref()` returns undefined before or after destroy, including on a generic
+// Duplex socket; `server.unref()` returns the server; no session or client
+// errors. h2lean produced three sessions too, but its session and client
+// unref() returned the session itself on ordinary sockets and threw TypeError
+// "this._socket.unref is not a function" on the generic Duplex socket, with one
+// session 'EPIPE' error — KNOWN DIVERGENCE, stable in three of three measured
+// rounds.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

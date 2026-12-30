@@ -1,23 +1,26 @@
-// Port of node's `test/parallel/test-http2-server-settimeout-no-callback.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-settimeout-no-callback.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: setTimeout(10, callback) rejects six non-function callbacks with
-// ERR_INVALID_ARG_TYPE on both createServer and createSecureServer, and setTimeout(10)
-// without a callback returns the server with its timeout set to 10.
+// Upstream scenario: setTimeout(10, callback) rejects six non-function
+// callbacks with ERR_INVALID_ARG_TYPE on both createServer and
+// createSecureServer, and setTimeout(10) without a callback returns the server
+// with its timeout set to 10.
 //
-// Adaptations: `common.mustCall` and `common.expectsError` are replaced by recorded
-// throw facts; no server is ever listened, so there is no socket to clean up beyond a
-// close() call. The secure server uses the same empty options object as upstream (no
-// certificate is needed to construct it). Each throw is recorded as { name, code,
-// message }, and the returned value is checked by identity with the server itself.
+// Adaptations: `common.mustCall` and `common.expectsError` are replaced by
+// recorded throw facts; no server is ever listened, so there is no socket to
+// clean up beyond a close() call. The secure server uses the same empty options
+// object as upstream (no certificate is needed to construct it). Each throw is
+// recorded as { name, code, message }, and the returned value is checked by
+// identity with the server itself.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-upstream-
-// batch7.js): all six bad callbacks throw TypeError/ERR_INVALID_ARG_TYPE with message
-// 'The "callback" argument must be of type function.' followed by ' Received type
-// boolean (true)', ' Received type number (1)', ' Received an instance of Object',
-// ' Received an instance of Array', ' Received null' and " Received type string
-// ('test')" respectively, on both server kinds. setTimeout(10) returns the server and
-// server.timeout is 10. h2lean matches every field on both kinds.
+// Node values pinned (read off the running v26.12.1 binary batch7.js): all six
+// bad callbacks throw TypeError/ERR_INVALID_ARG_TYPE with message 'The
+// "callback" argument must be of type function.' followed by ' Received type
+// boolean (true)', ' Received type number (1)', ' Received an instance of
+// Object', ' Received an instance of Array', ' Received null' and " Received
+// type string ('test')" respectively, on both server kinds. setTimeout(10)
+// returns the server and server.timeout is 10. h2lean matches every field on
+// both kinds.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

@@ -1,23 +1,26 @@
-// Port of node's `test/parallel/test-http2-respond-with-file-connection-abort.js` at
+// Port of node's
+// `test/parallel/test-http2-respond-with-file-connection-abort.js` at
 // nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a server handler starts respondWithFile() on the node binary itself,
-// the client takes one DATA chunk and destroys the underlying TCP socket, and the server
-// stream is expected to report an ECONNRESET error when the write fails. Upstream's
-// mustCallAtLeast(..., 0) permits zero error calls, so the port pins what the running
-// binary actually reports instead of that minimum.
+// Upstream scenario: a server handler starts respondWithFile() on the node
+// binary itself, the client takes one DATA chunk and destroys the underlying
+// TCP socket, and the server stream is expected to report an ECONNRESET error
+// when the write fails. Upstream's mustCallAtLeast(..., 0) permits zero error
+// calls, so the port pins what the running binary actually reports instead of
+// that minimum.
 //
-// Adaptations: mustCall/mustCallAtLeast become recorded facts; the raw socket destroy is
-// net.Socket.prototype.destroy.call(client.socket) on both arms, and the snapshot is taken
-// once the server stream error arrives or a bounded deadline fires, before teardown.
-// Only the server library varies: the client is held to node:http2 in every arm. The
-// generated `date` header is not recorded; only :status is kept. Every client is destroyed
-// and every server closed in a finally block.
+// Adaptations: mustCall/mustCallAtLeast become recorded facts; the raw socket
+// destroy is net.Socket.prototype.destroy.call(client.socket) on both arms, and
+// the snapshot is taken once the server stream error arrives or a bounded
+// deadline fires, before teardown. Only the server library varies: the client
+// is held to node:http2 in every arm. The generated `date` header is not
+// recorded; only :status is kept. Every client is destroyed and every server
+// closed in a finally block.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-port-file-abort.js, 8/8 rounds): response :status 200, a first DATA chunk of
-// 16384 bytes, one server stream error with code ECONNRESET, no client error, and the
-// stream events 'stream-error' then 'stream-close'. h2lean reports :status 200 and the same
+// Node values pinned (read off the running v26.12.1 binary, 8/8 rounds):
+// response :status 200, a first DATA chunk of 16384 bytes, one server stream
+// error with code ECONNRESET, no client error, and the stream events
+// 'stream-error' then 'stream-close'. h2lean reports :status 200 and the same
 // first chunk and closes the stream, but emits no stream error at all.
 'use strict';
 const test = require('node:test');

@@ -1,22 +1,21 @@
-// Port of node's `test/parallel/test-http2-write-empty-string.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-write-empty-string.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream's single block: a compat server handler writes "1\n", an empty string,
-// "2\n", another empty string and ends with "3\n". The client must receive exactly
-// "1\n2\n3\n": an empty `write()` is accepted but contributes no bytes and does not
-// end the response early.
+// Upstream's single block: a compat server handler writes "1\n", an empty
+// string, "2\n", another empty string and ends with "3\n". The client must
+// receive exactly "1\n2\n3\n": an empty `write()` is accepted but contributes
+// no bytes and does not end the response early.
 //
-// Adaptations: `common`, `common.mustCall` and `common.hasCrypto` are replaced by
-// `node:test`, recorded facts and the harness helpers, which bind a loopback port.
-// Upstream closes the server from inside the handler; here teardown is a `finally`
-// with `closeServer()` so no listening handle survives the file. The generated
-// `date` response header is removed before comparison. Only the server is under
-// test, so the client is pinned to `node:http2` on both arms.
+// Adaptations: `common`, `common.mustCall` and `common.hasCrypto` are replaced
+// by `node:test`, recorded facts and the harness helpers, which bind a loopback
+// port. Upstream closes the server from inside the handler; here teardown is a
+// `finally` with `closeServer()` so no listening handle survives the file. The
+// generated `date` response header is removed before comparison. Only the
+// server is under test, so the client is pinned to `node:http2` on both arms.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-upstream-assign-lz.js): response status 200, headers
-// `{ ':status': 200, 'content-type': 'text/plain' }` after dropping `date`, and body
-// exactly "1\n2\n3\n". h2lean matches all three.
+// Node values pinned (read off the running v26.12.1 binary): response status
+// 200, headers `{ ':status': 200, 'content-type': 'text/plain' }` after
+// dropping `date`, and body exactly "1\n2\n3\n". h2lean matches all three.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

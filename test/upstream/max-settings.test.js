@@ -1,24 +1,27 @@
 // Port of node's `test/parallel/test-http2-max-settings.js` at nodejs/node SHA
 // 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a server is created with maxSettings: 1 and two clients send it
-// SETTINGS frames holding two entries each -- one with two ordinary fields, one with an
-// ordinary field plus an unknown customSettings id. The server is expected to create a
-// session but no stream, never deliver remoteSettings, and refuse the connection in both
-// shapes; the clients learn of the refusal through their 'error' events.
+// Upstream scenario: a server is created with maxSettings: 1 and two clients
+// send it SETTINGS frames holding two entries each -- one with two ordinary
+// fields, one with an ordinary field plus an unknown customSettings id. The
+// server is expected to create a session but no stream, never deliver
+// remoteSettings, and refuse the connection in both shapes; the clients learn
+// of the refusal through their 'error' events.
 //
-// Adaptations: `common.hasCrypto`/`mustCall`/`mustNotCall` become recorded facts, and the
-// server-side session is observed through its public events (no node internals). The client
-// is varied -- node:http2 and h2lean -- against a server of the same implementation so the
-// option is exercised on both stacks; the peer is not fixed because the option belongs to
-// the server being created. A short bounded quiet window bounds the wait for the refusal.
+// Adaptations: `common.hasCrypto`/`mustCall`/`mustNotCall` become recorded
+// facts, and the server-side session is observed through its public events (no
+// node internals). The client is varied -- node:http2 and h2lean -- against a
+// server of the same implementation so the option is exercised on both stacks;
+// the peer is not fixed because the option belongs to the server being created.
+// A short bounded quiet window bounds the wait for the refusal.
 //
-// Node values pinned (read off the running v26.12.1 binary with the two SETTINGS shapes
-// above): one server session, no stream and no remoteSettings, one session 'error'
-// ERR_HTTP2_ERROR, session close code 0; each client sees GOAWAY(11, 0), error
-// ERR_HTTP2_SESSION_ERROR with message "Session closed with error code 11", then 'close',
-// and is destroyed at the check. Both settings shapes produced the same transcript, and
-// h2lean now produces that same transcript on both arms (out/probe-fix-server-max-settings.js).
+// Node values pinned (read off the running v26.12.1 binary with the two
+// SETTINGS shapes above): one server session, no stream and no remoteSettings,
+// one session 'error' ERR_HTTP2_ERROR, session close code 0; each client sees
+// GOAWAY(11, 0), error ERR_HTTP2_SESSION_ERROR with message "Session closed
+// with error code 11", then 'close', and is destroyed at the check. Both
+// settings shapes produced the same transcript, and h2lean now produces that
+// same transcript on both arms.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

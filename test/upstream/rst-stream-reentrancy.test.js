@@ -1,25 +1,26 @@
-// Port of node's `test/parallel/test-http2-rst-stream-reentrancy.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-rst-stream-reentrancy.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a raw peer sends the preface and a SETTINGS frame, ACKs the server's
-// SETTINGS and opens stream 1 with HEADERS; from a later turn it writes GOAWAY(last=0,
-// NO_ERROR) followed by HEADERS for streams 3, 5 and 7, then destroys the socket. The
-// regression guarded here is a reentrant stream close while the C++ session processes the
-// GOAWAY and the following HEADERS; upstream only requires that the server survive and
-// close its socket.
+// Upstream scenario: a raw peer sends the preface and a SETTINGS frame, ACKs
+// the server's SETTINGS and opens stream 1 with HEADERS; from a later turn it
+// writes GOAWAY(last=0, NO_ERROR) followed by HEADERS for streams 3, 5 and 7,
+// then destroys the socket. The regression guarded here is a reentrant stream
+// close while the C++ session processes the GOAWAY and the following HEADERS;
+// upstream only requires that the server survive and close its socket.
 //
-// Adaptations: mustCall/mustNotCall become recorded facts; the frame builders and the
-// HEADERS octets are embedded so no node fixture or internal binding is needed. Only the
-// server library varies and the raw peer is fixed on both arms. The transcript is
-// snapshotted after the socket closes or a bounded deadline, before teardown; no ref'd
-// timer survives. No headers are decoded, so the generated `date` header is irrelevant.
+// Adaptations: mustCall/mustNotCall become recorded facts; the frame builders
+// and the HEADERS octets are embedded so no node fixture or internal binding is
+// needed. Only the server library varies and the raw peer is fixed on both
+// arms. The transcript is snapshotted after the socket closes or a bounded
+// deadline, before teardown; no ref'd timer survives. No headers are decoded,
+// so the generated `date` header is irrelevant.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-port-rst-reentrancy.js, 3/3 rounds): exactly one server 'stream' event (stream
-// 1, path '/'), no error on server, session or stream, the server sends only
-// SETTINGS(0), SETTINGS ACK, GOAWAY(0, NO_ERROR, 8 octets), and the socket closes. h2lean
-// reports four 'stream' events instead (1, 3, 5 and 7), with the same three server frames,
-// no errors and the same socket close: it does not apply the lastStreamID cutoff that
+// Node values pinned (read off the running v26.12.1 binary, 3/3 rounds):
+// exactly one server 'stream' event (stream 1, path '/'), no error on server,
+// session or stream, the server sends only SETTINGS(0), SETTINGS ACK, GOAWAY(0,
+// NO_ERROR, 8 octets), and the socket closes. h2lean reports four 'stream'
+// events instead (1, 3, 5 and 7), with the same three server frames, no errors
+// and the same socket close: it does not apply the lastStreamID cutoff that
 // nghttp2 applies to the HEADERS following the GOAWAY.
 'use strict';
 const test = require('node:test');

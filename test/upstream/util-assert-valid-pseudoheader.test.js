@@ -1,29 +1,29 @@
-// Port of node's `test/parallel/test-http2-util-assert-valid-pseudoheader.js` at
-// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-util-assert-valid-pseudoheader.js`
+// at nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: the internal assertValidPseudoHeader() helper accepts the
-// five legal pseudo-headers and rejects ':foo' with ERR_HTTP2_INVALID_PSEUDOHEADER.
-// The port re-expresses that through the public calls that invoke the helper:
-// client.request() for the request-side set and stream.respond() for the
-// response-side set, recording the synchronous verdict for each name on both
-// stacks.
+// five legal pseudo-headers and rejects ':foo' with
+// ERR_HTTP2_INVALID_PSEUDOHEADER. The port re-expresses that through the public
+// calls that invoke the helper: client.request() for the request-side set and
+// stream.respond() for the response-side set, recording the synchronous verdict
+// for each name on both stacks.
 //
 // Adaptations: `--expose-internals` and `internal/http2/util` are not available
 // to a drop-in library, so there is no direct helper call; `common` is dropped
-// and `assert.throws` predicates are replaced by recorded { name, code, message }
-// facts. A compat request handler routes one stream per pseudo-header to the
+// and `assert.throws` predicates are replaced by recorded { name, code, message
+// } facts. A compat request handler routes one stream per pseudo-header to the
 // response-side probe; each stream is destroyed after its verdict. Both arms
 // run the same client script, with error sinks on sessions and streams, bounded
 // waits and a finally teardown. The generated `date` header is not compared.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probes
-// out/probe-up-pseudofinal.js and out/probe-up-pseudofinal2.js): on the request
+// Node values pinned (read off the running v26.12.1 binary): on the request
 // side all five legal names, including ':status', are accepted by
-// client.request(), while ':foo' throws TypeError/ERR_HTTP2_INVALID_PSEUDOHEADER
-// '":foo" is an invalid pseudoheader or is used incorrectly'. On the response
-// side stream.respond() accepts ':status' and rejects ':path', ':authority',
-// ':scheme', ':method' and ':foo' with the same error shape and the matching
-// quoted name. h2lean agrees on every verdict.
+// client.request(), while ':foo' throws
+// TypeError/ERR_HTTP2_INVALID_PSEUDOHEADER '":foo" is an invalid pseudoheader
+// or is used incorrectly'. On the response side stream.respond() accepts
+// ':status' and rejects ':path', ':authority', ':scheme', ':method' and ':foo'
+// with the same error shape and the matching quoted name. h2lean agrees on
+// every verdict.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

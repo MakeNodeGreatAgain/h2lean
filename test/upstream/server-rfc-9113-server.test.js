@@ -9,21 +9,21 @@
 //
 // Adaptations: `common`, `common.mustCall`, `common.mustNotCall`,
 // `common.mustCallAtLeast`, `common.hasCrypto` and the HTTP/1-style URL are
-// replaced by recorded facts on loopback ports. The generated `date` header
-// and the port inside `:authority` are normalised out. The server is the
+// replaced by recorded facts on loopback ports. The generated `date` header and
+// the port inside `:authority` are normalised out. The server is the
 // implementation under test and the client is fixed to node:http2, with one
 // client per server. Each request await is behind a bounded guard, sinks stop
 // recording before teardown, clients are destroyed and servers closed in a
 // finally.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-u-9113.js, 'server' arm): the strict server sees only the four
-// pseudo-headers; the relaxed server additionally sees foobar 'baz ',
-// x-powered-by 'node-test\t', x-h2-header '\tconnection-test', x-h2-header-2 '
-// connection-test', x-h2-header-3 'connection-test ' and x-h2-header-4
-// 'connection-test\t'; both replies are :status 200 with the full HTML body.
-// h2lean sees only the pseudo-headers in both modes (it ignores the option);
-// that divergence is recorded below rather than hidden.
+// Node values pinned (read off the running v26.12.1 binary, 'server' arm): the
+// strict server sees only the four pseudo-headers; the relaxed server
+// additionally sees foobar 'baz ', x-powered-by 'node-test\t', x-h2-header
+// '\tconnection-test', x-h2-header-2 ' connection-test', x-h2-header-3
+// 'connection-test ' and x-h2-header-4 'connection-test\t'; both replies are
+// :status 200 with the full HTML body. h2lean sees only the pseudo-headers in
+// both modes (it ignores the option); that divergence is recorded below rather
+// than hidden.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

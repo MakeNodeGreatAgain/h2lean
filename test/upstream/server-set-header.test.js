@@ -1,23 +1,25 @@
-// Port of node's `test/parallel/test-http2-server-set-header.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-set-header.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a compat server sets 'foobar', 'X-POWERED-BY' and the forbidden
-// HTTP/1 'connection' header, then ends with a body. Upstream asserts the two custom
-// headers arrive lowercased, the body is intact and an UnsupportedWarning is emitted
-// for the dropped connection header.
+// Upstream scenario: a compat server sets 'foobar', 'X-POWERED-BY' and the
+// forbidden HTTP/1 'connection' header, then ends with a body. Upstream asserts
+// the two custom headers arrive lowercased, the body is intact and an
+// UnsupportedWarning is emitted for the dropped connection header.
 //
-// Adaptations: `common.expectWarning` becomes a process 'warning' listener recorded by
-// name and message; `common.mustCall` becomes recorded facts; the client is fixed to
-// node:http2 and only the server is varied so the wire result is attributable to the
-// server. The generated `date` header is deleted from the response comparison. The
-// client is destroyed and the server closed in a finally block; the wait is bounded.
+// Adaptations: `common.expectWarning` becomes a process 'warning' listener
+// recorded by name and message; `common.mustCall` becomes recorded facts; the
+// client is fixed to node:http2 and only the server is varied so the wire
+// result is attributable to the server. The generated `date` header is deleted
+// from the response comparison. The client is destroyed and the server closed
+// in a finally block; the wait is bounded.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-setheader-
-// variant.js): response headers { ':status': 200, foobar: 'baz',
-// 'x-powered-by': 'node-test' }, events ['response', 'end', 'close'], the exact body,
-// and one UnsupportedWarning "The provided connection header is not valid, the value
-// will be dropped from the header and will never be in use." h2lean now drops the
-// field with the same once-per-process warning and matches the whole transcript.
+// Node values pinned (read off the running v26.12.1 binary variant.js):
+// response headers { ':status': 200, foobar: 'baz', 'x-powered-by': 'node-test'
+// }, events ['response', 'end', 'close'], the exact body, and one
+// UnsupportedWarning "The provided connection header is not valid, the value
+// will be dropped from the header and will never be in use." h2lean now drops
+// the field with the same once-per-process warning and matches the whole
+// transcript.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

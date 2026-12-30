@@ -1,27 +1,29 @@
-// Port of node's `test/parallel/test-http2-server-session-destroy.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-session-destroy.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a client opens a POST request and destroys its own session from
-// the request's write callback, then closes the server. The upstream file is a smoke
-// test with no assertions; the port records what survives on both sides so the shape
-// of a locally-aborted session is pinned rather than merely "does not crash".
+// Upstream scenario: a client opens a POST request and destroys its own session
+// from the request's write callback, then closes the server. The upstream file
+// is a smoke test with no assertions; the port records what survives on both
+// sides so the shape of a locally-aborted session is pinned rather than merely
+// "does not crash".
 //
-// Adaptations: `common.mustCall` and `common.localhostIPv4` become recorded facts and a
-// loopback port. Client and server are both varied (node against node, h2lean against
-// h2lean) because the destroy is a client action; a short settle after the client's
-// 'close' lets the server's stream/session events arrive. All emitters carry error
-// sinks; clients are destroyed and servers closed in a finally block, and the wait is
-// bounded. The generated `date` header plays no part in this scenario.
+// Adaptations: `common.mustCall` and `common.localhostIPv4` become recorded
+// facts and a loopback port. Client and server are both varied (node against
+// node, h2lean against h2lean) because the destroy is a client action; a short
+// settle after the client's 'close' lets the server's stream/session events
+// arrive. All emitters carry error sinks; clients are destroyed and servers
+// closed in a finally block, and the wait is bounded. The generated `date`
+// header plays no part in this scenario.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-pair-check.js,
-// three of three rounds): server stream events ['stream', 'aborted', 'close'] with no
-// stream errors; server session events ['close'] with no session errors; client
-// session events ['close'] with no errors; request events ['writeCallback', 'end']
-// with no errors and flags { destroyed: true, readableEnded: true,
-// writableFinished: true }. A request 'close' after the session is destroyed is a
-// race (present in the scratch probes, absent in some runner turns) and is not
-// pinned. h2lean produces the same stream and session events, but its server session
-// may report one Error/EPIPE "write EPIPE" and its client request reports
+// Node values pinned (read off the running v26.12.1 binary, three of three
+// rounds): server stream events ['stream', 'aborted', 'close'] with no stream
+// errors; server session events ['close'] with no session errors; client
+// session events ['close'] with no errors; request events ['writeCallback',
+// 'end'] with no errors and flags { destroyed: true, readableEnded: true,
+// writableFinished: true }. A request 'close' after the session is destroyed is
+// a race (present in the absent in some runner turns) and is not pinned. h2lean
+// produces the same stream and session events, but its server session may
+// report one Error/EPIPE "write EPIPE" and its client request reports
 // writableFinished false; both are recorded below. The EPIPE count is
 // load-dependent (entry 28), so only its class is pinned.
 'use strict';

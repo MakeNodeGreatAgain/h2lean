@@ -1,28 +1,28 @@
-// Port of node's `test/parallel/test-http2-too-many-headers.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-too-many-headers.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a server is created with maxHeaderListPairs: 0, which node
-// clamps to the RFC minimum of four fields, and must never see a stream. A client
-// sends one ordinary field and expects the stream to be refused with
+// clamps to the RFC minimum of four fields, and must never see a stream. A
+// client sends one ordinary field and expects the stream to be refused with
 // RST_STREAM(ENHANCE_YOUR_CALM), an ERR_HTTP2_STREAM_ERROR on the request and
-// req.rstCode 11. The point is that the field-count limit is enforced before the
-// application handler is reached.
+// req.rstCode 11. The point is that the field-count limit is enforced before
+// the application handler is reached.
 //
-// Adaptations: `common`, `common.mustCall` and `common.expectsError` are replaced
-// by recorded facts; the generated certificate fixture and `localhost` are not
-// needed for an h2c exchange. Both arms run the same script: the client is bound
-// to the server's loopback port, the server answers any stream it is given, and
-// the request's error, close, rstCode and response are recorded. The wait is
-// bounded and records HANG instead of leaving the file silent; every client is
-// destroyed and every server closed in a finally block, with error sinks on all
-// sessions and streams. The generated `date` header is not part of the recorded
-// facts (only :status and the body are read).
+// Adaptations: `common`, `common.mustCall` and `common.expectsError` are
+// replaced by recorded facts; the generated certificate fixture and `localhost`
+// are not needed for an h2c exchange. Both arms run the same script: the client
+// is bound to the server's loopback port, the server answers any stream it is
+// given, and the request's error, close, rstCode and response are recorded. The
+// wait is bounded and records HANG instead of leaving the file silent; every
+// client is destroyed and every server closed in a finally block, with error
+// sinks on all sessions and streams. The generated `date` header is not part of
+// the recorded facts (only :status and the body are read).
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-port-headers.js): the server never sees a stream or a request, the
-// client request errors with Error/ERR_HTTP2_STREAM_ERROR "Stream closed with
-// error code NGHTTP2_ENHANCE_YOUR_CALM", req.rstCode is 11, there is no response
-// and no session error. h2lean enforces the same cap (clamped to four fields,
+// Node values pinned (read off the running v26.12.1 binary): the server never
+// sees a stream or a request, the client request errors with
+// Error/ERR_HTTP2_STREAM_ERROR "Stream closed with error code
+// NGHTTP2_ENHANCE_YOUR_CALM", req.rstCode is 11, there is no response and no
+// session error. h2lean enforces the same cap (clamped to four fields,
 // pseudo-headers counted) and produces the same transcript.
 'use strict';
 const test = require('node:test');

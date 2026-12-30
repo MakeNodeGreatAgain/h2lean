@@ -1,17 +1,17 @@
-// Port of node's `test/parallel/test-http2-util-headers-list.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-util-headers-list.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: the internal header-list utilities build the nghttp2 header
-// string and turn received raw header pairs back into an object — numeric
-// ':status', one-value fields held as scalars, set-cookie as an array, cookie
-// joined with '; ', other repeated fields joined with ', ', and ':authority'
-// taking priority over 'host'. The internal build path also enforces the
-// single-value and forbidden-connection-header rules. The port observes all of
-// that through a live request/response on both stacks.
+// Upstream scenario: the internal header-list utilities build the nghttp2
+// header string and turn received raw header pairs back into an object —
+// numeric ':status', one-value fields held as scalars, set-cookie as an array,
+// cookie joined with '; ', other repeated fields joined with ', ', and
+// ':authority' taking priority over 'host'. The internal build path also
+// enforces the single-value and forbidden-connection-header rules. The port
+// observes all of that through a live request/response on both stacks.
 //
 // Adaptations: `--expose-internals`, `internal/http2/util`,
-// `internalBinding('http2').constants` and `sensitiveHeaders` observability have
-// no public counterpart, so nothing calls buildNgHeaderString() or
+// `internalBinding('http2').constants` and `sensitiveHeaders` observability
+// have no public counterpart, so nothing calls buildNgHeaderString() or
 // toHeaderObject() directly. Instead the server writes a header object with
 // repeated fields and the client records the delivered headers; a second block
 // calls client.request() with each rejected shape and records the synchronous
@@ -19,35 +19,37 @@
 // facts. The generated `date` header is deleted before comparison, and the
 // received object is reduced to string-keyed entries so node's sensitiveHeaders
 // symbol (an internal HPACK hint, not a wire fact) is outside the comparison.
-// Both arms run the same server and client script; clients are destroyed and the
-// server closed in finally, with error sinks and bounded waits.
+// Both arms run the same server and client script; clients are destroyed and
+// the server closed in finally, with error sinks and bounded waits.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probes
-// out/probe-up-headers.js and out/probe-up-headerlist.js): a response with
-// cookie: ['foo','bar'], set-cookie: ['sc1','sc2'] and x-multi: ['first','second']
-// arrives as cookie 'foo; bar', set-cookie ['sc1','sc2'], x-multi 'first, second'
-// and numeric :status 200; a request carrying both ':authority': 'abc' and
-// 'host': 'def' shows :authority 'abc' and host 'def' at the server. Repeated
-// age, content-encoding, date, user-agent and authorization values, and repeated
-// case-insensitive date keys, throw TypeError/ERR_HTTP2_HEADER_SINGLE_VALUE with
-// the lower-cased quoted field name — note that live v26.12.1 treats content-encoding
-// as single-value, unlike upstream's older constant list, while v26.14.0 accepts an array
-// there (measured below). connection, upgrade,
-// te (other than 'trailers'), transfer-encoding, proxy-connection and keep-alive
-// throw TypeError/ERR_HTTP2_INVALID_CONNECTION_HEADERS with the double-quoted
+// Node values pinned (read off the running v26.12.1 binary): a response with
+// cookie: ['foo','bar'], set-cookie: ['sc1','sc2'] and x-multi:
+// ['first','second'] arrives as cookie 'foo; bar', set-cookie ['sc1','sc2'],
+// x-multi 'first, second' and numeric :status 200; a request carrying both
+// ':authority': 'abc' and 'host': 'def' shows :authority 'abc' and host 'def'
+// at the server. Repeated age, content-encoding, date, user-agent and
+// authorization values, and repeated case-insensitive date keys, throw
+// TypeError/ERR_HTTP2_HEADER_SINGLE_VALUE with the lower-cased quoted field
+// name — note that live v26.12.1 treats content-encoding as single-value,
+// unlike upstream's older constant list, while v26.14.0 accepts an array there
+// (measured below). connection, upgrade, te (other than 'trailers'),
+// transfer-encoding, proxy-connection and keep-alive throw
+// TypeError/ERR_HTTP2_INVALID_CONNECTION_HEADERS with the double-quoted
 // lower-cased name; cookie, set-cookie and x-multi arrays are accepted. h2lean
-// agrees on the delivered header object and on every refusal except content-encoding
-// on node binaries older than v26.14.0; the `te: trailers` exception matches too.
+// agrees on the delivered header object and on every refusal except
+// content-encoding on node binaries older than v26.14.0; the `te: trailers`
+// exception matches too.
 //
-// Re-measured on the installed 22.24.0, 24.24.0, 26.13.1, 26.14.0 and 26.15.0 with three
-// runs per binary: the 22, 24 and 26.13.1 verdicts are unchanged, but 26.14.0 accepts an
-// array-valued content-encoding ('ok') instead of throwing ERR_HTTP2_HEADER_SINGLE_VALUE.
-// node's own internal/http2/util lists HTTP2_HEADER_CONTENT_ENCODING in
-// kSingleValueFields at 26.13.1 but not at 26.14.0. h2lean follows the newer measurement
-// without a runtime gate: request() accepts an array on every binary, and a hand-built
-// frame sender (out/probe-ce-join.js, three rounds per binary, both directions) measured
-// that repeated content-encoding lines decode to the comma-space join, as on node
-// 26.14.0 and later. Only the node-side pin is gated.
+// Re-measured on the installed 22.24.0, 24.24.0, 26.13.1, 26.14.0 and 26.15.0
+// with three runs per binary: the 22, 24 and 26.13.1 verdicts are unchanged,
+// but 26.14.0 accepts an array-valued content-encoding ('ok') instead of
+// throwing ERR_HTTP2_HEADER_SINGLE_VALUE. node's own internal/http2/util lists
+// HTTP2_HEADER_CONTENT_ENCODING in kSingleValueFields at 26.13.1 but not at
+// 26.14.0. h2lean follows the newer measurement without a runtime gate:
+// request() accepts an array on every binary, and a hand-built frame sender
+// (three rounds per binary, both directions) measured that repeated
+// content-encoding lines decode to the comma-space join, as on node 26.14.0 and
+// later. Only the node-side pin is gated.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

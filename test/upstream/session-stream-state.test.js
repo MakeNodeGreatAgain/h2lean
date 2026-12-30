@@ -1,28 +1,28 @@
-// Port of node's `test/parallel/test-http2-session-stream-state.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-session-stream-state.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a server stream handler and a client stream each read their
-// own `stream.state` and their session's `state` and assert that every documented
-// field is a number — on the stream: state, weight, sumDependencyWeight,
-// localClose, remoteClose, localWindowSize; on the session: nine window/stream-id
-// and dynamic-table counters. It asserts the shape of the snapshot, not its values.
+// Upstream scenario: a server stream handler and a client stream each read
+// their own `stream.state` and their session's `state` and assert that every
+// documented field is a number — on the stream: state, weight,
+// sumDependencyWeight, localClose, remoteClose, localWindowSize; on the
+// session: nine window/stream-id and dynamic-table counters. It asserts the
+// shape of the snapshot, not its values.
 //
 // Adaptations: `common.mustCall` becomes recorded facts and a bounded promise;
-// `localhost` becomes a loopback port. The upstream client reads the state on the
-// stream's 'ready' event, which h2lean does not emit in this shape, so the port
-// reads it on 'response' on both stacks — the state getter is stable by then and
-// the same assertion is made. The values inside the snapshot are deliberately not
-// compared: AGENTS.md §1 places internal state objects outside the compatibility
-// target, and the two stacks disagree on the stream-state enum and on the HPACK
-// table sizes. Only the field names and their types are pinned. Every client is
-// destroyed and the server closed in a finally block; the one long await is
-// bounded and all error sinks are installed. The generated `date` header is not
-// part of the comparison.
+// `localhost` becomes a loopback port. The upstream client reads the state on
+// the stream's 'ready' event, which h2lean does not emit in this shape, so the
+// port reads it on 'response' on both stacks — the state getter is stable by
+// then and the same assertion is made. The values inside the snapshot are
+// deliberately not compared: AGENTS.md §1 places internal state objects outside
+// the compatibility target, and the two stacks disagree on the stream-state
+// enum and on the HPACK table sizes. Only the field names and their types are
+// pinned. Every client is destroyed and the server closed in a finally block;
+// the one long await is bounded and all error sinks are installed. The
+// generated `date` header is not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-session-state-timeout.js): on both stacks, at both ends of the
-// connection, `state` is an object and all six stream fields and all nine session
-// fields are typeof 'number'.
+// Node values pinned (read off the running v26.12.1 binary): on both stacks, at
+// both ends of the connection, `state` is an object and all six stream fields
+// and all nine session fields are typeof 'number'.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

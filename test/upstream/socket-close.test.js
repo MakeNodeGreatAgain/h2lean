@@ -1,26 +1,28 @@
 // Port of node's `test/parallel/test-http2-socket-close.js` at nodejs/node SHA
 // 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a plain net server hands an accepted socket to a secure HTTP/2
-// server through an explicit 'connection' emit. After the client has seen the
-// response, the raw socket is destroyed first and the HTTP/2 session closed ten
-// milliseconds later -- the reverse of the usual order. The client must still finish
-// and close cleanly; the original regression was a crash in that teardown.
+// Upstream scenario: a plain net server hands an accepted socket to a secure
+// HTTP/2 server through an explicit 'connection' emit. After the client has
+// seen the response, the raw socket is destroyed first and the HTTP/2 session
+// closed ten milliseconds later -- the reverse of the usual order. The client
+// must still finish and close cleanly; the original regression was a crash in
+// that teardown.
 //
-// Adaptations: the fixture key and certificate are generated locally, the upstream
-// host name is a loopback address, common.mustCall becomes recorded facts and the hasCrypto
-// skip is unnecessary. Only the server half is varied: the peer is always the native
-// client, so the recorded close and body belong to one fixed implementation. Every
-// error is captured, both clients are destroyed and both servers are closed in
-// finally, and the two teardown timers are short and unref'd.
+// Adaptations: the fixture key and certificate are generated locally, the
+// upstream host name is a loopback address, common.mustCall becomes recorded
+// facts and the hasCrypto skip is unnecessary. Only the server half is varied:
+// the peer is always the native client, so the recorded close and body belong
+// to one fixed implementation. Every error is captured, both clients are
+// destroyed and both servers are closed in finally, and the two teardown timers
+// are short and unref'd.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-upstream-tls-batch.js): the response is 200 with body 'ok', the server
-// session is captured, the client emits 'close' and reports destroyed true, and no
-// error is emitted on any server object. Measured 3/3 rounds. h2lean produces the
-// same response and close but sometimes emits a session error with code EBADF when
-// the session close races the already-destroyed raw socket; that error is inside
-// the race and is not pinned as an expectation, only constrained if it appears.
+// Node values pinned (read off the running v26.12.1 binary): the response is
+// 200 with body 'ok', the server session is captured, the client emits 'close'
+// and reports destroyed true, and no error is emitted on any server object.
+// Measured 3/3 rounds. h2lean produces the same response and close but
+// sometimes emits a session error with code EBADF when the session close races
+// the already-destroyed raw socket; that error is inside the race and is not
+// pinned as an expectation, only constrained if it appears.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

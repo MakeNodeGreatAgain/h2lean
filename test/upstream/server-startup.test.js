@@ -1,25 +1,28 @@
-// Port of node's `test/parallel/test-http2-server-startup.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-startup.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: five independent smoke checks on starting a server — a secure
-// server and a cleartext server each listen and close without throwing or emitting an
-// error; each transport honours `server.setTimeout()` by emitting 'timeout' on an idle
-// raw socket; and each transport accepts net.Server options, with `allowHalfOpen`
-// observable both on the server and on the accepted socket. The point is that the
-// http2 wrappers do not drop the transport's own behaviour.
+// Upstream scenario: five independent smoke checks on starting a server — a
+// secure server and a cleartext server each listen and close without throwing
+// or emitting an error; each transport honours `server.setTimeout()` by
+// emitting 'timeout' on an idle raw socket; and each transport accepts
+// net.Server options, with `allowHalfOpen` observable both on the server and on
+// the accepted socket. The point is that the http2 wrappers do not drop the
+// transport's own behaviour.
 //
 // Adaptations: node's key/cert fixtures become the generated loopback pair;
-// `common.mustCall`/`common.mustNotCall` become recorded facts; `localhost` becomes a
-// loopback port and all waits are bounded. The socket-level checks speak raw `net` and
-// `tls` rather than an h2 client, exactly as upstream does. The generated `date`
-// header never enters the comparison. Every socket, session and server is torn down
-// in a finally block with error sinks installed.
+// `common.mustCall`/`common.mustNotCall` become recorded facts; `localhost`
+// becomes a loopback port and all waits are bounded. The socket-level checks
+// speak raw `net` and `tls` rather than an h2 client, exactly as upstream does.
+// The generated `date` header never enters the comparison. Every socket,
+// session and server is torn down in a finally block with error sinks
+// installed.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-server-startup.js,
-// three rounds): both transports listen and close with no error; on each, an idle raw
-// socket produces ['timeout', 'setTimeoutCallback'] once; `server.allowHalfOpen` and
-// the accepted socket's `allowHalfOpen` are both true for createServer({allowHalfOpen:true})
-// and createSecureServer({allowHalfOpen:true, ...certs}). h2lean now passes the
+// Node values pinned (read off the running v26.12.1 binary, three rounds): both
+// transports listen and close with no error; on each, an idle raw socket
+// produces ['timeout', 'setTimeoutCallback'] once; `server.allowHalfOpen` and
+// the accepted socket's `allowHalfOpen` are both true for
+// createServer({allowHalfOpen:true}) and
+// createSecureServer({allowHalfOpen:true,...certs}). h2lean now passes the
 // option bag to net.Server on both transports, so all four facts agree.
 'use strict';
 const test = require('node:test');

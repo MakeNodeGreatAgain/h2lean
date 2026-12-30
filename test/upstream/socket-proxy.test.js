@@ -2,30 +2,30 @@
 // 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: stream.session.socket is a safe proxy over the transport
-// socket. It reports readable/writable and an address, refuses direct manipulation
-// of nine socket methods both on read and on assignment, permits reassigning on and
-// once to themselves, routes setTimeout/ref/unref to the session (including through
-// property assignment), reflects writable/readable writes, and is cleared after the
-// session closes.
+// socket. It reports readable/writable and an address, refuses direct
+// manipulation of nine socket methods both on read and on assignment, permits
+// reassigning on and once to themselves, routes setTime to the session
+// (including through property assignment), reflects writable/readable writes,
+// and is cleared after the session closes.
 //
 // Adaptations: the upstream block that inspects node's internal timers with
-// util.inspect and the private kTimeout symbol is not portable surface behaviour and
-// is deliberately omitted -- it measures indentation of an internal Timeout object,
-// not anything an application can rely on. common.mustCall, internal/timers and
-// --expose-internals are replaced by recorded facts; the proxy surface is exercised
-// from a 'stream' handler on both stacks. Because node 20/22 reject a read of
-// socket.destroy, the scenario is gated with SOCKET_DESTROY_ROUTED. Error sinks stay
-// on every object, the client is destroyed and the server closed in finally, and the
-// post-close read is behind a bounded wait.
+// util.inspect and the private kTimeout symbol is not portable surface
+// behaviour and is deliberately omitted -- it measures indentation of an
+// internal Timeout object, not anything an application can rely on.
+// common.mustCall, internal/timers and --expose-internals are replaced by
+// recorded facts; the proxy surface is exercised from a 'stream' handler on
+// both stacks. Because node 20/22 reject a read of socket.destroy, the scenario
+// is gated with SOCKET_DESTROY_ROUTED. Error sinks stay on every object, the
+// client is destroyed and the server closed in finally, and the post-close read
+// is behind a bounded wait.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-upstream-batch.js): the proxy is a net.Socket instance, readable and
-// writable with an object address; all nine refused properties throw
-// ERR_HTTP2_NO_SOCKET_MANIPULATION on both get and set; self-assignment of on/once
-// succeeds; unref/ref flip the underlying handle's hasRef to false/true; writable
-// and readable round-trip assigned booleans; all three assignments forward to the
-// session; and the socket is undefined after close. Measured 3/3 rounds; h2lean
-// agrees on every fact.
+// Node values pinned (read off the running v26.12.1 binary): the proxy is a
+// net.Socket instance, readable and writable with an object address; all nine
+// refused properties throw ERR_HTTP2_NO_SOCKET_MANIPULATION on both get and
+// set; self-assignment of on/once succeeds; unref/ref flip the underlying
+// handle's hasRef to false/true; writable and readable round-trip assigned
+// booleans; all three assignments forward to the session; and the socket is
+// undefined after close. Measured 3/3 rounds; h2lean agrees on every fact.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

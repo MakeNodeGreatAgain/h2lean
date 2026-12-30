@@ -331,14 +331,15 @@ async function once(impl, settings, respond, send, deadline = 350) {
   return got;
 }
 
-// node's bundled nghttp2 changed verdicts between the v20/22 and the v24+ bundles -- measured
-// on v20.19.5, v22.21.1 and v26.12.1 (the full matrix, out/probe-verdicts-node20.js, kept as a
-// scratch because the numbers are the point): the old bundle answers INTERNAL_ERROR where the
-// new one maps the protocol failure to PROTOCOL_ERROR, still enforces RFC 7540 5.3.1's
-// self-dependency rule for PRIORITY (the new one follows RFC 9218 and drops the frame), and
-// reads a too-long content-length as a stream error rather than a connection error. h2lean
-// pins the v24+ verdict everywhere; `nodeWant`, when given, is the measured v20/22 verdict
-// the node arm may answer instead.
+// node's bundled nghttp2 changed verdicts between the v20/22 and the v24+
+// bundles -- measured on v20.19.5, v22.21.1 and v26.12.1 (the full matrix, kept
+// as a scratch because the numbers are the point): the old bundle answers
+// INTERNAL_ERROR where the new one maps the protocol failure to PROTOCOL_ERROR,
+// still enforces RFC 7540 5.3.1's self-dependency rule for PRIORITY (the new
+// one follows RFC 9218 and drops the frame), and reads a too-long
+// content-length as a stream error rather than a connection error. h2lean pins
+// the v24+ verdict everywhere; `nodeWant`, when given, is the measured v20/22
+// verdict the node arm may answer instead.
 async function both(label, settings, respond, send, want, deadline = 350, nodeWant = want) {
   const node = await once(nodeHttp2, settings, respond, send, deadline);
   const ours = await once(h2lean, settings, respond, send, deadline);
@@ -393,16 +394,17 @@ test('WINDOW_UPDATE over the max frame size ends the connection', async () => {
 });
 
 test('a WINDOW_UPDATE that overflows a stream send window ends the connection', async () => {
-  // RFC 9113 6.9.1: a sender whose window would pass 2^31-1 MUST terminate the stream or
-  // the connection, and nghttp2 takes the connection half for the per-stream window just as
-  // for the connection's -- measured on a live node v26.12.1 server with the response open
-  // and the initial 65535 window untouched: GOAWAY(FLOW_CONTROL_ERROR) with lastStreamID
-  // naming the stream, no RST_STREAM, ERR_HTTP2_ERROR on the stream and the session. This
-  // used to be h2lean's stream-level reset -- a live connection left open for a peer that
-  // has already broken its window budget (out/probe-wu-overflow/server.js). On 20/22 node
-  // still answers that shape at stream level (RST, connection up), so the node side is
-  // gated to the measured major (test/node-version.js WINDOW_OVERFLOW_FATAL); h2lean keeps
-  // the v26 verdict on every version.
+  // RFC 9113 6.9.1: a sender whose window would pass 2^31-1 MUST terminate the
+  // stream or the connection, and nghttp2 takes the connection half for the
+  // per-stream window just as for the connection's -- measured on a live node
+  // v26.12.1 server with the response open and the initial 65535 window
+  // untouched: GOAWAY(FLOW_CONTROL_ERROR) with lastStreamID naming the stream,
+  // no RST_STREAM, ERR_HTTP2_ERROR on the stream and the session. This used to
+  // be h2lean's stream-level reset -- a live connection left open for a peer
+  // that has already broken its window budget. On 20/22 node still answers that
+  // shape at stream level (RST, connection up), so the node side is gated to
+  // the measured major (test/node-version.js WINDOW_OVERFLOW_FATAL); h2lean
+  // keeps the v26 verdict on every version.
   await both('WU(1, 0x7fffffff) on the unconsumed window', undefined, false, (sock) => {
     sock.write(req(REQ));
     sock.write(wu(1, 0x7fffffff));
@@ -733,15 +735,18 @@ test('WINDOW_UPDATE and RST_STREAM for a stream in the idle state end the connec
       sock.write(rst(3, 0));
       sock.write(req(REQ));
     }, 'GOAWAY(PROTOCOL_ERROR)', 350, 'GOAWAY(INTERNAL_ERROR)');
-    // The line is the highest id the peer has opened, not whether a stream object still exists:
-    // after stream 1 was served, its id is at or below that line and a late WINDOW_UPDATE or reset
-    // for it is 5.1's "discard" case -- no verdict of any kind, the connection lives. Whether the
-    // answer to stream 1 itself still goes out is NOT part of that rule and is not asserted here:
-    // measured over six runs of each shape written as ONE coalesced write (out/probe-discard.js,
-    // kept as a scratch because the number is the point), node answers the WINDOW_UPDATE shape 6/6
-    // and discards the answer to the RST_STREAM shape 6/6 while h2lean answers both 6/6 -- the same
-    // queued-answer race as the KNOWN DIVERGENCE at the end of this file -- and under full-suite
-    // load node's side of it flips. What neither stack may do is treat the frame as an error.
+    // The line is the highest id the peer has opened, not whether a stream
+    // object still exists: after stream 1 was served, its id is at or below
+    // that line and a late WINDOW_UPDATE or reset for it is 5.1's "discard"
+    // case -- no verdict of any kind, the connection lives. Whether the answer
+    // to stream 1 itself still goes out is NOT part of that rule and is not
+    // asserted here: measured over six runs of each shape written as ONE
+    // coalesced write (kept as a scratch because the number is the point), node
+    // answers the WINDOW_UPDATE shape 6/6 and discards the answer to the
+    // RST_STREAM shape 6/6 while h2lean answers both 6/6 -- the same
+    // queued-answer race as the KNOWN DIVERGENCE at the end of this file -- and
+    // under full-suite load node's side of it flips. What neither stack may do
+    // is treat the frame as an error.
     await noVerdictTest('WINDOW_UPDATE for a served stream 1', true, (sock) => {
       sock.write(frame(f.HEADERS, EOH | EOS, 1, REQ));
       sock.write(wu(1, 1024));
@@ -1283,18 +1288,20 @@ test('a peer GOAWAY with NO_ERROR starts our own graceful close', async () => {
 // ---- what the two stacks still disagree on ---------------------------------------------------
 
 test('the GOAWAY for a refused header block names the block\'s stream, as node\'s does', async () => {
-  // nghttp2 opens the stream in prep_frame, after the frame's length, padding and priority
-  // checks but BEFORE the block is decoded or any verdict on it is given -- so when a frame is
-  // rejected after that point (an undecodable block, a header list over maxHeaderListSize),
-  // node's GOAWAY names the stream id it read out of that frame's header. h2lean used to name
-  // only the streams a stream object was made for -- 0 here -- which tells a client the request
-  // is retryable when it was already acted on: the last-stream id IS the retry boundary, and
-  // naming the refused stream is the safe direction. Measured on v26.12.1 for the whole family
-  // (out/probe-last-id.js), and the boundary is exact on both stacks: WINDOW_UPDATE, RST_STREAM
-  // and DATA refused ABOVE the line answer last=1 -- the served stream -- on both, because
-  // nghttp2 does not open a stream for a control frame; frames refused BEFORE the acceptance
-  // point (over max frame size, malformed padding, an even id) do not move it either. The CODE
-  // is compared in the tests above.
+  // nghttp2 opens the stream in prep_frame, after the frame's length, padding
+  // and priority checks but BEFORE the block is decoded or any verdict on it is
+  // given -- so when a frame is rejected after that point (an undecodable
+  // block, a header list over maxHeaderListSize), node's GOAWAY names the
+  // stream id it read out of that frame's header. h2lean used to name only the
+  // streams a stream object was made for -- 0 here -- which tells a client the
+  // request is retryable when it was already acted on: the last-stream id IS
+  // the retry boundary, and naming the refused stream is the safe direction.
+  // Measured on v26.12.1 for the whole family, and the boundary is exact on
+  // both stacks: WINDOW_UPDATE, RST_STREAM and DATA refused ABOVE the line
+  // answer last=1 -- the served stream -- on both, because nghttp2 does not
+  // open a stream for a control frame; frames refused BEFORE the acceptance
+  // point (over max frame size, malformed padding, an even id) do not move it
+  // either. The CODE is compared in the tests above.
   const oversized = (sock) => {
     sock.write(frame(f.HEADERS, EOH | EOS, 1, Buffer.concat([REQ, big(16370)])));
   };

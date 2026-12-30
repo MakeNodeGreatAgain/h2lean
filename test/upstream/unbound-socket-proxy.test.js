@@ -1,5 +1,5 @@
-// Port of node's `test/parallel/test-http2-unbound-socket-proxy.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-unbound-socket-proxy.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a client finishes a request, closes the session and keeps
 // the object it got from client.socket. Once the session is gone that object is
@@ -13,17 +13,17 @@
 // `resume()`. The `net.Socket` identity check uses the public net module. Both
 // arms run the same client/server script. Every client is destroyed and every
 // server closed in a finally block; the wait for the session's 'close' event is
-// bounded and all session/server/socket errors have sinks. The generated
-// `date` response header is not part of the comparison. LIMITATION: the proxy's
+// bounded and all session/server/socket errors have sinks. The generated `date`
+// response header is not part of the comparison. LIMITATION: the proxy's
 // arbitrary-symbol behaviour is not probed, only the three verbs upstream used.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-up-unbound.js): before close the socket is a bound Socket whose
-// unknown property reads and writes succeed and which satisfies
-// `instanceof net.Socket`; after client.close() and the session's 'close' event,
-// a read, a write, an `instanceof` check and String() each throw
-// Error/ERR_HTTP2_SOCKET_UNBOUND with message 'The socket has been disconnected
-// from the Http2Session'. h2lean's saved proxy now gives the same verdict.
+// Node values pinned (read off the running v26.12.1 binary): before close the
+// socket is a bound Socket whose unknown property reads and writes succeed and
+// which satisfies `instanceof net.Socket`; after client.close() and the
+// session's 'close' event, a read, a write, an `instanceof` check and String()
+// each throw Error/ERR_HTTP2_SOCKET_UNBOUND with message 'The socket has been
+// disconnected from the Http2Session'. h2lean's saved proxy now gives the same
+// verdict.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

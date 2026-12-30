@@ -1,23 +1,24 @@
 // Port of node's `test/parallel/test-http2-socket-proxy-handler-for-has.js` at
 // nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: inside a compat handler on a secure server, req.socket must be
-// the same stream proxy the rest of the compat layer exposes. Its `encrypted`
-// property must read as true over TLS, and the `in` operator must see that property
-// through the proxy's has trap. The response is otherwise uninteresting.
+// Upstream scenario: inside a compat handler on a secure server, req.socket
+// must be the same stream proxy the rest of the compat layer exposes. Its
+// `encrypted` property must read as true over TLS, and the `in` operator must
+// see that property through the proxy's has trap. The response is otherwise
+// uninteresting.
 //
-// Adaptations: the fixture pair is generated locally, the upstream host name becomes
-// a loopback address, common.mustCall and the hasCrypto skip are replaced by recorded facts,
-// and the console.log of the headers is dropped. Only the server half is varied: the
-// peer is always the native client. Error sinks stay on the server, client and
-// request; the client is destroyed and the server closed in finally, and the end of
-// the response is awaited behind a bounded deadline.
+// Adaptations: the fixture pair is generated locally, the upstream host name
+// becomes a loopback address, common.mustCall and the hasCrypto skip are
+// replaced by recorded facts, and the console.log of the headers is dropped.
+// Only the server half is varied: the peer is always the native client. Error
+// sinks stay on the server, client and request; the client is destroyed and the
+// server closed in finally, and the end of the response is awaited behind a
+// bounded deadline.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-upstream-tls-batch.js): req.socket.encrypted is the boolean true,
-// 'encrypted' in req.socket is true, a missing property is not reported by `in`,
-// the response status is 200 and no errors are emitted. Measured 3/3 rounds; h2lean
-// agrees on every fact.
+// Node values pinned (read off the running v26.12.1 binary):
+// req.socket.encrypted is the boolean true, 'encrypted' in req.socket is true,
+// a missing property is not reported by `in`, the response status is 200 and no
+// errors are emitted. Measured 3/3 rounds; h2lean agrees on every fact.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

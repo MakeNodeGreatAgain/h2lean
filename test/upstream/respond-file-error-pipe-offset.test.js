@@ -5,23 +5,22 @@
 // because the stat is not a regular file the seek options are refused with
 // ERR_HTTP2_SEND_FILE_NOSEEK through options.onError, statCheck is not called
 // and the application answers 404. A writer is opened on the FIFO so the
-// server's open() can complete; EPIPE from that writer is tolerated because
-// the refusal may close the read end before the write finishes.
+// server's open() can complete; EPIPE from that writer is tolerated because the
+// refusal may close the read end before the write finishes.
 //
-// Adaptations: node's common/tmpdir, hasCrypto and isWindows gates, expectsError
-// and mustCall/mustNotCall are replaced by a generated temporary directory,
-// recorded facts and a skip when mkfifo is not installed. The child process is
-// a bounded spawnSync with a timeout; the FIFO writer is an asynchronous open
-// with an error sink and no references held after the test. `localhost`
-// becomes a loopback port, the generated `date` header is stripped from the
-// response block, clients are destroyed and servers closed in finally.
+// Adaptations: node's common/tmpdir, hasCrypto and isWindows gates,
+// expectsError and mustCall/mustNotCall are replaced by a generated temporary
+// directory, recorded facts and a skip when mkfifo is not installed. The child
+// process is a bounded spawnSync with a timeout; the FIFO writer is an
+// asynchronous open with an error sink and no references held after the test.
+// `localhost` becomes a loopback port, the generated `date` header is stripped
+// from the response block, clients are destroyed and servers closed in finally.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-respond-file.js): onError receives Error/ERR_HTTP2_SEND_FILE_NOSEEK
-// with message "Offset or length can only be specified for regular files",
-// statCheck is not called, the client sees :status 404, an empty body, 'end'
-// and 'close', and no error events fire on either side. h2lean recorded the
-// same facts in the same session.
+// Node values pinned (read off the running v26.12.1 binary): onError receives
+// Error/ERR_HTTP2_SEND_FILE_NOSEEK with message "Offset or length can only be
+// specified for regular files", statCheck is not called, the client sees
+// :status 404, an empty body, 'end' and 'close', and no error events fire on
+// either side. h2lean recorded the same facts in the same session.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

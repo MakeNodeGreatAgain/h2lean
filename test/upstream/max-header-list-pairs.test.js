@@ -1,37 +1,36 @@
 // Focused differential port of the HTTP/2 `maxHeaderListPairs` client option at
 // nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a. There is no single
 // upstream parallel test for this option; the scenario is assembled from its
-// handling in the bundled internal/http2/util.js and pinned to a live node binary.
+// handling in the bundled internal/http2/util.js and pinned to a live node
+// binary.
 //
-// Upstream scenario restated: a client with maxHeaderListPairs: 4 speaks to a peer
-// that answers with a response header block. The option bounds the number of
-// decoded fields in one block, pseudo-headers included, so a block of five
+// Upstream scenario restated: a client with maxHeaderListPairs: 4 speaks to a
+// peer that answers with a response header block. The option bounds the number
+// of decoded fields in one block, pseudo-headers included, so a block of five
 // fields is refused while one of four is accepted. The other blocks check the
 // boundary cases: the pseudo-header alone counts as one field, informational
 // (1xx) blocks and the later response are checked independently, trailer blocks
 // are checked the same way, and the default cap is 128.
 //
-// Adaptations: no upstream `common` helpers are available, so every outcome is a
-// recorded fact rather than a mustCall; the peer is a raw net socket on both
+// Adaptations: no upstream `common` helpers are available, so every outcome is
+// a recorded fact rather than a mustCall; the peer is a raw net socket on both
 // arms, because the header blocks must be built field by field and a real node
 // server would apply its own framing; loopback replaces `localhost`; the client
 // library is the only varied arm. Every client is destroyed and every server
 // closed in a finally block, the one wait is behind a bounded deadline, and no
 // timer is left ref'd. Generated `date` headers play no part in the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probes
-// out/probe-fix-client-maxpairs*.js, out/probe-fix-client-defaultpairs.js and
-// out/probe-fix-client-pairwire.js): with cap 4, a block of four fields (including
-// :status) produces response 200, and one of five fields produces
-// ERR_HTTP2_STREAM_ERROR "Stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM",
-// stream.rstCode 11 and RST_STREAM(11) on the wire, with no session error and no
-// GOAWAY caused by the refusal. One :status-only block passes with cap 1, so
-// pseudo-headers count. Two four-field blocks, the first informational (100),
-// both pass with cap 4, so 1xx blocks do not accumulate. Five trailer fields are
-// refused the same way as five response fields. The default cap is 128: 128
-// fields pass and 129 are refused. maxSessionMemory at 64..1024 did not change
-// any of these verdicts in the probe shape, so no memory-derived verdict is
-// pinned here.
+// Node values pinned (read off the running v26.12.1 binary): with cap 4, a
+// block of four fields (including :status) produces response 200, and one of
+// five fields produces ERR_HTTP2_STREAM_ERROR "Stream closed with error code
+// NGHTTP2_ENHANCE_YOUR_CALM", stream.rstCode 11 and RST_STREAM(11) on the wire,
+// with no session error and no GOAWAY caused by the refusal. One :status-only
+// block passes with cap 1, so pseudo-headers count. Two four-field blocks, the
+// first informational (100), both pass with cap 4, so 1xx blocks do not
+// accumulate. Five trailer fields are refused the same way as five response
+// fields. The default cap is 128: 128 fields pass and 129 are refused.
+// maxSessionMemory at 64..1024 did not change any of these verdicts in the
+// probe shape, so no memory-derived verdict is pinned here.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

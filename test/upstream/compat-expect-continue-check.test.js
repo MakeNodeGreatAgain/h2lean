@@ -1,25 +1,27 @@
-// Port of node's `test/parallel/test-http2-compat-expect-continue-check.js` at nodejs/node
-// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a (CONTRIBUTING.md §1: the upstream file is a
-// scenario source, node's measured value is the expectation).
+// Port of node's `test/parallel/test-http2-compat-expect-continue-check.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a (CONTRIBUTING.md §1:
+// the upstream file is a scenario source, node's measured value is the
+// expectation).
 //
-// Upstream scenario: with no 'request' listener, a POST carrying expect: 100-continue
-// reaches the server's 'checkContinue' handler. It writes 100 and a 200 with a body, then
-// checks that a second writeContinue() returns false immediately and on a later turn after
-// 'finish'. The client must see 'continue' before 'response', send the rest of the request
-// only on 'response' and read the body.
+// Upstream scenario: with no 'request' listener, a POST carrying expect:
+// 100-continue reaches the server's 'checkContinue' handler. It writes 100 and
+// a 200 with a body, then checks that a second writeContinue() returns false
+// immediately and on a later turn after 'finish'. The client must see
+// 'continue' before 'response', send the rest of the request only on 'response'
+// and read the body.
 //
-// Adaptations: common.mustCall()/mustNotCall() counters become recorded lines, the absence
-// of a 'request' event is asserted as an absent line, return values are recorded as strings,
-// and the client's 100 is recorded under both 'continue' and 'information' so the port does
-// not depend on which name a version uses. The arm is bounded by a watchdog and cleans up
-// in one place.
+// Adaptations: common.mustCall()/mustNotCall() counters become recorded lines,
+// the absence of a 'request' event is asserted as an absent line, return values
+// are recorded as strings, and the client's 100 is recorded under both
+// 'continue' and 'information' so the port does not depend on which name a
+// version uses. The arm is bounded by a watchdog and cleans up in one place.
 //
-// Node values pinned (read off the running v26.12.1 binary, scratch probe
-// out/probe-compat-expect-continue-check.js, 3/3 runs): the handler sees POST with
-// expect=100-continue; writeContinue() returns true then false, and false again after
-// 'finish'; 'finish' reports headersSent=true; the client sees exactly one 'continue',
-// no 'information' event, :status 200 with continue=true, and the body 'other stuff!\n'.
-// h2lean matched every line in the same probe.
+// Node values pinned (read off the running v26.12.1 binary, 3/3 runs): the
+// handler sees POST with expect=100-continue; writeContinue() returns true then
+// false, and false again after 'finish'; 'finish' reports headersSent=true; the
+// client sees exactly one 'continue', no 'information' event, :status 200 with
+// continue=true, and the body 'other stuff!\n'. h2lean matched every line in
+// the same probe.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

@@ -1,5 +1,5 @@
-// Port of node's `test/parallel/test-http2-respond-file-404.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-respond-file-404.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: respondWithFile() is given a path that does not exist.
 // options.onError receives the open error, statCheck must not be called, the
@@ -12,17 +12,16 @@
 // directory and `localhost` by a loopback port. The generated absolute path is
 // normalised to '<path>' in the transcript (and to its basename for err.path),
 // so the pin keeps node's measured message template without a machine-specific
-// value. The generated
-// `date` header is stripped from the response block. Every client is destroyed,
-// every server closed and the directory removed in finally; all error events
-// go through sinks and the wait is behind a bounded timer.
+// value. The generated `date` header is stripped from the response block. Every
+// client is destroyed, every server closed and the directory removed in
+// finally; all error events go through sinks and the wait is behind a bounded
+// timer.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-respond-file.js): onError receives Error/ENOENT with message
-// "ENOENT: no such file or directory, open '<path>'" and err.path equal to the
-// requested path; statCheck is not called; the client receives :status 404, an
-// empty body, 'end' and 'close'; no error event fires on either side. h2lean
-// recorded the same facts in the same session.
+// Node values pinned (read off the running v26.12.1 binary): onError receives
+// Error/ENOENT with message "ENOENT: no such file or directory, open '<path>'"
+// and err.path equal to the requested path; statCheck is not called; the client
+// receives :status 404, an empty body, 'end' and 'close'; no error event fires
+// on either side. h2lean recorded the same facts in the same session.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

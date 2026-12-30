@@ -1,26 +1,29 @@
-// Port of node's `test/parallel/test-http2-session-destroy-stream-handler.js` at
-// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-session-destroy-stream-handler.js`
+// at nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a stress regression for a C++ abort when a server destroys the
-// session from inside a 'stream' handler while nghttp2 is still inside mem_recv and
-// more HEADERS/DATA sit in the same socket buffer. The server caps concurrency at four,
-// destroys the session on every stream, and a client runs 40 rounds of eight POST
-// streams with a 2 KB body. The verdict is that every round completes and the process
-// survives — upstream's assertion is really the absence of an abort, not a value.
+// Upstream scenario: a stress regression for a C++ abort when a server destroys
+// the session from inside a 'stream' handler while nghttp2 is still inside
+// mem_recv and more HEADERS/DATA sit in the same socket buffer. The server caps
+// concurrency at four, destroys the session on every stream, and a client runs
+// 40 rounds of eight POST streams with a 2 KB body. The verdict is that every
+// round completes and the process survives — upstream's assertion is really the
+// absence of an abort, not a value.
 //
-// Adaptations: `common.mustCall` becomes counted facts, `localhost` becomes a loopback
-// port and the round chain is bounded by a deadline so a hang fails the test instead of
-// the runner. Every session and stream gets an 'error' sink and all clients, sessions
-// and the server are destroyed in a finally block; no timer stays ref'd past the test.
-// The generated `date` header is not part of the comparison.
+// Adaptations: `common.mustCall` becomes counted facts, `localhost` becomes a
+// loopback port and the round chain is bounded by a deadline so a hang fails
+// the test instead of the runner. Every session and stream gets an 'error' sink
+// and all clients, sessions and the server are destroyed in a finally block; no
+// timer stays ref'd past the test. The generated `date` header is not part of
+// the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-session-
-// destroy-stream-handler.js, four rounds): 40 server sessions, 40 server streams, 40
-// client closes, 40 completed rounds, no timeout and no error on any session. h2lean
-// produced the same 40/40/40/40 transcript in every measured round but emitted between
-// two and ten client-side EPIPE errors (the count moved from round to round); that is a
-// KNOWN DIVERGENCE recorded below and in the report, so the h2lean assertion pins only
-// that any errors are EPIPE, not how many there are.
+// Node values pinned (read off the running v26.12.1 binary
+// destroy-stream-handler.js, four rounds): 40 server sessions, 40 server
+// streams, 40 client closes, 40 completed rounds, no timeout and no error on
+// any session. h2lean produced the same 40/40/40/40 transcript in every
+// measured round but emitted between two and ten client-side EPIPE errors (the
+// count moved from round to round); that is a KNOWN DIVERGENCE recorded below
+// and in the report, so the h2lean assertion pins only that any errors are
+// EPIPE, not how many there are.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

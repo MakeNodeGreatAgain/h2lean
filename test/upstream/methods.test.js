@@ -2,8 +2,8 @@
 // 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a server using the low-level 'stream' event accepts five
-// request methods — the three common ones plus the custom tokens FOO and A_B_C —
-// responds with status 200 and content-type text/html, and ends with the body
+// request methods — the three common ones plus the custom tokens FOO and A_B_C
+// — responds with status 200 and content-type text/html, and ends with the body
 // "hello world". A single client sends one request per method and reads each
 // answer to its end. The point is that an arbitrary valid HTTP token is carried
 // through in :method unchanged, not that the server filters a method allowlist.
@@ -11,17 +11,17 @@
 // Adaptations: `common`, `common.mustCall`, `common.hasCrypto` and the
 // address/port plumbing are replaced by recorded facts and the diff-harness
 // listen()/closeServer() helpers; the client requests are awaited instead of a
-// countdown in the end callbacks. Both the node:http2 and the h2lean arm run the
-// same script with a fresh server and client; every client is destroyed and every
-// server closed in a finally block, and the one await is behind a bounded guard.
-// The generated `date` response header is never part of the comparison.
+// countdown in the end callbacks. Both the node:http2 and the h2lean arm run
+// the same script with a fresh server and client; every client is destroyed and
+// every server closed in a finally block, and the one await is behind a bounded
+// guard. The generated `date` response header is never part of the comparison.
 // LIMITATION: only the five upstream methods are exercised; validity of other
 // tokens is not surveyed.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-api-methods.js): the server sees GET, POST, PATCH, FOO and A_B_C in
-// that order with :path '/', every response has status 200 and content-type
-// text/html, and every body is "hello world"; no error events on either side.
+// Node values pinned (read off the running v26.12.1 binary): the server sees
+// GET, POST, PATCH, FOO and A_B_C in that order with :path '/', every response
+// has status 200 and content-type text/html, and every body is "hello world";
+// no error events on either side.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

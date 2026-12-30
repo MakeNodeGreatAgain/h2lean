@@ -1,5 +1,5 @@
-// Port of node's `test/parallel/test-http2-respond-errors.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-respond-errors.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a stream handler starts a response, calls respond() again
 // to get ERR_HTTP2_HEADERS_SENT, destroys the stream and calls respond() once
@@ -11,8 +11,7 @@
 // are dropped: the handler uses the public respond() and records thrown errors
 // as { name, code, message }. The client is a real client with error sinks, a
 // bounded wait for 'close', and explicit teardown in a finally block. No
-// generated `date` header is compared. The probe is out/probe-upstream-ten.js
-// (mode respond-errors).
+// generated `date` header is compared.
 //
 // Node values pinned (read off the running v26.12.1 binary): the second
 // respond() throws Error/ERR_HTTP2_HEADERS_SENT "Response has already been

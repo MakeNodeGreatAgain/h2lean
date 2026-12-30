@@ -1,34 +1,33 @@
-// Port of node's `test/parallel/test-http2-server-push-stream-head.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-push-stream-head.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: pushStream() is called with :method HEAD. The pushed stream
-// must be already ended on the writable side, respond() must still send a
-// header-only response, and writing to it afterwards must emit
-// ERR_STREAM_WRITE_AFTER_END. On the client the PUSH_PROMISE carries method HEAD
-// and the pushed stream emits 'push' with no data, then 'end' and 'close'; the
-// original request still completes with body 'test'.
+// Upstream scenario: pushStream() is called with :method HEAD. The pushed
+// stream must be already ended on the writable side, respond() must still send
+// a header-only response, and writing to it afterwards must emit
+// ERR_STREAM_WRITE_AFTER_END. On the client the PUSH_PROMISE carries method
+// HEAD and the pushed stream emits 'push' with no data, then 'end' and 'close';
+// the original request still completes with body 'test'.
 //
 // Adaptations: `common`, `common.mustCall`, `common.mustNotCall`,
-// `common.expectsError`, `common.hasCrypto`, `Countdown` and the HTTP/1-style URL
-// are replaced by recorded facts on a loopback port. The private
+// `common.expectsError`, `common.hasCrypto`, `Countdown` and the HTTP/1-style
+// URL are replaced by recorded facts on a loopback port. The private
 // `_writableState.ended` assertion is not pinned because it is not surface API;
 // the public `writableEnded` is recorded instead. The generated `date` header
 // and the port inside `:authority` are normalised out. The client is fixed to
 // node:http2 and the server implementation is varied; a short bounded quiet
-// window lets the pushed stream's terminal events land, all awaits are
-// bounded, sinks stop recording before teardown, the client is destroyed and
-// the server closed in a finally.
+// window lets the pushed stream's terminal events land, all awaits are bounded,
+// sinks stop recording before teardown, the client is destroyed and the server
+// closed in a finally.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-u-pushhead.js): the push callback gets err null and public
-// writableEnded true both before and after respond(); the post-end write returns
-// false and the pushed stream emits one error, Error /
-// ERR_STREAM_WRITE_AFTER_END "write after end". The client sees one PUSH_PROMISE
-// with method HEAD, scheme 'http', path '/' and authority the loopback port, one
-// 'push' with :status 200 (plus the generated date, ignored), no data, 'end' and
-// 'close' both firing, and the request body 'test'. h2lean now reports
-// writableEnded true both before and after respond(); its private
-// `_writableState` is not pinned.
+// Node values pinned (read off the running v26.12.1 binary): the push callback
+// gets err null and public writableEnded true both before and after respond();
+// the post-end write returns false and the pushed stream emits one error, Error
+// / ERR_STREAM_WRITE_AFTER_END "write after end". The client sees one
+// PUSH_PROMISE with method HEAD, scheme 'http', path '/' and authority the
+// loopback port, one 'push' with :status 200 (plus the generated date,
+// ignored), no data, 'end' and 'close' both firing, and the request body
+// 'test'. h2lean now reports writableEnded true both before and after
+// respond(); its private `_writableState` is not pinned.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

@@ -1,21 +1,22 @@
 // Port of node's `test/parallel/test-http2-respond-file-304.js` at nodejs/node
 // SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: respondWithFile() is given a statCheck callback that starts
-// a 304 response itself and returns false to cancel the file send; the client
-// must see :status 304 with no content-type and no body.
+// Upstream scenario: respondWithFile() is given a statCheck callback that
+// starts a 304 response itself and returns false to cancel the file send; the
+// client must see :status 304 with no content-type and no body.
 //
 // Adaptations: node's `common/fixtures` elipses.txt is replaced by a checked-in
 // text file in this repository; `common.mustCall`/`mustNotCall` become recorded
 // facts; teardown is explicit with error sinks and bounded waits. Only :status,
 // content-type and body bytes are compared, so the generated `date` header is
-// out of scope. The probe is out/probe-upstream-ten.js (mode respond-file-304).
+// out of scope.
 //
 // Node values pinned (re-measured on a live v26.14.0 server): statCheck sees a
-// regular file with content-type text/plain and :status 200; the client receives
-// :status 304, no content-type, an empty body and 'end'. node's respond() ends a
-// 304 inside the call, so the cancelled file send leaves no half open. h2lean now
-// does the same; the raw-socket probe shows HEADERS/ES/EH on both stacks.
+// regular file with content-type text/plain and :status 200; the client
+// receives :status 304, no content-type, an empty body and 'end'. node's
+// respond() ends a 304 inside the call, so the cancelled file send leaves no
+// half open. h2lean now does the same; the raw-socket probe shows HEADERS/ES/EH
+// on both stacks.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

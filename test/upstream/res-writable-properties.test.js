@@ -6,10 +6,10 @@
 // writableObjectMode, writableNeedDrain and writableLength before and after
 // writes, plus writableLength/writableFinished in the 'finish' callback.
 //
-// Adaptations: `common.mustCall` is replaced by recorded facts, the fixture-free
-// socket is the real loopback one, and cleanup is explicit in a finally block
-// with error sinks and a bounded wait. The generated `date` header is not part
-// of the comparison. The probe is out/probe-upstream-ten.js (mode writable).
+// Adaptations: `common.mustCall` is replaced by recorded facts, the
+// fixture-free socket is the real loopback one, and cleanup is explicit in a
+// finally block with error sinks and a bounded wait. The generated `date`
+// header is not part of the comparison.
 //
 // Node values pinned (read off the running v26.12.1 binary): response and
 // socket writableHighWaterMark are both 65536 (16384 below 22, see

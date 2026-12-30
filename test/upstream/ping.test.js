@@ -23,21 +23,20 @@
 // are recorded and the one long await is behind a bounded guard. The generated
 // `date` response header is not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probes
-// out/probe-api-ping.js and out/probe-fix-client-ping2.js): the two client
+// Node values pinned (read off the running v26.12.1 binary): the two client
 // callbacks receive err null, a number duration and the bytes 6162636465666768
 // and 0100020003000400 respectively; ping() returns true for both; the third
 // ping returns false and its callback receives Error/ERR_HTTP2_PING_CANCEL
-// "HTTP2 ping cancelled" with an undefined duration, called synchronously before
-// ping() returns; the server's ping callback returns true and receives an
-// eight-byte value; the response is 200 with body "ok". The default cap is ten
-// outstanding pings, overridable with maxOutstandingPings. All eleven validation
-// throws were measured (four payload types, three lengths, four callback types)
-// and agree on every detail quoted below. The server half has the same cap: with
-// maxOutstandingPings 1, ping() returns true then false, and the refused call's
-// callback fires SYNCHRONOUSLY with Error/ERR_HTTP2_PING_CANCEL "HTTP2 ping
-// cancelled" and undefined duration and pong, before ping() returns (measured with
-// out/probe-fix-server-ping-limit.js on a live node server, caps 1 and 3).
+// "HTTP2 ping cancelled" with an undefined duration, called synchronously
+// before ping() returns; the server's ping callback returns true and receives
+// an eight-byte value; the response is 200 with body "ok". The default cap is
+// ten outstanding pings, overridable with maxOutstandingPings. All eleven
+// validation throws were measured (four payload types, three lengths, four
+// callback types) and agree on every detail quoted below. The server half has
+// the same cap: with maxOutstandingPings 1, ping() returns true then false, and
+// the refused call's callback fires SYNCHRONOUSLY with
+// Error/ERR_HTTP2_PING_CANCEL "HTTP2 ping cancelled" and undefined duration and
+// pong, before ping() returns (measured on a live node server, caps 1 and 3).
 // h2lean now pins the same values on both halves.
 'use strict';
 const test = require('node:test');

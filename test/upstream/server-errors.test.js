@@ -11,21 +11,22 @@
 // Adaptations: `common`, `common.mustCall`, `common.hasCrypto` and the HTTP/1
 // URL spelling are not portable surface API; listeners record `{ same, name,
 // code, message }` facts instead, and the client targets a loopback port. Only
-// the first block is ported: the second relies on a process-level uncaughtException,
-// and `node:test` installs its own handler that marks such a throw as a file-level
-// failure before an in-test sink can assert on it, so it has no honest in-process
-// surface here. Both arms use the 'stream' API on the server and a node:http2
-// client; every sink stops recording before teardown, the client is destroyed and
-// the server closed in a finally, and the one await is behind a bounded guard. The
-// generated `date` response header is not part of the comparison.
+// the first block is ported: the second relies on a process-level
+// uncaughtException, and `node:test` installs its own handler that marks such a
+// throw as a file-level failure before an in-test sink can assert on it, so it
+// has no honest in-process surface here. Both arms use the 'stream' API on the
+// server and a node:http2 client; every sink stops recording before teardown,
+// the client is destroyed and the server closed in a finally, and the one await
+// is behind a bounded guard. The generated `date` response header is not part
+// of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-u-errors.js
-// and out/probe-u-uncaught.js): the stream emits exactly one 'error' event whose
-// argument is the identical Error object (`same: true`), name 'Error', code
-// undefined, message 'kaboom'; no session or server 'error' fires and the client
-// records none. With no 'error' listener the process receives one uncaughtException
-// with name 'Error' and message 'kaboom no handler' (the unportable block).
-// h2lean pins the same stream-level facts.
+// Node values pinned (read off the running v26.12.1 binary): the stream emits
+// exactly one 'error' event whose argument is the identical Error object
+// (`same: true`), name 'Error', code undefined, message 'kaboom'; no session or
+// server 'error' fires and the client records none. With no 'error' listener
+// the process receives one uncaughtException with name 'Error' and message
+// 'kaboom no handler' (the unportable block). h2lean pins the same stream-level
+// facts.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

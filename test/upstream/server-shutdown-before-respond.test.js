@@ -1,23 +1,25 @@
-// Port of node's `test/parallel/test-http2-server-shutdown-before-respond.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-shutdown-before-respond.js`
+// at nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: the server's 'stream' handler calls session.goaway(1) and then
-// responds with 'data'. The client is expected to see a GOAWAY, ERR_HTTP2_SESSION_ERROR
-// on both the session and the request, and no DATA at all.
+// Upstream scenario: the server's 'stream' handler calls session.goaway(1) and
+// then responds with 'data'. The client is expected to see a GOAWAY,
+// ERR_HTTP2_SESSION_ERROR on both the session and the request, and no DATA at
+// all.
 //
-// Adaptations: `common.expectsError`/`mustCall`/`mustNotCall` become recorded facts;
-// `localhost` becomes a loopback port; the client is fixed to node:http2 and only the
-// server is varied. The GOAWAY's opaqueData argument is recorded by length (undefined
-// on both stacks) and no generated `date` header enters the comparison. The wait is
-// bounded, the client is destroyed and the server closed in a finally block.
+// Adaptations: `common.expectsError`/`mustCall`/`mustNotCall` become recorded
+// facts; `localhost` becomes a loopback port; the client is fixed to node:http2
+// and only the server is varied. The GOAWAY's opaqueData argument is recorded
+// by length (undefined on both stacks) and no generated `date` header enters
+// the comparison. The wait is bounded, the client is destroyed and the server
+// closed in a finally block.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-upstream-
-// batch7.js, three of three rounds): the client records
-// ['goaway:1/1/undefined', 'close'], the session error is Error/ERR_HTTP2_SESSION_ERROR
-// "Session closed with error code 1", the request records ['close'] with the same
-// error, collects no data chunks and never emits 'response' or 'end'; the server
-// stream records ['stream', 'close'] with no error. The GOAWAY's last stream id is 1
-// because node's submitGoaway substitutes lastProcStreamID when lastStreamID <= 0
+// Node values pinned (read off the running v26.12.1 binary batch7.js, three of
+// three rounds): the client records ['goaway:1/1/undefined', 'close'], the
+// session error is Error/ERR_HTTP2_SESSION_ERROR "Session closed with error
+// code 1", the request records ['close'] with the same error, collects no data
+// chunks and never emits 'response' or 'end'; the server stream records
+// ['stream', 'close'] with no error. The GOAWAY's last stream id is 1 because
+// node's submitGoaway substitutes lastProcStreamID when lastStreamID <= 0
 // (internal/http2/core.js). h2lean matches the whole transcript.
 'use strict';
 const test = require('node:test');

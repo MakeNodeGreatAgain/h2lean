@@ -1,5 +1,6 @@
-// Port of node's `test/parallel/test-http2-stream-removelisteners-after-close.js`
-// at nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's
+// `test/parallel/test-http2-stream-removelisteners-after-close.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a regression test for listeners on an HTTP/2 stream after
 // the session is destroyed. A client request installs an 'error' listener and a
@@ -8,19 +9,18 @@
 // Adding and removing listeners must stay harmless and the new 'priority'
 // listener must never be called.
 //
-// Adaptations: `common`, `common.mustCall`, `common.mustNotCall` and `hasCrypto`
-// are replaced by recorded facts and a bounded post-close observation window;
-// `localhost` becomes a loopback port and no certificate fixture is needed for
-// h2c. The same script runs on both stacks. It records the error and close
-// events, the listener count after removeAllListeners(), and whether the new
-// 'priority' listener fired during a short wait. The wait is bounded, sessions
-// and streams have error sinks, and the client is destroyed and the server
-// closed in a finally block. No headers are compared, so the generated `date`
-// header is irrelevant.
+// Adaptations: `common`, `common.mustCall`, `common.mustNotCall` and
+// `hasCrypto` are replaced by recorded facts and a bounded post-close
+// observation window; `localhost` becomes a loopback port and no certificate
+// fixture is needed for h2c. The same script runs on both stacks. It records
+// the error and close events, the listener count after removeAllListeners(),
+// and whether the new 'priority' listener fired during a short wait. The wait
+// is bounded, sessions and streams have error sinks, and the client is
+// destroyed and the server closed in a finally block. No headers are compared,
+// so the generated `date` header is irrelevant.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-port-streamapi.js): the request errors with
-// ERR_HTTP2_STREAM_CANCEL, then closes; after removeAllListeners() the
+// Node values pinned (read off the running v26.12.1 binary): the request errors
+// with ERR_HTTP2_STREAM_CANCEL, then closes; after removeAllListeners() the
 // 'priority' listener count is 1 and that listener is not called during the
 // observation window. h2lean reports the same three facts in five of five
 // rounds.

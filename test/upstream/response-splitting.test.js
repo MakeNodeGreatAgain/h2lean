@@ -1,26 +1,28 @@
-// Port of node's `test/parallel/test-http2-response-splitting.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-response-splitting.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: three responses carry values that a translator could read as HTTP/1.1
-// line breaks -- a percent-encoded path whose 'lang' query parameter decodes to CRLF-ish
-// octets, a value with a newline-like character followed by Set-Cookie and script markup,
-// and a shorter variant. nghttp2's header validation is what upstream credits with making
-// response splitting impossible, so the client must never observe those fields.
+// Upstream scenario: three responses carry values that a translator could read
+// as HTTP/1.1 line breaks -- a percent-encoded path whose 'lang' query
+// parameter decodes to CRLF-ish octets, a value with a newline-like character
+// followed by Set-Cookie and script markup, and a shorter variant. nghttp2's
+// header validation is what upstream credits with making response splitting
+// impossible, so the client must never observe those fields.
 //
-// Adaptations: common.mustCall/assert become recorded facts; the offending characters are
-// written as escapes so the file contains no invisible or ambiguous glyphs. Four stack
-// combinations are run, so the field can be attributed to the decoding side. Only the
-// field names, the :status and three derived booleans are recorded, never the raw value and
-// never the generated `date` header. Each request is bounded by one deadline, every client
-// is destroyed and every server closed in a finally block.
+// Adaptations: common.mustCall/assert become recorded facts; the offending
+// characters are written as escapes so the file contains no invisible or
+// ambiguous glyphs. Four stack combinations are run, so the field can be
+// attributed to the decoding side. Only the field names, the :status and three
+// derived booleans are recorded, never the raw value and never the generated
+// `date` header. Each request is bounded by one deadline, every client is
+// destroyed and every server closed in a finally block.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probes
-// out/probe-port-response-splitting.js, out/probe-port-response-splitting-cross.js and
-// out/probe-port-split-chars.js, 3/3 rounds): with a node client the only response field is
-// :status (302, 200, 200) for all three values, whatever the server; with an h2lean client
-// the first response also carries 'location' (CR, LF and soft-hyphen present, no Set-Cookie)
-// and the next two carry 'foo' (LF and Set-Cookie present, no CR), whatever the server.
-// The stripping therefore happens in nghttp2's receive path, not in the server.
+// Node values pinned (read off the running v26.12.1 binary, and, 3/3 rounds):
+// with a node client the only response field is :status (302, 200, 200) for all
+// three values, whatever the server; with an h2lean client the first response
+// also carries 'location' (CR, LF and soft-hyphen present, no Set-Cookie) and
+// the next two carry 'foo' (LF and Set-Cookie present, no CR), whatever the
+// server. The stripping therefore happens in nghttp2's receive path, not in the
+// server.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

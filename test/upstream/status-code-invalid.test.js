@@ -1,25 +1,26 @@
-// Port of node's `test/parallel/test-http2-status-code-invalid.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-status-code-invalid.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a server stream attempts to respond with :status 99, 700 and
-// 1000; each attempt must throw ERR_HTTP2_STATUS_INVALID with the offending code in
-// the message. A later valid respond() must still work, and the client sees a 200
-// with an empty body. The rejected attempts must not put a frame on the wire.
+// Upstream scenario: a server stream attempts to respond with :status 99, 700
+// and 1000; each attempt must throw ERR_HTTP2_STATUS_INVALID with the offending
+// code in the message. A later valid respond() must still work, and the client
+// sees a 200 with an empty body. The rejected attempts must not put a frame on
+// the wire.
 //
 // Adaptations: common.expectsError and common.mustCall are replaced by captured
-// {name, code, message} triples and recorded client facts; the hasCrypto skip is
-// unnecessary. Both arms run the same server and client script. The error names are
-// pinned separately because node throws a RangeError and h2lean throws a plain Error
-// with the same code and message. Clients are destroyed and servers closed in
-// finally, error sinks stay on every object, and the response is behind a bounded
-// deadline. The generated `date` header is not part of the comparison.
+// {name, code, message} triples and recorded client facts; the hasCrypto skip
+// is unnecessary. Both arms run the same server and client script. The error
+// names are pinned separately because node throws a RangeError and h2lean
+// throws a plain Error with the same code and message. Clients are destroyed
+// and servers closed in finally, error sinks stay on every object, and the
+// response is behind a bounded deadline. The generated `date` header is not
+// part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-upstream-batch.js): codes 99, 700 and 1000 each throw RangeError with
-// code ERR_HTTP2_STATUS_INVALID and message `Invalid status code: <code>`; the
-// subsequent response is 200 with an empty body and no errors are emitted. Measured
-// 3/3 rounds. h2lean matches the code and message but reports name 'Error' (KNOWN
-// DIVERGENCE).
+// Node values pinned (read off the running v26.12.1 binary): codes 99, 700 and
+// 1000 each throw RangeError with code ERR_HTTP2_STATUS_INVALID and message
+// `Invalid status code: <code>`; the subsequent response is 200 with an empty
+// body and no errors are emitted. Measured 3/3 rounds. h2lean matches the code
+// and message but reports name 'Error' (KNOWN DIVERGENCE).
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

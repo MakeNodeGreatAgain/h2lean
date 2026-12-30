@@ -1,34 +1,38 @@
 // Port of node's `test/parallel/test-http2-session-destroy-pending-write.js` at
 // nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a session created by performServerHandshake over a fake Duplex
-// whose first socket write is held. The peer's HEADERS are pushed in a setImmediate,
-// and the 'stream' handler destroys the session with either NO_ERROR or REFUSED_STREAM
-// — synchronously or on the next immediate — before releasing the held write callback.
-// Upstream checks that the session destroys synchronously, that the stream and session
-// surface the right errors for a non-zero code, and that exactly one GOAWAY reaches the
-// socket before 'finish', with lastStreamID 1 and the requested code.
+// Upstream scenario: a session created by performServerHandshake over a fake
+// Duplex whose first socket write is held. The peer's HEADERS are pushed in a
+// setImmediate, and the 'stream' handler destroys the session with either
+// NO_ERROR or REFUSED_STREAM — synchronously or on the next immediate — before
+// releasing the held write callback. Upstream checks that the session destroys
+// synchronously, that the stream and session surface the right errors for a
+// non-zero code, and that exactly one GOAWAY reaches the socket before
+// 'finish', with lastStreamID 1 and the requested code.
 //
-// Adaptations: node's internal frame builders and kFakeRequestHeaders become explicit
-// hex buffers built here; `common.mustCall` becomes recorded facts. All four code/defer
-// combinations run against both stacks with the same fake socket. The GOAWAY assertion
-// is re-measured rather than copied: on v26.12.1 no GOAWAY is written at all in this
-// setup (the exact upstream reconstruction, out/probe-pending-write-exact.js, produced
-// only SETTINGS and a SETTINGS ACK for every combination), so the pinned value is the
-// measured frame list. The generated `date` header is not part of the comparison. Every
-// session and socket is destroyed in a finally block after the bounded wait.
+// Adaptations: node's internal frame builders and kFakeRequestHeaders become
+// explicit hex buffers built here; `common.mustCall` becomes recorded facts.
+// All four code/defer combinations run against both stacks with the same fake
+// socket. The GOAWAY assertion is re-measured rather than copied: on v26.12.1
+// no GOAWAY is written at all in this setup (the exact upstream reconstruction,
+// produced only SETTINGS and a SETTINGS ACK for every combination), so the
+// pinned value is the measured frame list. The generated `date` header is not
+// part of the comparison. Every session and socket is destroyed in a finally
+// block after the bounded wait.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-session-
+// Node values pinned (read off the running v26.12.1 binary
 // destroy-pending-write.js, four combinations): the pending write callback is a
-// function, `session.destroyed` is true immediately, the stream records 'close' for
-// NO_ERROR and 'error:ERR_HTTP2_SESSION_ERROR','close' for REFUSED_STREAM, the session
-// records 'socket.finish' then 'close', and only an error from REFUSED_STREAM is emitted
-// on the session. The socket receives two frames: a SETTINGS (type 4, no ACK) and a
-// SETTINGS ACK (type 4, flag 1), both length 0; zero GOAWAY frames. h2lean agrees on the
-// synchronous destroy and the stream and session errors for REFUSED_STREAM, but writes its
-// final destroy GOAWAY straight to the socket even with this held write callback (h2lean
-// hands batches to the socket synchronously; node's nghttp2 drops the GOAWAY when its write
-// is in progress). The missing SETTINGS ACK is the remaining KNOWN DIVERGENCE, recorded below.
+// function, `session.destroyed` is true immediately, the stream records 'close'
+// for NO_ERROR and 'error:ERR_HTTP2_SESSION_ERROR','close' for REFUSED_STREAM,
+// the session records 'socket.finish' then 'close', and only an error from
+// REFUSED_STREAM is emitted on the session. The socket receives two frames: a
+// SETTINGS (type 4, no ACK) and a SETTINGS ACK (type 4, flag 1), both length 0;
+// zero GOAWAY frames. h2lean agrees on the synchronous destroy and the stream
+// and session errors for REFUSED_STREAM, but writes its final destroy GOAWAY
+// straight to the socket even with this held write callback (h2lean hands
+// batches to the socket synchronously; node's nghttp2 drops the GOAWAY when its
+// write is in progress). The missing SETTINGS ACK is the remaining KNOWN
+// DIVERGENCE, recorded below.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

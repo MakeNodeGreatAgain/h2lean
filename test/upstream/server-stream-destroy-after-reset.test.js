@@ -1,27 +1,31 @@
-// Port of node's `test/parallel/test-http2-server-stream-destroy-after-reset.js` at
+// Port of node's
+// `test/parallel/test-http2-server-stream-destroy-after-reset.js` at
 // nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a regression test for the zombie-stream invariant. A secure
-// server stream reads a 64 KB POST in several DATA frames and queues a one-byte write
-// per 'data' event; the client destroys its stream on the next tick of each event, so
-// some server-side `_write` callbacks never fire. The server stream must still reach
-// 'close' with `destroyed === true` — if `_destroy` were skipped, the file would hang
-// until the runner's deadline. Upstream swallows stream errors and closes both sides
-// from the stream's 'close' handler.
+// Upstream scenario: a regression test for the zombie-stream invariant. A
+// secure server stream reads a 64 KB POST in several DATA frames and queues a
+// one-byte write per 'data' event; the client destroys its stream on the next
+// tick of each event, so some server-side `_write` callbacks never fire. The
+// server stream must still reach 'close' with `destroyed === true` — if
+// `_destroy` were skipped, the file would hang until the runner's deadline.
+// Upstream swallows stream errors and closes both sides from the stream's
+// 'close' handler.
 //
-// Adaptations: node's key/cert/ca fixtures become the generated loopback pair and the
-// `ca` check becomes `rejectUnauthorized: false`; `common.mustCall` becomes recorded
-// facts and the fail timer becomes a bounded wait that records `timedOut`. The number
-// of DATA frames is deliberately not pinned — it varied between runs — only the
-// terminal state of the stream is. The generated `date` header is not part of the
-// comparison. All clients, sessions and the server are torn down in a finally block.
+// Adaptations: node's key/cert/ca fixtures become the generated loopback pair
+// and the `ca` check becomes `rejectUnauthorized: false`; `common.mustCall`
+// becomes recorded facts and the fail timer becomes a bounded wait that records
+// `timedOut`. The number of DATA frames is deliberately not pinned — it varied
+// between runs — only the terminal state of the stream is. The generated `date`
+// header is not part of the comparison. All clients, sessions and the server
+// are torn down in a finally block.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-server-stream-
-// destroy-after-reset.js, four rounds): the server stream records 'aborted' then 'close',
-// `destroyed` is true at 'close', the client stream records 'close', no error is emitted
-// on either side and the bounded wait never expires. h2lean matched every one of these
-// facts in the same rounds; only the DATA-frame count differed, which is why it is not
-// part of the pinned transcript.
+// Node values pinned (read off the running v26.12.1 binary
+// destroy-after-reset.js, four rounds): the server stream records 'aborted'
+// then 'close', `destroyed` is true at 'close', the client stream records
+// 'close', no error is emitted on either side and the bounded wait never
+// expires. h2lean matched every one of these facts in the same rounds; only the
+// DATA-frame count differed, which is why it is not part of the pinned
+// transcript.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

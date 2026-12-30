@@ -10,15 +10,15 @@
 // Adaptations: `common.mustCall` becomes recorded facts; the upstream close in
 // the end callback becomes client.destroy() plus closeServer() in a finally
 // block, with error sinks and a bounded wait. Only the body is compared, so the
-// generated `date` header is out of scope. The probe is out/probe-upstream-ten.js
-// (mode corked).
+// generated `date` header is out of scope.
 //
-// Node values pinned (read off the running v26.12.1 binary): writableCorked runs
-// 0,1,2,3,4,3,2,1,0; all four write() calls return true; the client receives
-// [1024, 3072] bytes in two data events, totalling 4096. h2lean matches the
-// counts, the write returns and the total, but delivers [1024,1024,1024,1024]:
-// its stream cork is a counting stub rather than Writable's deferred flush
-// (test/cork-parity.test.js). That is pinned below as a KNOWN DIVERGENCE.
+// Node values pinned (read off the running v26.12.1 binary): writableCorked
+// runs 0,1,2,3,4,3,2,1,0; all four write() calls return true; the client
+// receives [1024, 3072] bytes in two data events, totalling 4096. h2lean
+// matches the counts, the write returns and the total, but delivers
+// [1024,1024,1024,1024]: its stream cork is a counting stub rather than
+// Writable's deferred flush (test/cork-parity.test.js). That is pinned below as
+// a KNOWN DIVERGENCE.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

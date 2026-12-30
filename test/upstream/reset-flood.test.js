@@ -14,17 +14,16 @@
 // raw socket is parsed frame by frame to count GOAWAY frames rather than
 // relying on the loop's write buffer state. `common.hasCrypto` and
 // `common.mustCall` are not portable and are replaced by recorded facts. The
-// client socket and the server are always torn down in a finally block. The
-// probe is out/probe-fd-errors.js (mode flood).
+// client socket and the server are always torn down in a finally block.
 //
 // Node values pinned (read off the running v26.12.1 binary, 3/3 rounds): with
 // maxSessionInvalidFrames: 100 the server sends one GOAWAY carrying error code
 // 2 (INTERNAL_ERROR), emits a session 'error' with
-// ERR_HTTP2_TOO_MANY_INVALID_FRAMES "Too many invalid HTTP/2 frames", and closes
-// the socket after 180 invalid HEADERS frames. The exact frame count depends on
-// how many frames a batch puts on the wire before the peer's close is observed,
-// so the assertion pins the outcome and a count above the configured budget,
-// not the literal 180. h2lean agrees on every fact.
+// ERR_HTTP2_TOO_MANY_INVALID_FRAMES "Too many invalid HTTP/2 frames", and
+// closes the socket after 180 invalid HEADERS frames. The exact frame count
+// depends on how many frames a batch puts on the wire before the peer's close
+// is observed, so the assertion pins the outcome and a count above the
+// configured budget, not the literal 180. h2lean agrees on every fact.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

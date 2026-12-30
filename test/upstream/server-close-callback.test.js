@@ -1,23 +1,24 @@
-// Port of node's `test/parallel/test-http2-server-close-callback.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-close-callback.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a Countdown of two -- the client's 'connect' and the server's
-// 'session' -- runs server.close(common.mustSucceed()) followed by session.close(). The
-// point is that the close callback succeeds even though the session is closed separately
-// in the same turn.
+// Upstream scenario: a Countdown of two -- the client's 'connect' and the
+// server's 'session' -- runs server.close(common.mustSucceed()) followed by
+// session.close(). The point is that the close callback succeeds even though
+// the session is closed separately in the same turn.
 //
-// Adaptations: Countdown and mustSucceed/mustCall become a two-step trigger and recorded
-// facts; the transcript is snapshotted after a bounded wait, before teardown. Event order
-// is compared as a sorted set because the running node binary moves 'client-close' on both
-// sides of the server's close events from run to run. Only the library varies; every client
-// is destroyed and every server closed in a finally block.
+// Adaptations: Countdown and mustSucceed/mustCall become a two-step trigger and
+// recorded facts; the transcript is snapshotted after a bounded wait, before
+// teardown. Event order is compared as a sorted set because the running node
+// binary moves 'client-close' on both sides of the server's close events from
+// run to run. Only the library varies; every client is destroyed and every
+// server closed in a finally block.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-port-close-callback3.js, 3/3 rounds): the callback receives no error
-// ('ok'), no emitter reports an error, and the sorted event set is
-// ['client-close', 'client-connect', 'server-close', 'server-session', 'session-close'].
-// h2lean reports the same facts. Explicitly calling client.close() first is a different
-// shape and gives h2lean a session EPIPE; that step is not in upstream's scenario.
+// Node values pinned (read off the running v26.12.1 binary, 3/3 rounds): the
+// callback receives no error ('ok'), no emitter reports an error, and the
+// sorted event set is ['client-close', 'client-connect', 'server-close',
+// 'server-session', 'session-close']. h2lean reports the same facts. Explicitly
+// calling client.close() first is a different shape and gives h2lean a session
+// EPIPE; that step is not in upstream's scenario.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

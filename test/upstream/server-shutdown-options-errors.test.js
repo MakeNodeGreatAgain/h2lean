@@ -1,31 +1,32 @@
-// Port of node's `test/parallel/test-http2-server-shutdown-options-errors.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-shutdown-options-errors.js`
+// at nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: inside a server stream handler, goaway() is called with five bad
-// input types in each of the code, lastStreamID and opaqueData positions; each call
-// must throw ERR_INVALID_ARG_TYPE with node's "Received ..." suffix. The session is
-// then destroyed.
+// Upstream scenario: inside a server stream handler, goaway() is called with
+// five bad input types in each of the code, lastStreamID and opaqueData
+// positions; each call must throw ERR_INVALID_ARG_TYPE with node's
+// "Received..." suffix. The session is then destroyed.
 //
-// Adaptations: `common.invalidArgTypeHelper` is replaced by the literal suffixes read
-// off the running binary; `common.mustCall` becomes recorded facts; `localhost`
-// becomes a loopback port. The client is fixed to node:http2 and only the server is
-// varied. Each call is captured as either its return type or its { name, code, message }
-// triple. The Date case on h2lean throws a time-dependent RangeError message, so only
-// its name and code are pinned there. The wait is bounded and teardown is in a finally
-// block. The generated `date` header is not compared.
+// Adaptations: `common.invalidArgTypeHelper` is replaced by the literal
+// suffixes read off the running binary; `common.mustCall` becomes recorded
+// facts; `localhost` becomes a loopback port. The client is fixed to node:http2
+// and only the server is varied. Each call is captured as either its return
+// type or its { name, code, message } triple. The Date case on h2lean throws a
+// time-dependent RangeError message, so only its name and code are pinned
+// there. The wait is bounded and teardown is in a finally block. The generated
+// `date` header is not compared.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-fixed-client.js):
-// for each of true, {}, [], null and Date, code throws
-// 'The "code" argument must be of type number.' + the appropriate received suffix,
-// lastStreamID throws the same with '"lastStreamID"', and opaqueData throws
-// 'The "opaqueData" argument must be an instance of Buffer, TypedArray, or DataView.'
-// + the suffix. The received suffixes are ' Received type boolean (true)',
-// ' Received an instance of Object', ' Received an instance of Array', ' Received null'
-// and ' Received an instance of Date'. session.destroy() returns undefined and the
-// node client sees ['goaway:0/1', 'close'], request ['end', 'close'] and no errors.
-// h2lean now validates the same arguments with the same TypeError messages and
-// returns undefined from destroy(), and the peer transcript after the refused
-// calls agrees too.
+// Node values pinned (read off the running v26.12.1 binary): for each of true,
+// {}, [], null and Date, code throws 'The "code" argument must be of type
+// number.' + the appropriate received suffix, lastStreamID throws the same with
+// '"lastStreamID"', and opaqueData throws 'The "opaqueData" argument must be an
+// instance of Buffer, TypedArray, or DataView.' + the suffix. The received
+// suffixes are ' Received type boolean (true)', ' Received an instance of
+// Object', ' Received an instance of Array', ' Received null' and ' Received an
+// instance of Date'. session.destroy() returns undefined and the node client
+// sees ['goaway:0/1', 'close'], request ['end', 'close'] and no errors. h2lean
+// now validates the same arguments with the same TypeError messages and returns
+// undefined from destroy(), and the peer transcript after the refused calls
+// agrees too.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

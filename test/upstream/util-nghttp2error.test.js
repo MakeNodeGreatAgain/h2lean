@@ -1,27 +1,27 @@
-// Port of node's `test/parallel/test-http2-util-nghttp2error.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-util-nghttp2error.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: node's internal NghttpError wraps a negative nghttp2 errno
 // as a JS error with code ERR_HTTP2_ERROR and an nghttp2 message, and its
-// toString() uses the shaped 'Error [ERR_HTTP2_ERROR]: ...' form. The port
+// toString() uses the shaped 'Error [ERR_HTTP2_ERROR]:...' form. The port
 // reaches the same object through the public surface: a connection-level
 // WINDOW_UPDATE that overflows the flow-control window makes the live server
 // session emit the NghttpError, whose constructor, code, message, errno and
 // string form are recorded on both stacks.
 //
-// Adaptations: `--expose-internals` and `internal/http2/util` cannot be required
-// by a drop-in library, so there is no direct `new NghttpError(n)` call and the
-// upstream -501 and 401 cases have no surface equivalent. `common` is dropped;
-// the error object is recorded as plain fields and a raw loopback client sends
-// the preface, SETTINGS ACK and one WINDOW_UPDATE frame. The wait resolves on
-// the session's 'close' event as well as on a deadline, every socket is
-// destroyed and the server closed in finally, and error sinks are installed.
+// Adaptations: `--expose-internals` and `internal/http2/util` cannot be
+// required by a drop-in library, so there is no direct `new NghttpError(n)`
+// call and the upstream -501 and 401 cases have no surface equivalent. `common`
+// is dropped; the error object is recorded as plain fields and a raw loopback
+// client sends the preface, SETTINGS ACK and one WINDOW_UPDATE frame. The wait
+// resolves on the session's 'close' event as well as on a deadline, every
+// socket is destroyed and the server closed in finally, and error sinks are
+// installed.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-up-ngerror.js): the session error is an instance whose constructor
-// name is 'NghttpError', name 'Error', code 'ERR_HTTP2_ERROR', message 'Flow
-// control error', errno -524, and String(err) is
-// 'Error [ERR_HTTP2_ERROR]: Flow control error'; the server sends
+// Node values pinned (read off the running v26.12.1 binary): the session error
+// is an instance whose constructor name is 'NghttpError', name 'Error', code
+// 'ERR_HTTP2_ERROR', message 'Flow control error', errno -524, and String(err)
+// is 'Error [ERR_HTTP2_ERROR]: Flow control error'; the server sends
 // GOAWAY(last=0, error=3) and then closes. h2lean now builds the same
 // NghttpError shape, with errno -524 and an empty GOAWAY debug field.
 'use strict';

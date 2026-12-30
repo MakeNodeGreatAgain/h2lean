@@ -1,30 +1,32 @@
-// Port of node's `test/parallel/test-http2-session-cleanup-on-nghttp2-goaway.js` at
+// Port of node's
+// `test/parallel/test-http2-session-cleanup-on-nghttp2-goaway.js` at
 // nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a raw h2c peer sends the client preface and an empty SETTINGS,
-// ACKs the server's SETTINGS, then sends only the nine-byte header of a HEADERS frame
-// claiming 16385 bytes — one over the advertised max_frame_size. nghttp2 rejects the
-// length before reading a payload and terminates the session internally, bypassing the
-// usual invalid-frame callback. Upstream requires the server session to emit
-// ERR_HTTP2_ERROR "Protocol error" and then 'close', and the raw connection to end and
-// close. The point is that an internal nghttp2 termination is still surfaced and cleaned
-// up at the JS layer.
+// Upstream scenario: a raw h2c peer sends the client preface and an empty
+// SETTINGS, ACKs the server's SETTINGS, then sends only the nine-byte header of
+// a HEADERS frame claiming 16385 bytes — one over the advertised
+// max_frame_size. nghttp2 rejects the length before reading a payload and
+// terminates the session internally, bypassing the usual invalid-frame
+// callback. Upstream requires the server session to emit ERR_HTTP2_ERROR
+// "Protocol error" and then 'close', and the raw connection to end and close.
+// The point is that an internal nghttp2 termination is still surfaced and
+// cleaned up at the JS layer.
 //
-// Adaptations: the frame-by-frame reader is written directly here with explicit buffers;
-// `common.mustCall`/`common.expectsError` become recorded facts and the wait for the
-// session close is bounded. `localhost` becomes a loopback port. The GOAWAY payload is
-// parsed field by field (lastStreamID, error code, debug bytes) so the comparison does
-// not depend on a string encoding. Every raw socket and session is destroyed in a
-// finally block with error sinks installed; the generated `date` header is not part of
-// the comparison.
+// Adaptations: the frame-by-frame reader is written directly here with explicit
+// buffers; `common.mustCall`/`common.expectsError` become recorded facts and
+// the wait for the session close is bounded. `localhost` becomes a loopback
+// port. The GOAWAY payload is parsed field by field (lastStreamID, error code,
+// debug bytes) so the comparison does not depend on a string encoding. Every
+// raw socket and session is destroyed in a finally block with error sinks
+// installed; the generated `date` header is not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-session-
-// cleanup-goaway.js, four rounds): the server session records 'session',
-// 'error:ERR_HTTP2_ERROR:Protocol error' and 'close'; no stream is opened; the peer
-// connection closes; and the server's GOAWAY carries lastStreamID 0, error code 6 and
-// the 20-byte debug string "too large frame size". Note that the wire code is 6, not
-// the FRAME_SIZE_ERROR value named in upstream's comment. h2lean now agrees on the
-// error shape, lastStreamID, code and debug string.
+// Node values pinned (read off the running v26.12.1 binary cleanup-goaway.js,
+// four rounds): the server session records 'session',
+// 'error:ERR_HTTP2_ERROR:Protocol error' and 'close'; no stream is opened; the
+// peer connection closes; and the server's GOAWAY carries lastStreamID 0, error
+// code 6 and the 20-byte debug string "too large frame size". Note that the
+// wire code is 6, not the FRAME_SIZE_ERROR value named in upstream's comment.
+// h2lean now agrees on the error shape, lastStreamID, code and debug string.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

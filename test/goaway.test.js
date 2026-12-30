@@ -342,16 +342,18 @@ test('the read batch stops at the frame that destroyed the session', async () =>
     `expected the HEADERS handler and nothing after it, got ${seen.join(',')}`);
 });
 
-// The two frames h2spec writes for its http2/7 check: a GOAWAY carrying an error code no
-// version of the specification defines, and a PING behind it. The check accepts a PING ACK or a
-// closed connection, and fails only on a RESET -- a peer that reads a reset out of a write it
-// had in flight calls it a protocol failure.
+// The two frames h2spec writes for its http2/7 check: a GOAWAY carrying an
+// error code no version of the specification defines, and a PING behind it. The
+// check accepts a PING ACK or a closed connection, and fails only on a RESET --
+// a peer that reads a reset out of a write it had in flight calls it a protocol
+// failure.
 //
-// node ends the socket before it destroys it (internal/http2/core.js, finishSessionClose), so
-// the peer reads a FIN. h2lean used to destroy the socket outright, which threw the goodbye
-// away and closed the connection with a reset whenever the write had not reached the OS yet --
-// under load that is what h2spec's http2/7 read as a failure, and the check passed on its own
-// but failed in the full conformance run (out/spec-current.txt against out/spec-teardown.txt).
+// node ends the socket before it destroys it (internal/http2/core.js,
+// finishSessionClose), so the peer reads a FIN. h2lean used to destroy the
+// socket outright, which threw the goodbye away and closed the connection with
+// a reset whenever the write had not reached the OS yet -- under load that is
+// what h2spec's http2/7 read as a failure, and the check passed on its own but
+// failed in the full conformance run (against).
 async function goodbyeWithUnknownCode(impl) {
   const srv = impl.createServer();
   srv.on('error', () => {});

@@ -193,10 +193,11 @@ test('an explicit respond() is left alone', async () => {
 });
 
 test('end() with no body starts no response and leaves the stream open', async () => {
-  // Both stacks finish the writable side without ever starting a response: no HEADERS, no
-  // DATA, no END_STREAM and no unread-request RST, with headersSent false. The stream is
-  // released with the connection, not by end(). A body of zero octets is different -- ''
-  // and an empty Buffer go through write() and do start the response (out/probe-end-empty.js).
+  // Both stacks finish the writable side without ever starting a response: no
+  // HEADERS, no DATA, no END_STREAM and no unread-request RST, with headersSent
+  // false. The stream is released with the connection, not by end(). A body of
+  // zero octets is different -- '' and an empty Buffer go through write() and
+  // do start the response.
   const got = await both((stream) => {
     stream.end();
   });

@@ -16,15 +16,15 @@
 // are installed and the client is destroyed and the server closed in a finally
 // block. The generated `date` header is not part of the recorded facts.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-port-inspect.js): `aborted` is false, util.inspect() starts with
-// "Http2Stream {" and contains state, readableState and writableState fields,
-// and the client receives 200 with body "ok". h2lean reports the same
-// class name, the same three field names and the same 200/"ok" answer: its
-// stream class is named `Http2Stream` and the two state views are own data
-// properties (OPTIMIZATION.md item 74). The pinned `state:` match comes from
-// the nested session field, not an own stream field: h2lean's `state` is a
-// prototype getter, so the assertion is weaker than node's own stream shape.
+// Node values pinned (read off the running v26.12.1 binary): `aborted` is
+// false, util.inspect() starts with "Http2Stream {" and contains state,
+// readableState and writableState fields, and the client receives 200 with body
+// "ok". h2lean reports the same class name, the same three field names and the
+// same 200/"ok" answer: its stream class is named `Http2Stream` and the two
+// state views are own data properties (OPTIMIZATION.md item 74). The pinned
+// `state:` match comes from the nested session field, not an own stream field:
+// h2lean's `state` is a prototype getter, so the assertion is weaker than
+// node's own stream shape.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

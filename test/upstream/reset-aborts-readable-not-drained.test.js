@@ -1,16 +1,16 @@
-// Port of node's `test/parallel/test-http2-reset-aborts-readable-not-drained.js`
-// at nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's
+// `test/parallel/test-http2-reset-aborts-readable-not-drained.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a client POSTs a body without END_STREAM and then sends
 // RST_STREAM(NO_ERROR); the server stream must surface the reset through
 // 'aborted'/'error'/'close' rather than through a drained readable. Upstream
 // asserts no 'end'/'finish' and an ERR_HTTP2_* error on the server stream.
 //
-// Adaptations: `common.mustCall`, `common.mustNotCall` and `common.hasCrypto` are
-// replaced by recorded event sequences and error facts; the real client is
+// Adaptations: `common.mustCall`, `common.mustNotCall` and `common.hasCrypto`
+// are replaced by recorded event sequences and error facts; the real client is
 // node:http2/h2lean's connect() with a bounded wait and explicit teardown. No
-// generated `date` header is compared. The probe is out/probe-upstream-ten.js
-// (mode reset-aborts).
+// generated `date` header is compared.
 //
 // Node values pinned on a live v26.14.0 server in the same session: the server
 // stream emits aborted, finish, end, close in that order, with aborted true at

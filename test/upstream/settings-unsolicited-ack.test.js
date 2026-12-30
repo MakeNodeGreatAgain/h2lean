@@ -1,26 +1,27 @@
-// Port of node's `test/parallel/test-http2-settings-unsolicited-ack.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-settings-unsolicited-ack.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a raw TCP peer speaks the HTTP/2 preface and an empty SETTINGS
-// frame, then writes two SETTINGS ACKs on seeing the server's first frame. Only the
-// first ACK is solicited, so the server must report exactly one 'remoteSettings'
-// event and open no streams; the second ACK must be ignored, not treated as a new
-// settings block.
+// Upstream scenario: a raw TCP peer speaks the HTTP/2 preface and an empty
+// SETTINGS frame, then writes two SETTINGS ACKs on seeing the server's first
+// frame. Only the first ACK is solicited, so the server must report exactly one
+// 'remoteSettings' event and open no streams; the second ACK must be ignored,
+// not treated as a new settings block.
 //
-// Adaptations: `common`, its Countdown, the http2util.SettingsFrame helper and the
-// hasCrypto skip are replaced by literal frames on a loopback net socket and a
-// recorded event count. The teardown error on the raw socket is deliberately outside
-// the comparison: node reports ERR_HTTP2_ERROR while h2lean reports ECONNRESET or
-// nothing at all, and neither verdict is about unsolicited ACKs. node also sends a
-// connection WINDOW_UPDATE after the ACKs that h2lean omits; that greeting frame is
-// not part of this scenario's capture. Both arms finish behind a bounded wait, keep
-// error sinks on every object and destroy the socket and close the server in finally.
+// Adaptations: `common`, its Countdown, the http2util.SettingsFrame helper and
+// the hasCrypto skip are replaced by literal frames on a loopback net socket
+// and a recorded event count. The teardown error on the raw socket is
+// deliberately outside the comparison: node reports ERR_HTTP2_ERROR while
+// h2lean reports ECONNRESET or nothing at all, and neither verdict is about
+// unsolicited ACKs. node also sends a connection WINDOW_UPDATE after the ACKs
+// that h2lean omits; that greeting frame is not part of this scenario's
+// capture. Both arms finish behind a bounded wait, keep error sinks on every
+// object and destroy the socket and close the server in finally.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-upstream-batch.js): the first nine bytes of the server's first chunk are
-// 000000040000000000, an empty SETTINGS frame; both ACK writes complete;
-// 'remoteSettings' fires exactly once; and no 'stream' event is emitted. Measured
-// 3/3 rounds. h2lean agrees on all four facts.
+// Node values pinned (read off the running v26.12.1 binary): the first nine
+// bytes of the server's first chunk are 000000040000000000, an empty SETTINGS
+// frame; both ACK writes complete; 'remoteSettings' fires exactly once; and no
+// 'stream' event is emitted. Measured 3/3 rounds. h2lean agrees on all four
+// facts.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

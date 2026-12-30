@@ -1,28 +1,31 @@
-// Port of node's `test/parallel/test-http2-server-rst-stream.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-server-rst-stream.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: five requests each carry an 'rstcode' header; the server calls
-// stream.close(code) for that value. Upstream expects the server stream to synthesize
-// an ERR_HTTP2_STREAM_ERROR 'error' only for non-clean codes, and the client to see
-// 'aborted', an error whose code depends on the reset code, and a matching rstCode.
+// Upstream scenario: five requests each carry an 'rstcode' header; the server
+// calls stream.close(code) for that value. Upstream expects the server stream
+// to synthesize an ERR_HTTP2_STREAM_ERROR 'error' only for non-clean codes, and
+// the client to see 'aborted', an error whose code depends on the reset code,
+// and a matching rstCode.
 //
-// Adaptations: `common.mustCall`/`mustNotCall` and Countdown become recorded facts plus
-// a bounded wait; `common.hasCrypto` is n/a for h2c; `localhost` becomes a loopback
-// port. The client is fixed to node:http2 and only the server is varied, so the client
-// transcript isolates what the server put on the wire. Reset codes come from the
-// running binary's constants (REFUSED_STREAM is 7 and CANCEL is 8). Every emitter has
-// an error sink, every client is destroyed and the server closed in a finally block.
-// The generated `date` header is not part of the comparison.
+// Adaptations: `common.mustCall`/`mustNotCall` and Countdown become recorded
+// facts plus a bounded wait; `common.hasCrypto` is n/a for h2c; `localhost`
+// becomes a loopback port. The client is fixed to node:http2 and only the
+// server is varied, so the client transcript isolates what the server put on
+// the wire. Reset codes come from the running binary's constants
+// (REFUSED_STREAM is 7 and CANCEL is 8). Every emitter has an error sink, every
+// client is destroyed and the server closed in a finally block. The generated
+// `date` header is not part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with out/probe-upstream-
-// batch7.js, three of three rounds): the server stream emits one ERR_HTTP2_STREAM_ERROR
-// for PROTOCOL_ERROR(1), REFUSED_STREAM(7) and INTERNAL_ERROR(2), with messages
-// "Stream closed with error code NGHTTP2_PROTOCOL_ERROR" / NGHTTP2_REFUSED_STREAM /
-// NGHTTP2_INTERNAL_ERROR, and none for NO_ERROR(0) or CANCEL(8). The client records
-// ['aborted', 'close'] for the three dirty codes and ['aborted', 'end', 'close'] for
-// the clean ones; its error is ERR_HTTP2_STREAM_ERROR on the dirty codes, absent on
-// the clean ones, and rstCode equals the submitted code in every case. h2lean matches
-// on both sides, including the server stream's per-code error synthesis.
+// Node values pinned (read off the running v26.12.1 binary batch7.js, three of
+// three rounds): the server stream emits one ERR_HTTP2_STREAM_ERROR for
+// PROTOCOL_ERROR(1), REFUSED_STREAM(7) and INTERNAL_ERROR(2), with messages
+// "Stream closed with error code NGHTTP2_PROTOCOL_ERROR" /
+// NGHTTP2_REFUSED_STREAM / NGHTTP2_INTERNAL_ERROR, and none for NO_ERROR(0) or
+// CANCEL(8). The client records ['aborted', 'close'] for the three dirty codes
+// and ['aborted', 'end', 'close'] for the clean ones; its error is
+// ERR_HTTP2_STREAM_ERROR on the dirty codes, absent on the clean ones, and
+// rstCode equals the submitted code in every case. h2lean matches on both
+// sides, including the server stream's per-code error synthesis.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

@@ -1,24 +1,27 @@
-// Port of node's `test/parallel/test-http2-compat-aborted.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a (CONTRIBUTING.md §1: the upstream file is a
-// scenario source, node's measured value is the expectation).
+// Port of node's `test/parallel/test-http2-compat-aborted.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a (CONTRIBUTING.md §1: the
+// upstream file is a scenario source, node's measured value is the
+// expectation).
 //
-// Upstream scenario: a compat (req, res) handler checks that a fresh request reports
-// aborted=false/complete=false, writes 'hello', and closes the server. The client destroys
-// its session on the first data chunk. The request's 'aborted' listener then checks it fires
-// on the same object with aborted=true/complete=true.
+// Upstream scenario: a compat (req, res) handler checks that a fresh request
+// reports aborted=false/complete=false, writes 'hello', and closes the server.
+// The client destroys its session on the first data chunk. The request's
+// 'aborted' listener then checks it fires on the same object with
+// aborted=true/complete=true.
 //
-// Adaptations: common.mustCall() counters and the in-listener asserts become recorded lines;
-// the request is given explicit pseudo-headers (h2lean's client.request() uses the same
-// defaults as node); the server-side teardown is allowed a short turn to land before the
-// transcript is taken, and the whole arm is bounded by a watchdog. Every transcript line is
-// an application-visible fact (event name plus the two flags), never internal state.
+// Adaptations: common.mustCall() counters and the in-listener asserts become
+// recorded lines; the request is given explicit pseudo-headers (h2lean's
+// client.request() uses the same defaults as node); the server-side teardown is
+// allowed a short turn to land before the transcript is taken, and the whole
+// arm is bounded by a watchdog. Every transcript line is an application-visible
+// fact (event name plus the two flags), never internal state.
 //
-// Node values pinned (read off the running v26.12.1 binary, scratch probe
-// out/probe-compat-aborted.js): both flags start false; the 'aborted' event is emitted on
-// the very request object handed to the handler with both flags true; 'end' and 'close'
-// then report complete=true; the client sees the 'hello' chunk and both its request and its
-// session close; the response reports 'finish' and 'close'. All of these were identical on
-// h2lean in the same probe.
+// Node values pinned (read off the running v26.12.1 binary): both flags start
+// false; the 'aborted' event is emitted on the very request object handed to
+// the handler with both flags true; 'end' and 'close' then report
+// complete=true; the client sees the 'hello' chunk and both its request and its
+// session close; the response reports 'finish' and 'close'. All of these were
+// identical on h2lean in the same probe.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

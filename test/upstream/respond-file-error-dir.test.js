@@ -1,11 +1,11 @@
 // Port of node's `test/parallel/test-http2-respond-file-error-dir.js` at
 // nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: respondWithFile() is given a directory. Instead of an
-// open error, options.onError receives ERR_HTTP2_SEND_FILE
-// "Directories cannot be sent"; statCheck must not be called, and the handler
-// answers 404 with no body. It pins the directory check on the file-pump path
-// separately from the missing-file path of the sibling port.
+// Upstream scenario: respondWithFile() is given a directory. Instead of an open
+// error, options.onError receives ERR_HTTP2_SEND_FILE "Directories cannot be
+// sent"; statCheck must not be called, and the handler answers 404 with no
+// body. It pins the directory check on the file-pump path separately from the
+// missing-file path of the sibling port.
 //
 // Adaptations: node's process.cwd() directory and fixtures/ are replaced by a
 // generated temporary directory; mustCall/mustNotCall and expectsError become
@@ -15,11 +15,11 @@
 // directory removed in finally; error events go through sinks and the wait is
 // bounded.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-respond-file.js): onError receives Error/ERR_HTTP2_SEND_FILE with
-// message "Directories cannot be sent"; statCheck is not called; the client
-// sees :status 404, an empty body, 'end' and 'close', with no error events on
-// either side. h2lean recorded the same facts in the same session.
+// Node values pinned (read off the running v26.12.1 binary): onError receives
+// Error/ERR_HTTP2_SEND_FILE with message "Directories cannot be sent";
+// statCheck is not called; the client sees :status 404, an empty body, 'end'
+// and 'close', with no error events on either side. h2lean recorded the same
+// facts in the same session.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

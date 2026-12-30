@@ -2,15 +2,14 @@
 // SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: a stream handler asks respondWithFile() to send a file
-// with :status 204, which must be refused with ERR_HTTP2_PAYLOAD_FORBIDDEN;
-// it then starts a normal empty response and the client sees a bodyless reply.
+// with :status 204, which must be refused with ERR_HTTP2_PAYLOAD_FORBIDDEN; it
+// then starts a normal empty response and the client sees a bodyless reply.
 //
 // Adaptations: node's `common/fixtures` elipses.txt is replaced by a checked-in
 // text file in this repository (the fixture's contents are irrelevant because
 // the call is refused); `common.mustCall`/`mustNotCall` become recorded facts;
 // teardown is explicit with error sinks and a bounded wait. Only :status and
-// body bytes are compared, so the generated `date` header is out of scope. The
-// probe is out/probe-upstream-ten.js (mode respond-file-204).
+// body bytes are compared, so the generated `date` header is out of scope.
 //
 // Node values pinned (read off the running v26.12.1 binary): respondWithFile()
 // throws Error/ERR_HTTP2_PAYLOAD_FORBIDDEN "Responses with 204 status must not

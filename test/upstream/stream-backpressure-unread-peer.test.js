@@ -21,12 +21,12 @@
 // finally block. No response headers are compared, so the `date` header is
 // irrelevant.
 //
-// Node values pinned (read off the running v26.12.1 binary with
-// out/probe-port-backpressure.js, five of five rounds): both events fire, the
-// source is paused, writableNeedDrain is true, and production stops at 81920
-// bytes, below the 262144-byte quarter mark. h2lean pauses the source and sets
-// writableNeedDrain too, but stops at 278528 bytes, above that quarter mark
-// (five of five rounds). That overrun is pinned as a known divergence.
+// Node values pinned (read off the running v26.12.1 binary, five of five
+// rounds): both events fire, the source is paused, writableNeedDrain is true,
+// and production stops at 81920 bytes, below the 262144-byte quarter mark.
+// h2lean pauses the source and sets writableNeedDrain too, but stops at 278528
+// bytes, above that quarter mark (five of five rounds). That overrun is pinned
+// as a known divergence.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

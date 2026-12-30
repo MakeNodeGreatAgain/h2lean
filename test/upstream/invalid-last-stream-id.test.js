@@ -1,27 +1,30 @@
-// Port of node's `test/parallel/test-http2-invalid-last-stream-id.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-invalid-last-stream-id.js` at
+// nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a raw TCP client speaks the HTTP/2 preface and an empty SETTINGS frame,
-// then sends a client GOAWAY whose Last-Stream-ID is 1 even though the client opened no
-// streams, with the debug string 'client transport shutdown'. node's server reports a
-// connection-level protocol error through 'sessionError' with a ServerHttp2Session argument;
-// the server handler closes the session and the server. The point is the inbound validation
-// of GOAWAY at the byte level, not the whole application API.
+// Upstream scenario: a raw TCP client speaks the HTTP/2 preface and an empty
+// SETTINGS frame, then sends a client GOAWAY whose Last-Stream-ID is 1 even
+// though the client opened no streams, with the debug string 'client transport
+// shutdown'. node's server reports a connection-level protocol error through
+// 'sessionError' with a ServerHttp2Session argument; the server handler closes
+// the session and the server. The point is the inbound validation of GOAWAY at
+// the byte level, not the whole application API.
 //
-// Adaptations: --expose-internals, the hasCrypto/hasIPv6 gates and common.mustCall/mustNotCall
-// are gone; the session class is identified by its constructor name instead of an instanceof
-// check against node's internal export. The raw socket and every wait are bounded, the socket
-// is destroyed and the server closed in a finally block, and a deadline records an absent
+// Adaptations: --expose-internals, the hasCrypto/hasIPv6 gates and
+// common.mustCall/mustNotCall are gone; the session class is identified by its
+// constructor name instead of an instanceof check against node's internal
+// export. The raw socket and every wait are bounded, the socket is destroyed
+// and the server closed in a finally block, and a deadline records an absent
 // sessionError instead of hanging.
 //
-// Node values pinned (read off the running v26.12.1 binary): one 'sessionError' event with
-// name 'Error', code ERR_HTTP2_ERROR, message 'Protocol error' and a session whose constructor
-// is ServerHttp2Session; no server 'error' event; no 'goaway' event. A control run with
-// Last-Stream-ID 0 produced no error, so the value 1 is what trips validation.
-// h2lean now applies the same inbound rule. Live v26.12.1 probing (`out/probe-goaway-odd.js`,
-// 21 cases) shows the verdict turns on the parity of Last-Stream-ID: every odd id is a
-// protocol error and every even id -- including one above the highest received stream -- is
-// accepted, independent of the streams the peer opened. The check sits in nghttp2, not core.js.
+// Node values pinned (read off the running v26.12.1 binary): one 'sessionError'
+// event with name 'Error', code ERR_HTTP2_ERROR, message 'Protocol error' and a
+// session whose constructor is ServerHttp2Session; no server 'error' event; no
+// 'goaway' event. A control run with Last-Stream-ID 0 produced no error, so the
+// value 1 is what trips validation. h2lean now applies the same inbound rule.
+// Live v26.12.1 probing (21 cases) shows the verdict turns on the parity of
+// Last-Stream-ID: every odd id is a protocol error and every even id --
+// including one above the highest received stream -- is accepted, independent
+// of the streams the peer opened. The check sits in nghttp2, not core.js.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

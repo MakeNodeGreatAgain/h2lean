@@ -1,30 +1,30 @@
 // Port of node's `test/parallel/test-http2-perform-server-handshake.js` at
 // nodejs/node SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
-// Upstream scenario: a duplexPair links a client created with
-// createConnection to a server session created by performServerHandshake over
-// the other half. The server session's 'stream' handler checks :path '/test',
-// responds 200 and ends with "hi!", while the client observes a 'response'.
-// The second block binds a generic Duplex with performServerHandshake and
-// checks that binding it a second time throws ERR_HTTP2_SOCKET_BOUND.
+// Upstream scenario: a duplexPair links a client created with createConnection
+// to a server session created by performServerHandshake over the other half.
+// The server session's 'stream' handler checks :path '/test', responds 200 and
+// ends with "hi!", while the client observes a 'response'. The second block
+// binds a generic Duplex with performServerHandshake and checks that binding it
+// a second time throws ERR_HTTP2_SOCKET_BOUND.
 //
-// Adaptations: `common`, `common.hasCrypto`, `common.mustCall` and assert.throws
-// predicates become recorded facts compared as plain objects. Both blocks run
-// once against node:http2 and once against h2lean with the same socket setup;
-// the request is awaited behind a bounded guard instead of ending the process
-// when the response arrives. LIMITATION: only the first argument and the arity
-// of the server session's 'connect' event are comparable across the two stacks
-// — node wraps a generic Duplex in a JSStreamSocket, h2lean passes it through —
-// so the wrapper identity is not pinned here. All clients, sessions and sockets
-// are destroyed in a finally block, with error sinks installed; no `date`
-// header enters the comparison.
+// Adaptations: `common`, `common.hasCrypto`, `common.mustCall` and
+// assert.throws predicates become recorded facts compared as plain objects.
+// Both blocks run once against node:http2 and once against h2lean with the same
+// socket setup; the request is awaited behind a bounded guard instead of ending
+// the process when the response arrives. LIMITATION: only the first argument
+// and the arity of the server session's 'connect' event are comparable across
+// the two stacks — node wraps a generic Duplex in a JSStreamSocket, h2lean
+// passes it through — so the wrapper identity is not pinned here. All clients,
+// sessions and sockets are destroyed in a finally block, with error sinks
+// installed; no `date` header enters the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-api-perform-server-handshake.js): the observable event order is
-// connect, stream, response; the server sees one stream with :path '/test';
-// the response status is 200 with body "hi!"; and the double bind throws
-// Error/ERR_HTTP2_SOCKET_BOUND with message "The socket is already bound to an
-// Http2Session". h2lean matched all of these values in the same probe.
+// Node values pinned (read off the running v26.12.1 binary): the observable
+// event order is connect, stream, response; the server sees one stream with
+// :path '/test'; the response status is 200 with body "hi!"; and the double
+// bind throws Error/ERR_HTTP2_SOCKET_BOUND with message "The socket is already
+// bound to an Http2Session". h2lean matched all of these values in the same
+// probe.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

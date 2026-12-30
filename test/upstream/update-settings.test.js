@@ -1,12 +1,12 @@
-// Port of node's `test/parallel/test-http2-update-settings.js` at nodejs/node SHA
-// 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
+// Port of node's `test/parallel/test-http2-update-settings.js` at nodejs/node
+// SHA 3e797cbda2d80e88255d9a0b69d4c415dfe7617a.
 //
 // Upstream scenario: server.updateSettings() folds a new settings object into
-// the server's settings on both createServer and createSecureServer, and refuses
-// a non-object or a value outside the setting's range. The port records the two
-// refusals on each server kind and, because node exposes no public settings
-// object, observes the accepted update on the wire: the SETTINGS frame a fresh
-// h2c client receives from the server after updateSettings().
+// the server's settings on both createServer and createSecureServer, and
+// refuses a non-object or a value outside the setting's range. The port records
+// the two refusals on each server kind and, because node exposes no public
+// settings object, observes the accepted update on the wire: the SETTINGS frame
+// a fresh h2c client receives from the server after updateSettings().
 //
 // Adaptations: upstream's getServerSettings() reads the private Symbol(options)
 // slot, which is not surface API; the accepted merge is therefore pinned from
@@ -17,16 +17,16 @@
 // raw socket is torn down in finally, the server is closed with closeServer()
 // and every await is bounded and resolves on the frame, not only on a deadline.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probes
-// out/probe-up-updatesettings.js and out/probe-up-settings-wire.js): updateSettings()
+// Node values pinned (read off the running v26.12.1 binary): updateSettings()
 // returns undefined; updateSettings('') throws TypeError/ERR_INVALID_ARG_TYPE
-// with 'The "settings" argument must be of type object. Received type string (\'\')';
-// { maxHeaderListSize: 'foo' } throws RangeError/ERR_HTTP2_INVALID_SETTING_VALUE
-// with 'Invalid value for setting "maxHeaderListSize": foo' — identical on both
-// server kinds. After updateSettings({ headerTableSize: 8192, enablePush: false,
-// maxFrameSize: 32768 }) the server's first SETTINGS frame has flags 0 and the
-// entries { 1: 8192, 2: 0, 5: 32768 } on both stacks. h2lean matches all of these
-// facts, including the absence of a public server.settings property.
+// with 'The "settings" argument must be of type object. Received type string
+// (\'\')'; { maxHeaderListSize: 'foo' } throws
+// RangeError/ERR_HTTP2_INVALID_SETTING_VALUE with 'Invalid value for setting
+// "maxHeaderListSize": foo' — identical on both server kinds. After
+// updateSettings({ headerTableSize: 8192, enablePush: false, maxFrameSize:
+// 32768 }) the server's first SETTINGS frame has flags 0 and the entries { 1:
+// 8192, 2: 0, 5: 32768 } on both stacks. h2lean matches all of these facts,
+// including the absence of a public server.settings property.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');

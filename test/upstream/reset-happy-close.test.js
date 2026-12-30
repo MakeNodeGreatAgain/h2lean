@@ -13,12 +13,12 @@
 // recorded event sequences and error facts; no internal state is read. The
 // server is closed in a finally block after every callback has landed, with a
 // bounded overall deadline and error sinks on both sides. No generated `date`
-// header is compared. The probe is out/probe-upstream-ten.js (mode reset-happy).
+// header is compared.
 //
 // Node values pinned (read off the running v26.12.1 binary, 4/4 rounds per
-// code): all 16 write callbacks fire, 'finish' never fires, and the final stream
-// state is aborted true, destroyed true, writableFinished false. NO_ERROR
-// produces server events [aborted, close] and client events [close];
+// code): all 16 write callbacks fire, 'finish' never fires, and the final
+// stream state is aborted true, destroyed true, writableFinished false.
+// NO_ERROR produces server events [aborted, close] and client events [close];
 // INTERNAL_ERROR produces [aborted, error, close] on both sides with
 // ERR_HTTP2_STREAM_ERROR and message "Stream closed with error code
 // NGHTTP2_INTERNAL_ERROR". h2lean agrees on every fact in both scenarios.
