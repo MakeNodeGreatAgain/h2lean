@@ -1,4 +1,4 @@
-// Scratch probe (gitignored): detailed per-frame / per-event transcript for a node http2
+// Probe: detailed per-frame / per-event transcript for a node http2
 // CLIENT receiving DATA on a stream whose response already carried END_STREAM but whose
 // request the client never explicitly ended. Confirms whether node keeps the stream in
 // its table (half-closed remote) or drops it before the DATA arrives.

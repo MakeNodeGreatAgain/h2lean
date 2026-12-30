@@ -1,4 +1,4 @@
-// Scratch probe (gitignored): genuine half-closed(remote) on a node http2 CLIENT.
+// Probe: genuine half-closed(remote) on a node http2 CLIENT.
 // The request HEADERS must NOT carry END_STREAM, so the client writes a body chunk and
 // never ends. The peer then answers with a response carrying END_STREAM (remote closed)
 // and sends DATA on that still-live stream. Records node's reaction.

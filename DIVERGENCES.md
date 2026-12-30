@@ -996,7 +996,7 @@ new streams while unread data is over the budget is the weaker interference
 (open streams and their frames keep flowing; only admission is gated). node's
 own documented answer for the over-budget session ("stops reading from the
 socket") is not implemented: a socket pause interacts with the batch read
-architecture (`out/` probes: two read backends — `socket.on('data')` and the
+architecture (the two read backends — `socket.on('data')` and the
 `attachRead` handle pump under `ephemeralBuffers` — stop at batch boundaries,
 and a mid-batch stop would have to copy a view of the shared 64 KiB slab) and
 is left as a possible follow-up, recorded in SECURITY.md's known-gaps text.
@@ -1234,6 +1234,83 @@ invariant itself is pinned identically on both arms.
 
 **Status.** Decided — h2lean keeps the reservation; the divergence is
 recorded, not closed.
+
+### 57. Client `cork()` counts corks but does not defer DATA
+
+**Scenario.** A client calls `stream.cork()`, writes `'AAA'`, checks
+`writableLength` and what the peer received, then calls `uncork()` and writes
+`'BBB'`. Pinned in `test/client/client-cork-deferred.test.js` against a fixed
+`node:http2` server so only the client arm varies.
+
+**Node.** `Http2Stream extends Duplex` (`internal/http2/core.js`); while corked
+the Writable state buffers the write (`writableLength === 3`, peer `got === ''`).
+`uncork()` reaching 0 flushes `'AAA'`, and the final body is `'AAABBB'`.
+
+**h2lean.** The client stream is a hand-written Stream over the shared
+`lib/Http2Stream.js` base: `cork()`/`uncork()` maintain the counter and
+`writableCorked`, but `write()` puts `'AAA'` on the wire immediately. This is
+the client-side twin of the server divergence pinned in
+`test/cork-parity.test.js`.
+
+**Why not implemented.** No wire desync or lost bytes: the peer sees the same
+octets in the same order, only earlier. Making the client hand-written stream
+defer writes through a real cork buffer means adding Writable-style buffering
+and cork-state plumbing to `lib/Http2Stream.js` and `lib/client/Http2ClientStream.js`
+for an observable that is local to the caller's socket buffer timing.
+`test/client/client-stream-surface.test.js` pins the counter parity and the new
+file pins the deferred-byte difference.
+
+**Status.** Decided — recorded, not closed; the same decision as the server
+cork divergence.
+
+### 58. Client idle timeout fires during a slow upload
+
+**Scenario.** A client sets a 200 ms `setTimeout` and trickles a POST body in
+8 writes of 60 ms each (480 ms of continuous activity, more than twice the
+timeout). Pinned in `test/client/client-idle-slow-writer.test.js`.
+
+**Node.** `Http2Stream.prototype.write` calls `session[kUpdateTimer]()`
+(`internal/http2/core.js`), which refreshes the timer, and `callTimeout()`
+refreshes again while `writeQueueSize > 0` and `chunksSentSinceLastWrite` has
+changed. The timeout is held off for the whole upload; after the stream goes
+quiet the session emits `'timeout'` once and stays alive.
+
+**h2lean.** The client arms a one-shot native timer in `setTimeout()`
+(`lib/Http2Session.js`, `lib/client/Http2ClientSession.js`) with no refresh on
+write activity, so it emits `'timeout'` in the middle of the upload (once per
+armed period), while the session remains alive.
+
+**Why not implemented.** Both stacks deliver the complete body and neither
+destroys the session on timeout; the difference is when the application's
+`'timeout'` callback runs. Refreshing h2lean's shared 499 ms fast-timer clock
+per write would change the batching cadence of every idle and keep-alive
+timeout in the process, which is a larger structural change than this
+application-visible timing difference warrants.
+
+**Status.** Decided — recorded, not closed.
+
+### 59. Server write callback ordering relative to inbound `'end'`
+
+**Scenario.** `test/upstream/write-callbacks.test.js` writes `'abc'` with a
+callback that ends the stream with `'xyz'`, on both sides, and records the
+event order. Measured 8 rounds per arm on live v26.15.0 and h2lean in one
+session: `server-write-return`, `client-write-return`, their two callbacks,
+`client-end:abcxyz` and `server-end:abcxyz` all occur, with the same chunks and
+no errors.
+
+**Node.** In all 8 rounds `server-end:abcxyz` precedes `server-write-cb`:
+node defers the server's write callback until the DATA has been flushed.
+
+**h2lean.** In all 8 rounds `server-write-cb` precedes `server-end:abcxyz`:
+the callback runs when the write is staged, before the peer's `'end'` arrives.
+
+**Why not implemented.** No protocol or causal violation: every write callback
+still runs, both directions deliver `['abc', 'xyz']`, and the test asserts the
+cross-side causal partial order instead of sorting it away. Deferring write
+callbacks to post-flush would touch the shared outbound staging path
+(AGENTS.md §5) for an ordering invisible on the wire.
+
+**Status.** Decided — recorded, not closed.
 
 ## Checked non-bugs
 

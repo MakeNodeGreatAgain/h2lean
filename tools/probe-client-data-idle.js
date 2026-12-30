@@ -1,6 +1,6 @@
-// Scratch probe (gitignored): measure what a LIVE node v26.15.0 http2 CLIENT does when
+// Probe: measure what a LIVE node v26.15.0 http2 CLIENT does when
 // a raw h2c peer sends DATA on streams/ids that are not normal open request streams.
-// One fresh connection per class. Not shipped, not committed.
+// One fresh connection per class.
 'use strict';
 const net = require('node:net');
 const http2 = require('node:http2');
