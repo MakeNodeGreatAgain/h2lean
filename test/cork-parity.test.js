@@ -40,7 +40,36 @@ function driveCork(impl) {
     let clientGot = '';
     let done = false;
     let client;
+    const timers = new Set();
+    const later = (fn, ms) => {
+      const t = setTimeout(() => {
+        timers.delete(t);
+        fn();
+      }, ms);
+      timers.add(t);
+      return t;
+    };
     const srv = impl.createServer();
+    const deadline = setTimeout(() => finish({ note: 'deadline' }), 1500);
+    const cleanup = async () => {
+      clearTimeout(deadline);
+      for (const t of timers) {
+        clearTimeout(t);
+      }
+      timers.clear();
+      if (client) {
+        client.destroy();
+      }
+      await closeServer(srv);
+    };
+    const finish = async (value) => {
+      if (done) {
+        return;
+      }
+      done = true;
+      await cleanup();
+      resolve(value);
+    };
     srv.on('stream', (stream) => {
       stream.on('error', () => {});
       stream.respond({ ':status': 200 });
@@ -52,24 +81,19 @@ function driveCork(impl) {
       stream.write('AAA');
       const timeline = [];
       const snap = (step) => timeline.push({ step, corked: stream.writableCorked, got: clientGot });
-      setTimeout(() => {
+      later(() => {
         snap('corked2'); // both corks held, 'AAA' written
         stream.uncork(); // 2 -> 1
-        setTimeout(() => {
+        later(() => {
           snap('corked1');
           stream.uncork(); // 1 -> 0, node flushes here
-          setTimeout(() => {
+          later(() => {
             snap('corked0');
             stream.uncork(); // floors at 0
             const floored = stream.writableCorked;
             stream.end('BBB');
-            setTimeout(() => {
-              if (done) {
-                return;
-              }
-              done = true;
-              resolve({ initialCorked, hwm, corkedAfter2, floored, timeline, finalGot: clientGot });
-              client.destroy(); closeServer(srv).then(() => {});
+            later(() => {
+              finish({ initialCorked, hwm, corkedAfter2, floored, timeline, finalGot: clientGot });
             }, 80);
           }, 80);
         }, 80);
@@ -86,11 +110,6 @@ function driveCork(impl) {
       r.on('error', () => {});
       r.end();
     });
-    setTimeout(() => {
-      if (!done) {
-        done = true; resolve({ note: 'deadline' });
-      }
-    }, 1500);
   });
 }
 
@@ -102,6 +121,15 @@ function driveCorkCompat(impl) {
     let clientGot = '';
     let done = false;
     let client;
+    const timers = new Set();
+    const later = (fn, ms) => {
+      const t = setTimeout(() => {
+        timers.delete(t);
+        fn();
+      }, ms);
+      timers.add(t);
+      return t;
+    };
     const srv = impl.createServer((req, res) => {
       req.resume();
       const initialCorked = res.writableCorked;
@@ -112,29 +140,44 @@ function driveCorkCompat(impl) {
       res.write('AAA');
       const timeline = [];
       const snap = (step) => timeline.push({ step, corked: res.writableCorked, got: clientGot });
-      setTimeout(() => {
+      later(() => {
         snap('corked2');
         res.uncork();
-        setTimeout(() => {
+        later(() => {
           snap('corked1');
           res.uncork();
-          setTimeout(() => {
+          later(() => {
             snap('corked0');
             res.uncork();
             const floored = res.writableCorked;
             res.end('BBB');
-            setTimeout(() => {
-              if (done) {
-                return;
-              }
-              done = true;
-              resolve({ initialCorked, hwm, corkedAfter2, floored, timeline, finalGot: clientGot });
-              client.destroy(); closeServer(srv).then(() => {});
+            later(() => {
+              finish({ initialCorked, hwm, corkedAfter2, floored, timeline, finalGot: clientGot });
             }, 80);
           }, 80);
         }, 80);
       }, 80);
     });
+    const deadline = setTimeout(() => finish({ note: 'deadline' }), 1500);
+    const cleanup = async () => {
+      clearTimeout(deadline);
+      for (const t of timers) {
+        clearTimeout(t);
+      }
+      timers.clear();
+      if (client) {
+        client.destroy();
+      }
+      await closeServer(srv);
+    };
+    const finish = async (value) => {
+      if (done) {
+        return;
+      }
+      done = true;
+      await cleanup();
+      resolve(value);
+    };
     srv.listen(0, '127.0.0.1', () => {
       client = nodeHttp2.connect(`http://127.0.0.1:${srv.address().port}`);
       client.on('error', () => {});
@@ -146,11 +189,6 @@ function driveCorkCompat(impl) {
       r.on('error', () => {});
       r.end();
     });
-    setTimeout(() => {
-      if (!done) {
-        done = true; resolve({ note: 'deadline' });
-      }
-    }, 1500);
   });
 }
 

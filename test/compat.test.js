@@ -3,7 +3,7 @@
 // h2lean, and the two observations must agree.
 const test = require('node:test');
 const assert = require('node:assert');
-const { probe, request, nodeHttp2 } = require('./diff-harness');
+const { probe, request, closeServer, nodeHttp2 } = require('./diff-harness');
 const h2lean = require('../index');
 
 const GET = {
@@ -304,7 +304,7 @@ test('write(chunk) applies backpressure and resumes with drain', async () => {
   client.on('error', () => {});
   const res = await request(client, GET);
   client.destroy();
-  srv.close();
+  await closeServer(srv);
   assert.strictEqual(res.body.length, 2 * 1024 * 1024);
   assert.strictEqual(res.headers['content-length'], String(2 * 1024 * 1024));
   assert.strictEqual(srv._drainSeen, true, 'write must have returned false at least once');
@@ -331,7 +331,7 @@ test('compat chunks stay valid long after the tick that delivered them', async (
   client.on('error', () => {});
   const res = await request(client, { ...GET, ':method': 'POST' }, payload);
   client.destroy();
-  srv.close();
+  await closeServer(srv);
   assert.strictEqual(res.headers['x-sum'], String(payload.length));
   assert.strictEqual(res.headers['x-uniq'], '1', 'no other bytes may have landed in the chunks');
   assert.strictEqual(res.body, 'zzzzzzzz');
@@ -343,7 +343,7 @@ test('a peer reset reports "aborted" exactly while the response is still open', 
   // (internal/http2/core.js, closeStream). The request is complete in both
   // shapes below -- the peer sent the whole body it promised and never sent
   // END_STREAM -- so a rule about the request would answer 'no' twice.
-  // Measured against a live node server (out/probe-aborted-rule.js): a peer
+  // Measured against a live node server: a peer
   // that resets a stream whose response never started does report 'aborted',
   // and one that resets a stream whose response was ended does not.
   const POST = { ...GET, ':method': 'POST', 'content-length': '1' };
@@ -377,8 +377,8 @@ test('a peer reset reports "aborted" exactly while the response is still open', 
     const native = await probe(nodeHttp2, shapes[shape], script);
     const ours = await probe(h2lean, shapes[shape], script);
     // The trace is compared as a set, not in order: the peer's reset is sent
-    // as an empty END_STREAM DATA frame followed by the RST_STREAM
-    // (out/probe-client-endstream.js), and whether the two arrive in one read
+    // as an empty END_STREAM DATA frame followed by the RST_STREAM, and whether
+    // the two arrive in one read
     // or in two decides whether the request's 'end' lands before or after the
     // 'aborted'. The two stacks order that pair differently, so only the
     // events themselves and the rule below are compared.
@@ -433,5 +433,5 @@ test('createPushResponse pushes a compat response the client receives', async ()
   assert.strictEqual(res.body, 'main body');
   assert.strictEqual(await pushed, 'pushed body');
   client.destroy();
-  srv.close();
+  await closeServer(srv);
 });

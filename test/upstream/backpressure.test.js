@@ -140,9 +140,19 @@ test('upstream: public writableHighWaterMark drives write() backpressure and dra
     // flow-control window boundary is sometimes a single 9151-byte chunk and sometimes
     // a 9064+87 split, and h2lean splits that same window at a different offset. Both
     // are credit-release timing, not a protocol verdict; the first two chunk sizes and
-    // the 80000-byte total above are the stable observables.
-    assert.strictEqual(native.chunks.length > 0, true);
-    assert.strictEqual(ours.chunks.length > 0, true);
+    // the 80000-byte total above are the stable observables. What is asserted on the
+    // arrays is the credit discipline: several positive chunks, none larger than the
+    // advertised 65535 window, summing to 80000, with the first 40000-byte write
+    // delivered as a prefix before any bytes of the second write.
+    for (const [name, chunks] of [['node', native.chunks], ['h2lean', ours.chunks]]) {
+      assert.ok(chunks.length >= 3, `${name}: credit-limited delivery produced several chunks`);
+      assert.ok(chunks.every((n) => n > 0 && n <= 65535),
+        `${name}: no chunk exceeds the 65535 window: ${chunks.join(',')}`);
+      assert.strictEqual(chunks.reduce((a, b) => a + b, 0), 80000,
+        `${name}: the chunks sum to the full body`);
+      assert.ok(chunks.some((_, i) => chunks.slice(0, i + 1).reduce((a, b) => a + b, 0) === 40000),
+        `${name}: the first write is delivered before the second: ${chunks.join(',')}`);
+    }
   });
 
 test('upstream: the private highWaterMark knob is not an h2lean surface', async () => {

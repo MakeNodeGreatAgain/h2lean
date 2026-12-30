@@ -50,17 +50,39 @@ function run(impl) {
       return t;
     };
     const done = (fn) => later(fn, 60);
+    let cleaned = false;
+    let settled = false;
+    let deadline = null;
     const cleanup = () => {
+      if (cleaned) {
+        return;
+      }
+      cleaned = true;
+      clearTimeout(deadline);
       for (const t of timers) {
         clearTimeout(t);
       }
       timers.clear();
-      client.destroy();
+      if (client) {
+        client.destroy();
+      }
       for (const s of sockets) {
         s.destroy();
       }
       srv.close();
+      srv.unref();
     };
+    const finish = (fn, value) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      fn(value);
+    };
+    // A broken credit path must fail this test, not hang the runner until its 120 s
+    // timeout with the client, socket and server still holding handles.
+    deadline = setTimeout(() => finish(reject, new Error('timeout: credit backpressure')), 8000);
     let sent = 0;
     let connWin = 65535;
     let streamWin = 65535;
@@ -151,7 +173,7 @@ function run(impl) {
       });
     });
 
-    srv.on('error', reject);
+    srv.on('error', (err) => finish(reject, err));
     srv.listen(0, '127.0.0.1', () => {
       client = impl.connect(`http://127.0.0.1:${srv.address().port}`);
       client.on('error', () => {});
@@ -177,10 +199,7 @@ function run(impl) {
           });
           req.on('end', () => {
             log.push('end');
-            done(() => {
-              cleanup();
-              resolve({ log, bodyLen, chunks, sent });
-            });
+            done(() => finish(resolve, { log, bodyLen, chunks, sent }));
           });
         }, READ_DELAY);
       });
@@ -196,7 +215,17 @@ test('slow consumer refuses further peer writes until consumption, on both arms'
   for (const [name, arm] of [['node', node], ['h2lean', lean]]) {
     assert.strictEqual(arm.sent, TOTAL, `${name}: peer finished the body`);
     assert.strictEqual(arm.bodyLen, TOTAL, `${name}: application got the whole body`);
-    assert.strictEqual(arm.chunks, 9, `${name}: all nine slices arrived`);
+    // Measured on node v26.15.0: 9 read slices with the 90 ms pauses; the exact
+    // count follows the peer's DATA framing, so pin the per-read pause discipline
+    // rather than a slice count.
+    assert.ok(arm.chunks >= 2, `${name}: the slow consumer saw more than one slice`);
+    assert.strictEqual(arm.chunks, arm.log.filter((e) => e.startsWith('read:')).length,
+      `${name}: every chunk is one read event`);
+    assert.strictEqual(arm.log.filter((e) => e === 'pause').length, arm.chunks,
+      `${name}: every read paused the consumer`);
+    const resumes = arm.log.filter((e) => e === 'resume').length;
+    assert.ok(resumes >= arm.chunks - 1 && resumes <= arm.chunks,
+      `${name}: every pause except at most the last was resumed`);
     assert.ok(!arm.log.some((e) => e.startsWith('rst:') || e.startsWith('goaway:')
       || e.startsWith('error:')), `${name}: clean session: ${arm.log.join(' | ')}`);
     // The peer sent exactly one window's worth before stalling, and no stream credit
@@ -230,6 +259,8 @@ test('slow consumer refuses further peer writes until consumption, on both arms'
   // node and h2lean agree frame for frame through the stall, the connection credit,
   // the consumption-triggered stream credit and the resumed upload. Trailing
   // WINDOW_UPDATEs after 'end' are C-layer accounting and are not compared.
+  assert.ok(node.log.includes('data:16383@131070') && lean.log.includes('data:16383@131070'),
+    'both arms reached the final DATA frame');
   const cut = (log) => log.slice(0, log.indexOf('data:16383@131070') + 1);
   assert.deepStrictEqual(cut(lean.log), cut(node.log));
 });

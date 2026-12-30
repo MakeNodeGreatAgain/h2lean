@@ -1,25 +1,150 @@
 // Inbound flow control. Credit is released when the application takes the bytes,
 // so an upload nobody reads costs the sender instead of our heap -- and a late
-// reader must still get every byte, in order.
+// reader must still get every byte, in order. The credit assertions are
+// differential: the same handler and client script run against node:http2 and
+// h2lean, and only public stream facts are compared.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { listen, connect, request } = require('./diff-harness');
+const http2 = require('node:http2');
+const { listen, connect, request, closeServer } = require('./diff-harness');
 const h2lean = require('../index');
 
 const POST = { ':method': 'POST', ':path': '/up', ':scheme': 'http', ':authority': 'localhost' };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function bufferedBytes(srv) {
-  let n = 0;
-  for (const session of srv._sessions) {
-    for (const stream of session._streams.values()) {
-      // Native Readable owns the inbound byte queue now (lib/Readable.js).
-      n += stream.readableLength;
+// Client-side public backpressure signal: `req.writableLength` on node's client
+// stream holds the bytes not yet handed to the peer. A sender held by the
+// server's credit reaches a plateau; detect that instead of guessing a delay.
+async function stallPlateau(req, budgetMs = 3000) {
+  const deadline = Date.now() + budgetMs;
+  let last = -1;
+  let stable = 0;
+  while (stable < 8 && Date.now() < deadline) {
+    await new Promise((r) => setImmediate(r));
+    const queued = req.writableLength;
+    if (queued === last) {
+      stable++;
+    } else {
+      stable = 0;
+      last = queued;
     }
   }
-  return n;
+  return req.writableLength;
+}
+
+function waitFor(promise, label, ms = 3000) {
+  let timer;
+  const guard = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timeout: ${label}`)), ms);
+  });
+  return Promise.race([promise, guard]).finally(() => clearTimeout(timer));
+}
+
+// One arm of "a body nobody reads stalls the sender, not the server".
+async function armStall(impl) {
+  const facts = { endedAtStall: null, queuedAtStall: 0, received: 0, sent: 0, status: null };
+  let release;
+  const released = new Promise((r) => {
+    release = r;
+  });
+  let ended;
+  const endedP = new Promise((r) => {
+    ended = r;
+  });
+  const srv = impl.createServer();
+  srv.on('stream', (stream) => {
+    stream.respond({ ':status': 200 }); // answer without reading the body
+    stream.on('end', () => ended());
+    released.then(() => {
+      facts.endedAtStall = stream.readableEnded;
+      stream.on('data', (d) => {
+        facts.received += d.length;
+      });
+      stream.on('end', () => ended());
+    });
+  });
+  const port = await listen(srv);
+  const client = connect(port);
+  try {
+    const req = client.request(POST);
+    req.on('error', () => {});
+    req.on('response', (h) => {
+      facts.status = h[':status'];
+    });
+    req.resume();
+    const chunk = Buffer.alloc(256 * 1024, 0x7a);
+    for (let i = 0; i < 9; i++) {
+      req.write(chunk);
+      facts.sent += chunk.length;
+    }
+    req.end();
+    facts.queuedAtStall = await stallPlateau(req);
+    release();
+    await waitFor(endedP, 'unread body read');
+    return facts;
+  } finally {
+    client.destroy();
+    await closeServer(srv);
+  }
+}
+
+// One arm of "pause() mid-body holds the sender; resume() delivers the rest intact".
+async function armPause(impl) {
+  const payload = Buffer.alloc(300000, 0x7c);
+  const facts = { paused: null, queuedAtStall: 0, received: 0, intact: false, status: null };
+  let paused;
+  const pausedP = new Promise((r) => {
+    paused = r;
+  });
+  let resume;
+  const resumed = new Promise((r) => {
+    resume = r;
+  });
+  let ended;
+  const endedP = new Promise((r) => {
+    ended = r;
+  });
+  const srv = impl.createServer();
+  srv.on('stream', (stream) => {
+    stream.respond({ ':status': 200 });
+    const parts = [];
+    stream.on('data', (d) => {
+      parts.push(Buffer.from(d));
+      if (facts.paused === null) {
+        stream.pause();
+        facts.paused = stream.isPaused();
+        paused();
+        resumed.then(() => stream.resume());
+      }
+    });
+    stream.on('end', () => {
+      const body = Buffer.concat(parts);
+      facts.received = body.length;
+      facts.intact = body.equals(payload);
+      ended();
+    });
+  });
+  const port = await listen(srv);
+  const client = connect(port);
+  try {
+    const req = client.request(POST);
+    req.on('error', () => {});
+    req.on('response', (h) => {
+      facts.status = h[':status'];
+    });
+    req.resume();
+    req.end(payload);
+    await waitFor(pausedP, 'first chunk pause');
+    facts.queuedAtStall = await stallPlateau(req);
+    resume();
+    await waitFor(endedP, 'resumed body');
+    return facts;
+  } finally {
+    client.destroy();
+    await closeServer(srv);
+  }
 }
 
 test('a reader that attaches late still gets every byte, in order', async (t) => {
@@ -50,47 +175,17 @@ test('a reader that attaches late still gets every byte, in order', async (t) =>
   assert.strictEqual(res.headers[':status'], 200);
 });
 
-test('a body nobody reads stalls the sender, not the server', async (t) => {
-  const srv = h2lean.createServer();
-  const window = srv._settings.initialWindowSize;
-  const streams = new Map();
-  srv.on('stream', (stream) => {
-    streams.set(stream.id, stream);
-    stream.respond({ ':status': 200 }); // answer without reading the body
+test('a body nobody reads stalls the sender, not the server', async () => {
+  const native = await armStall(http2);
+  const ours = await armStall(h2lean);
+  // Read off the running node v26.15.0 binary: the unread body holds the whole
+  // 9 x 256 KB upload in the client's writable queue, the server's readable side
+  // has not ended, and reading it then delivers every byte intact.
+  const sent = 9 * 256 * 1024;
+  assert.deepStrictEqual(native, {
+    endedAtStall: false, queuedAtStall: sent, received: sent, sent, status: 200
   });
-  t.after(() => srv.close());
-  const port = await listen(srv);
-  const client = connect(port);
-  t.after(() => client.destroy());
-
-  const req = client.request(POST);
-  req.on('error', () => {});
-  req.resume();
-  const chunk = Buffer.alloc(256 * 1024, 0x7a);
-  let sent = 0;
-  for (let i = 0; i < 9; i++) {
-    req.write(chunk); sent += chunk.length;
-  }
-  req.end();
-  await sleep(250);
-
-  const stream = [...streams.values()];
-  assert.strictEqual(stream.length, 1);
-  const stalled = stream[0];
-  assert.strictEqual(stalled.state.remoteClose, 0, 'END_STREAM must not have arrived yet');
-  assert.ok(bufferedBytes(srv) <= window,
-    `buffered ${bufferedBytes(srv)} bytes, advertised window ${window}`);
-
-  // reading it must let the rest through -- no deadlock, no loss
-  let received = 0;
-  const done = new Promise((r) => stalled.on('end', r));
-  stalled.on('data', (d) => {
-    received += d.length;
-  });
-  await done;
-
-  assert.strictEqual(received, sent, 'the whole upload must arrive once read');
-  assert.ok(stalled.state.localWindowSize <= window, 'and the window stays inside the limit');
+  assert.deepStrictEqual(ours, native);
 });
 
 test('closing a stream with an unread body returns its credit to the connection', async (t) => {
@@ -134,45 +229,16 @@ test('closing a stream with an unread body returns its credit to the connection'
     'the session still works: no connection-window leak after the refusals');
 });
 
-test('pause() mid-body holds the sender; resume() delivers the rest intact', async (t) => {
-  const payload = Buffer.alloc(300000, 0x7c);
-  const srv = h2lean.createServer();
-  const window = srv._settings.initialWindowSize;
-  const chunks = [];
-  const seen = {};
-  srv.on('stream', (stream) => {
-    stream.respond({ ':status': 200 });
-    stream.on('data', (d) => {
-      chunks.push(Buffer.from(d));
-      if (!seen.paused) {
-        stream.pause(); seen.paused = stream.isPaused();
-      }
-    });
-    stream.on('end', () => {
-      seen.ended = true; stream.end();
-    });
-    // by now the sender must be out of credit: everything it managed to push is
-    // sitting in our buffer, undelivered
-    setTimeout(() => {
-      seen.delivered = chunks.length;
-      seen.buffered = stream.readableLength;
-      stream.resume();
-    }, 150);
+test('pause() mid-body holds the sender; resume() delivers the rest intact', async () => {
+  const native = await armPause(http2);
+  const ours = await armPause(h2lean);
+  // Read off the running node v26.15.0 binary: isPaused() reports the pause,
+  // the 300000-byte upload is held in the client's writable queue while paused,
+  // and resuming delivers the whole body intact.
+  assert.deepStrictEqual(native, {
+    paused: true, queuedAtStall: 300000, received: 300000, intact: true, status: 200
   });
-  t.after(() => srv.close());
-  const port = await listen(srv);
-  const client = connect(port);
-  t.after(() => client.destroy());
-
-  const res = await request(client, POST, payload);
-
-  assert.strictEqual(seen.paused, true, 'isPaused() reports the pause');
-  assert.strictEqual(seen.delivered, 1, 'exactly one chunk was delivered before pausing');
-  assert.ok(seen.buffered <= window + 16384,
-    `buffered ${seen.buffered} bytes, advertised window ${window}`);
-  assert.strictEqual(Buffer.concat(chunks).length, payload.length, 'nothing was lost');
-  assert.ok(Buffer.concat(chunks).equals(payload), 'and nothing was corrupted or reordered');
-  assert.strictEqual(res.headers[':status'], 200);
+  assert.deepStrictEqual(ours, native);
 });
 
 test('pause() before the body replays intact bytes', async (t) => {
@@ -282,7 +348,7 @@ test('compat: an unread request gets close and end, like node', async (t) => {
   // interact with incoming data and didn't pipe it, dump it for compatibility
   // with http1" (internal/http2/compat, onStreamCloseRequest) -- and a Readable
   // that nobody reads never ends until it is resumed. Measured against a live
-  // node server (out/probe-unread-end.js): node reports ['close', 'end'] here.
+  // node server: node reports ['close', 'end'] here.
   assert.deepStrictEqual(events, ['close', 'end'],
     'an unread request still ends, after the close, on node too');
 });

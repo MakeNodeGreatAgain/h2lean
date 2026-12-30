@@ -9,8 +9,9 @@
 //
 // Adaptations: `common.mustCall` becomes a recorded transcript line (the write's return
 // value, the drain event, the end callback and the client's chunks); `common.hasCrypto` is
-// irrelevant for this h2c scenario; the arm waits a bounded window and destroys its client
-// and server in a finally block. No generated `date` header is part of this transcript.
+// irrelevant for this h2c scenario; the arm resolves on the client stream's 'end' behind
+// a bounded timer and destroys its client and server in a finally block. No generated
+// `date` header is part of this transcript.
 //
 // Node values pinned off the running v26.12.1 binary (scratch probe with the same handler
 // and client script on both stacks): the highWaterMark assignment succeeds, write:false,
@@ -73,7 +74,10 @@ async function drainArm(lib) {
     req.on('end', () => push('cli-end'));
     req.resume();
     req.end();
-    await withTimeout(new Promise((resolve) => setTimeout(resolve, 300)), 'compat response drain');
+    await withTimeout(new Promise((resolve, reject) => {
+      req.once('end', resolve);
+      req.once('error', reject);
+    }), 'compat response drain');
     return [...lines].sort();
   } finally {
     if (client) {

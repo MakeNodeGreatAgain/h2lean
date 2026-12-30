@@ -14,13 +14,16 @@
 // and destroy the client and close the server in finally. No generated header
 // is part of the comparison.
 //
-// Node values pinned (read off the running v26.12.1 binary with scratch probe
-// out/probe-up-writecb.js, four rounds): both write() calls return true, both
-// callbacks run before either 'end', each side receives the two chunks
-// ['abc', 'xyz'] with no errors, and all six events are present. The cross-side
-// order was stable in those four idle rounds but inverted under full-suite load,
-// so events are sorted before comparison. The callback invariant is still proven
-// by the presence of both *-write-cb events and the abcxyz chunks.
+// Node values pinned (read off the running v26.15.0 binary): both write() calls
+// return true, both callbacks run, each side receives the two chunks
+// ['abc', 'xyz'] with no errors, and all six events are present. Cross-side
+// *causal* order is asserted as a partial order instead of sorting the array:
+// the server handler starts after the client's write, and each side's 'end'
+// depends on the peer's write callback. The one relative order left unpinned is
+// server-write-cb vs server-end: on node v26.15.0 all 8 measured rounds put
+// server-end first (server's write callback is deferred until the DATA is
+// flushed), while h2lean's 8 rounds put server-write-cb first. That scheduling
+// divergence is not a protocol violation and is reported separately.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -67,9 +70,6 @@ async function arm(impl) {
         });
       });
     });
-    // Cross-side order is a scheduling race under load (see header); normalize
-    // to the set of events so the callback/chunk invariant is what is pinned.
-    facts.events.sort();
     return facts;
   } finally {
     client.destroy();
@@ -77,22 +77,49 @@ async function arm(impl) {
   }
 }
 
+// Every name in `sequence` must appear in `events`, strictly in that order.
+function assertOrder(events, sequence, label) {
+  const positions = sequence.map((name) => {
+    const at = events.indexOf(name);
+    assert.notStrictEqual(at, -1, `${label}: missing ${name}: ${events.join(' | ')}`);
+    return at;
+  });
+  for (let i = 1; i < positions.length; i++) {
+    assert.ok(positions[i - 1] < positions[i],
+      `${label}: ${sequence[i - 1]} must precede ${sequence[i]}: ${events.join(' | ')}`);
+  }
+}
+
 test('upstream write callbacks: both write callbacks end their stream', async () => {
   const native = await arm(http2);
   const ours = await arm(h2lean);
   const expected = {
-    events: [
-      'client-end:abcxyz',
-      'client-write-cb',
-      'client-write-return:true',
-      'server-end:abcxyz',
-      'server-write-cb',
-      'server-write-return:true'
-    ],
     chunks: { server: ['abc', 'xyz'], client: ['abc', 'xyz'] },
     errors: []
   };
-  assert.deepStrictEqual(native, expected,
-    'the callback order and echoed bytes were read off the running node binary');
-  assert.deepStrictEqual(ours, expected);
+  for (const [name, arm] of [['node', native], ['h2lean', ours]]) {
+    assert.deepStrictEqual({ chunks: arm.chunks, errors: arm.errors }, expected,
+      `${name}: the echoed bytes were read off the running node binary`);
+    assert.strictEqual(arm.events.length, 6, `${name}: ${arm.events.join(' | ')}`);
+    // Per-side order: a write returns, its callback runs, and that side ends.
+    assertOrder(arm.events, [
+      'client-write-return:true', 'client-write-cb', 'client-end:abcxyz'
+    ], name);
+    assertOrder(arm.events, [
+      'server-write-return:true', 'server-write-cb'
+    ], name);
+    assertOrder(arm.events, [
+      'server-write-return:true', 'server-end:abcxyz'
+    ], name);
+    // Cross-side causality, preserved rather than sorted away.
+    assertOrder(arm.events, [
+      'client-write-return:true', 'server-write-return:true'
+    ], name);
+    assertOrder(arm.events, [
+      'client-write-cb', 'server-end:abcxyz'
+    ], name);
+    assertOrder(arm.events, [
+      'server-write-cb', 'client-end:abcxyz'
+    ], name);
+  }
 });

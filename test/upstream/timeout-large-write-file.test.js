@@ -12,9 +12,11 @@
 // Adaptations: the file is written into a per-run temp directory instead of the shared
 // tmpdir fixture; the TLS pair comes from test/fixtures-tls.js (node's agent1 pair is
 // not available here; the client connects with rejectUnauthorized:false exactly as
-// upstream does); the mustCallAtLeast(0) semantics become an assertion on every
-// 'timeout' event; platformTimeout is 1:1 (the multipliers apply to slow CI platforms,
-// not to this run).
+// upstream does); the mustCallAtLeast(0) semantics become facts recorded outside the
+// 'timeout' handler (asserting inside an emitter callback can escape the test's
+// promise); platformTimeout is 1:1 (the multipliers apply to slow CI platforms,
+// not to this run). Per-arm state is local to arm() so the two arms never share it,
+// and the client exchange is behind a guard timer with bounded teardown.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -29,11 +31,12 @@ const { closeServer } = require('../diff-harness');
 const writeSize = 3000000;
 const minReadSize = 500000;
 const serverTimeout = 500;
-let offsetTimeout = 100;
-let didReceiveData = false;
 const content = Buffer.alloc(writeSize, 0x44);
 
 async function arm(serverLib) {
+  let offsetTimeout = 100;
+  let didReceiveData = false;
+  const facts = { timeouts: 0, timeoutWhileData: 0, pauses: 0, totalReceived: 0 };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'h2-up-tlw-'));
   const filepath = path.join(dir, 'http2-large-write.tmp');
   fs.writeFileSync(filepath, content);
@@ -53,21 +56,35 @@ async function arm(serverLib) {
   });
   server.setTimeout(serverTimeout);
   server.on('timeout', () => {
-    assert.ok(!didReceiveData, 'Should not timeout');
+    facts.timeouts++;
+    if (didReceiveData) {
+      facts.timeoutWhileData++;
+    }
   });
-  const port = await new Promise((resolve) => {
+  const port = await new Promise((resolve, reject) => {
     server.listen(0, '127.0.0.1', () => resolve(server.address().port));
+    server.once('error', reject);
   });
+  let client;
+  const resumeTimers = new Set();
   try {
     await new Promise((resolve, reject) => {
-      const client = http2.connect(`https://localhost:${port}`, {
+      client = http2.connect(`https://localhost:${port}`, {
         rejectUnauthorized: false,
         settings: { initialWindowSize: 65535 }
       });
       client.on('error', reject);
+      const timer = setTimeout(() => {
+        client.destroy();
+        reject(new Error('timeout: large write'));
+      }, 10000);
+      const clear = () => clearTimeout(timer);
       const req = client.request({ ':path': '/' });
       req.end();
-      const resume = () => req.resume();
+      const resume = () => {
+        facts.pauses++;
+        req.resume();
+      };
       let receivedBufferLength = 0;
       let firstReceivedAt;
       req.on('data', (buf) => {
@@ -76,36 +93,53 @@ async function arm(serverLib) {
           firstReceivedAt = Date.now();
         }
         receivedBufferLength += buf.length;
+        facts.totalReceived += buf.length;
         if (receivedBufferLength >= minReadSize &&
             receivedBufferLength < writeSize) {
           didReceiveData = true;
           receivedBufferLength = 0;
           req.pause();
-          setTimeout(
-            resume,
+          const t = setTimeout(
+            () => {
+              resumeTimers.delete(t);
+              resume();
+            },
             serverTimeout + offsetTimeout - (Date.now() - firstReceivedAt)
           );
+          resumeTimers.add(t);
           offsetTimeout = 0;
         }
       });
       req.on('end', () => {
+        clear();
         client.close();
         resolve();
       });
-      req.on('error', reject);
+      req.on('error', (err) => {
+        clear();
+        reject(err);
+      });
     });
   } finally {
+    for (const t of resumeTimers) {
+      clearTimeout(t);
+    }
+    resumeTimers.clear();
+    client.destroy();
     await closeServer(server);
     fs.closeSync(fd);
     fs.rmSync(dir, { recursive: true, force: true });
   }
+  return facts;
 }
 
 test('upstream: a large write outlives the server timeout without firing it', async () => {
-  try {
-    await arm(http2);
-    await arm(h2lean);
-  } finally {
-    didReceiveData = false;
-  }
+  const native = await arm(http2);
+  const ours = await arm(h2lean);
+  // Read off the running node v26.15.0 binary: no timeout in any pause cycle,
+  // all 3000000 bytes delivered, five 500 KB pause cycles.
+  assert.deepStrictEqual(native, {
+    timeouts: 0, timeoutWhileData: 0, pauses: 5, totalReceived: writeSize
+  });
+  assert.deepStrictEqual(ours, native);
 });
