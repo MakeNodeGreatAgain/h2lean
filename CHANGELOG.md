@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.21] - 2026-12-30
+
+### Fixed
+- Client sessions now refresh their native one-shot idle timeout when a stream
+  dispatches a body chunk, so a slow upload no longer trips `setTimeout` while
+  actively writing, matching node v26.15.0. The shared 499 ms clock on the
+  server side is unchanged.
+
 ## [0.27.20] - 2026-12-30
 
 ### Fixed

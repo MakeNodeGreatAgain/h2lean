@@ -3,10 +3,9 @@
 // node v26.15.0 (internal/http2/core.js:2390 stream write -> kUpdateTimer, and
 // callTimeout at 2702, which also refreshes when a write is in progress): while
 // writes keep arriving the timeout is held off; once the stream goes quiet the
-// session emits 'timeout' once and stays alive. h2lean's client arms a one-shot
-// native timer in setTimeout() (lib/Http2Session.js:1870,
-// lib/client/Http2ClientSession.js:2985) with no refresh on write activity, so
-// it fires in the middle of the slow upload -- a KNOWN DIVERGENCE pinned below.
+// session emits 'timeout' once and stays alive. h2lean refreshes its native
+// one-shot timer at write dispatch (lib/client/Http2ClientStream.js _driveW ->
+// lib/client/Http2ClientSession.js _touchIdleTimer), so both arms match.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -99,14 +98,10 @@ async function slowWriter(clientImpl, t) {
   };
 }
 
-test('node client: slow writes hold off the idle timeout, silence fires it once', async (t) => {
-  const r = await slowWriter(http2, t);
-  // node's timeout is armed from the last activity, so it lands after 'end'.
-  await waitUntil(() => r.timeline.some((e) => e.event === 'timeout'),
-    'node timeout after silence');
+// Measured on node v26.15.0: no timeout during the 480 ms upload, one timeout
+// after the last write, callback once, session still alive (callTimeout only emits).
+function assertHeldOff(r) {
   const timeouts = r.timeline.filter((e) => e.event === 'timeout');
-  // Measured on node v26.15.0: no timeout during the 480 ms upload, one timeout
-  // after the last write, callback once, session still alive (callTimeout only emits).
   assert.strictEqual(timeouts.length, 1,
     `one timeout after silence: ${JSON.stringify(r.timeline)}`);
   assert.strictEqual(timeouts[0].writesSoFar, WRITES,
@@ -115,15 +110,19 @@ test('node client: slow writes hold off the idle timeout, silence fires it once'
   assert.strictEqual(r.body, 'ok', 'response completed');
   assert.strictEqual(r.timeout, TIMEOUT, 'timeout property unchanged');
   assert.strictEqual(r.destroyed, false, 'timeout does not destroy the session');
+}
+
+test('node client: slow writes hold off the idle timeout, silence fires it once', async (t) => {
+  const r = await slowWriter(http2, t);
+  // node's timeout is armed from the last activity, so it lands after 'end'.
+  await waitUntil(() => r.timeline.some((e) => e.event === 'timeout'),
+    'node timeout after silence');
+  assertHeldOff(r);
 });
 
-test('KNOWN DIVERGENCE: h2lean client idle timer fires during slow writes', async (t) => {
+test('h2lean client: slow writes hold off the idle timeout, silence fires it once', async (t) => {
   const r = await slowWriter(h2lean, t);
-  const timeouts = r.timeline.filter((e) => e.event === 'timeout');
-  assert.ok(timeouts.length >= 1, `a timeout fired: ${JSON.stringify(r.timeline)}`);
-  assert.ok(timeouts[0].writesSoFar < WRITES,
-    `h2lean fired before the slow upload finished: ${JSON.stringify(r.timeline)}`);
-  assert.strictEqual(r.cbCount, timeouts.length, 'callback matched timeout events');
-  assert.strictEqual(r.body, 'ok', 'the request still completed');
-  assert.strictEqual(r.destroyed, false, 'timeout does not destroy the session');
+  await waitUntil(() => r.timeline.some((e) => e.event === 'timeout'),
+    'h2lean timeout after silence');
+  assertHeldOff(r);
 });

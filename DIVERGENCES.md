@@ -1220,32 +1220,6 @@ file pins the deferred-byte difference.
 **Status.** Decided — recorded, not closed; the same decision as the server
 cork divergence.
 
-### 58. Client idle timeout fires during a slow upload
-
-**Scenario.** A client sets a 200 ms `setTimeout` and trickles a POST body in
-8 writes of 60 ms each (480 ms of continuous activity, more than twice the
-timeout). Pinned in `test/client/client-idle-slow-writer.test.js`.
-
-**Node.** `Http2Stream.prototype.write` calls `session[kUpdateTimer]()`
-(`internal/http2/core.js`), which refreshes the timer, and `callTimeout()`
-refreshes again while `writeQueueSize > 0` and `chunksSentSinceLastWrite` has
-changed. The timeout is held off for the whole upload; after the stream goes
-quiet the session emits `'timeout'` once and stays alive.
-
-**h2lean.** The client arms a one-shot native timer in `setTimeout()`
-(`lib/Http2Session.js`, `lib/client/Http2ClientSession.js`) with no refresh on
-write activity, so it emits `'timeout'` in the middle of the upload (once per
-armed period), while the session remains alive.
-
-**Why not implemented.** Both stacks deliver the complete body and neither
-destroys the session on timeout; the difference is when the application's
-`'timeout'` callback runs. Refreshing h2lean's shared 499 ms fast-timer clock
-per write would change the batching cadence of every idle and keep-alive
-timeout in the process, which is a larger structural change than this
-application-visible timing difference warrants.
-
-**Status.** Decided — recorded, not closed.
-
 ### 59. Server write callback ordering relative to inbound `'end'`
 
 **Scenario.** `test/upstream/write-callbacks.test.js` writes `'abc'` with a
