@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.26] - 2026-12-31
+
+### Changed
+- Moved the server-only close/finish emitters, file-response helpers and
+  `kCompatSocket` from `Http2Stream` into `Http2ServerStream`, so the
+  server-only `_trailersSentInTurn` field is managed entirely on the server
+  side. Mutation-guard anchors preserved verbatim; no observable change.
+
 ## [0.27.25] - 2026-12-31
 
 ### Changed

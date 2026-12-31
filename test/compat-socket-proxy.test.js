@@ -9,7 +9,7 @@ const assert = require('node:assert');
 const net = require('node:net');
 const http2 = require('node:http2');
 const h2lean = require('../index');
-const { kCompatSocket } = require('../lib/Http2Stream');
+const { kCompatSocket } = require('../lib/server/Http2ServerStream');
 const { listen, closeServer } = require('./diff-harness');
 
 const THROWING = ['write', 'read', 'pause', 'resume'];
