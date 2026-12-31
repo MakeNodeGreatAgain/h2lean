@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.24] - 2026-12-31
+
+### Changed
+- Removed three dead stream close helpers (`emitEndCloseNT`, `autoCloseNT`,
+  `emitEndNT`) and corrected the comment on `_fatalError`; no observable change.
+
 ## [0.27.23] - 2026-12-31
 
 ### Measured
