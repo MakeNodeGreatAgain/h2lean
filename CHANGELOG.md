@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.30] - 2026-12-31
+
+### Changed
+- Shared the `MEMO_MISS_LIMIT = 4` content-memo bound between `lib/headers.js`
+  and the client session instead of declaring it twice. No observable change.
+
 ## [0.27.29] - 2026-12-31
 
 ### Changed
