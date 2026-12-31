@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.22] - 2026-12-31
+
+### Measured
+- Flattened the short-value forbidden-byte branch in outbound header validation
+  (OPTIMIZATION.md item 129, gate unchanged at 12 units). ABBA micro: HTAB cases
+  −6.3%, other shapes within ±0.8% noise; no wire or error behaviour change.
+
 ## [0.27.21] - 2026-12-30
 
 ### Fixed
