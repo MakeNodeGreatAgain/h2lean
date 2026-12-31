@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.27] - 2026-12-31
+
+### Changed
+- Placed `_immediate` on server sessions, `parseAltSvc`/`parseOrigins` on the
+  client module, and `_initOriginSet`/`_attachOrSubscribe` on the shared session
+  base where both roles call them. No observable change.
+
 ## [0.27.26] - 2026-12-31
 
 ### Changed
