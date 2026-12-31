@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.25] - 2026-12-31
+
+### Changed
+- Hoisted identical `pipe()`, `compose()` and `readableBuffer` implementations from
+  both stream subclasses into `Http2Stream`; `compose()` now uses the existing
+  `_abortError()` hook. No observable change.
+
 ## [0.27.24] - 2026-12-31
 
 ### Changed
