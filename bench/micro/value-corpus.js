@@ -6,8 +6,8 @@
 
 const real = require('../../lib/headers');
 
-// badValue (lib/headers.js, not exported) is byte-identical to the exported
-// VALUE_BAD_RE; use the exported one as the shipped oracle.
+// VALUE_BAD_RE (lib/headers.js) is the shipped forbidden-byte oracle;
+// hasBadValueByte() implements the length-gated hybrid over the same class.
 const VALUE_BAD_RE = real.VALUE_BAD_RE;
 const VALUE_EDGE_WS_RE = real.VALUE_EDGE_WS_RE;
 

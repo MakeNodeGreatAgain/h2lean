@@ -474,6 +474,16 @@ the subject once), so concatenated values lose earlier than clean strings;
 (c) two-byte values lose ~13% at a length where one-byte values are only
 neutral, which is why the gate sits well below the point-estimate crossover.
 
+When several call sites ask the *same* forbidden-byte class, put the gated hybrid in
+one pure predicate and let each site keep its own surrounding rules — the outbound
+throw, the inbound field drop, and edge-whitespace or rule-ordering checks must not
+be merged just because the character class matches. Measured on realistic inbound
+request values (`bench/micro/inbound-value-gate-abba.js`, 6 ABBA rounds,
+calibration −0.0…+0.1%): −17.7…−42.0% at ≤ 12 units (`:method` −41.3…−42.0%,
+short `:path` −39.0%, 12-unit authority −18.1…−18.2%, HTAB −27.4…−27.5%),
+and +0.2…+1.4% above the gate, inside noise. The gate stays at 12 for both
+directions.
+
 ### 128. A loop whose bound is provably ≤ 1 is an `if`
 
 The Huffman decoders flushed completed octets with `while (shift >= 8)`, but

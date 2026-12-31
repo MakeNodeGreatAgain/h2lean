@@ -3,6 +3,15 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.23] - 2026-12-31
+
+### Measured
+- Unified the forbidden header-value byte class into a single `hasBadValueByte()`
+  predicate with the item-129 length gate, applied on both outbound validation and
+  inbound field filtering / `:protocol` while keeping each direction's own error
+  and drop semantics. ABBA on realistic inbound values: −17.7…−42.0% at ≤ 12
+  units, +0.2…+1.4% (inside noise) above the gate; native parity unchanged.
+
 ## [0.27.22] - 2026-12-31
 
 ### Measured
