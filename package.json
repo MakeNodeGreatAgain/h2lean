@@ -1,6 +1,6 @@
 {
   "name": "h2lean",
-  "version": "0.27.28",
+  "version": "0.27.29",
   "description": "Pure-JavaScript HTTP/2 for Node.js — the fastest node:http2 replacement with zero dependencies",
   "main": "index.js",
   "files": [

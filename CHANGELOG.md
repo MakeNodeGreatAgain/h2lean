@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.29] - 2026-12-31
+
+### Changed
+- Consolidated six identical error-factory definitions into one `errorOf()` in
+  `lib/utils.js`, with `extError()` as its TypeError form; error codes, classes
+  and messages are unchanged.
+
 ## [0.27.28] - 2026-12-31
 
 ### Changed
