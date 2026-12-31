@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com); entries are reverse chronological.
 
+## [0.27.28] - 2026-12-31
+
+### Changed
+- Switched the remaining `Buffer.from(subarray)` cache and split-frame copies to
+  the pooled `allocUnsafe` + `copyInto` idiom (OPTIMIZATION.md item 18), and
+  corrected the `lib/socket-read.js` header comment. No measured speed claim.
+
 ## [0.27.27] - 2026-12-31
 
 ### Changed
