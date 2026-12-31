@@ -829,7 +829,7 @@ test('KNOWN DIVERGENCE: node serves a mixed-case `te`, h2lean refuses it', async
   assert.strictEqual(lite.reached.length, 0, 'h2lean: the handler never ran');
 });
 
-// The :protocol value rule (RFC9113_VALUE_BAD_RE in lib/server/Http2ServerSession.js) and the RFC 8441 request
+// The :protocol value rule (hasBadValueByte in lib/headers.js) and the RFC 8441 request
 // shape it guards. Extended CONNECT needs the setting advertised; the differential
 // driver builds both stacks with the same options. check_header_value_rfc9113() is the
 // rule node runs (measured, tools/probe-validation-parity.js): interior SP/HTAB stays in
